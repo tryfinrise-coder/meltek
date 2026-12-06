@@ -5,7 +5,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  HiChevronDoubleLeft, HiCog, HiKey, HiLogout, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
+  HiChevronDoubleLeft, HiChevronRight, HiLogout, HiOutlineCog, HiOutlineUser, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
   HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
   HiX,
 } from 'react-icons/hi';
@@ -20,6 +20,7 @@ import { useCurrentUser, useSignOut } from '../auth/session';
 import { useReference } from '../design/useCalculator';
 import { useNotifications } from './useNotifications';
 import { ChangePasswordDialog } from '../auth/ChangePasswordDialog';
+import { ProfileDialog } from '../auth/ProfileDialog';
 
 /** Initials for the avatar. "J. Saha" → "JS", "Design office" → "DO". */
 function initialsOf(name: string): string {
@@ -350,6 +351,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
   const user = useCurrentUser();
   const signOut = useSignOut();
   const [changingPassword, setChangingPassword] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const { theme, toggle } = useTheme();
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -469,26 +471,32 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
           )}
         >
           <DropdownHeader className="acct-head">
-            <Avatar size={40} />
+            <span className="acct-avatar"><Avatar size={46} /><i aria-hidden="true" /></span>
             <span className="min-w-0">
-              <span className="block truncate text-[13px] font-semibold text-[var(--text)]">{user?.name ?? 'Not signed in'}</span>
-              <span className="block truncate text-[12px] text-[var(--text-2)]">{user?.email}</span>
+              <span className="acct-name">{user?.name ?? 'Not signed in'}</span>
+              <span className="acct-email">{user?.email}</span>
               {user && <span className="acct-role">{ROLE_LABEL[user.role]}</span>}
             </span>
           </DropdownHeader>
-          <DropdownItem className="acct-item" onClick={() => setChangingPassword(true)}>
-            <span>Change password</span><HiKey aria-hidden="true" />
+          <DropdownItem className="acct-item" onClick={() => setProfileOpen(true)}>
+            <span className="acct-ico"><HiOutlineUser aria-hidden="true" /></span>
+            <span className="acct-text"><b>Profile</b><small>Your details and password</small></span>
+            <HiChevronRight className="acct-go" aria-hidden="true" />
           </DropdownItem>
           <DropdownItem className="acct-item" onClick={() => void navigate({ to: '/admin' })}>
-            <span>Reference data</span><HiCog aria-hidden="true" />
+            <span className="acct-ico"><HiOutlineCog aria-hidden="true" /></span>
+            <span className="acct-text"><b>Settings</b><small>Reference data and users</small></span>
+            <HiChevronRight className="acct-go" aria-hidden="true" />
           </DropdownItem>
           <DropdownDivider />
           <DropdownItem className="acct-item danger" onClick={() => void signOut()}>
-            <span>Sign out</span><HiLogout aria-hidden="true" />
+            <span className="acct-ico"><HiLogout aria-hidden="true" /></span>
+            <span className="acct-text"><b>Sign out</b></span>
           </DropdownItem>
         </Dropdown>
       </div>
 
+      <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} onChangePassword={() => setChangingPassword(true)} />
       <ChangePasswordDialog open={changingPassword} onClose={() => setChangingPassword(false)} />
     </header>
   );

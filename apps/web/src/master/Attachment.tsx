@@ -43,6 +43,23 @@ export function FileIcons({ files, onOpen, max = 3 }: { files: MasterFile[]; onO
   );
 }
 
+/** Details panel: one row per file with its kind and size; each opens the preview at that file. */
+export function FileList({ files, onOpen }: { files: MasterFile[]; onOpen: (gallery: Gallery) => void }) {
+  return (
+    <ul className="m-file-list">
+      {files.map((file, at) => (
+        <li key={file.id}>
+          <button type="button" data-kind={kindOf(file)} onClick={() => onOpen({ files, at })} title={`${file.name} — click to view`}>
+            <span className="m-file-list-icon"><FileIcon file={file} /></span>
+            <span className="m-file-list-name">{file.name}</span>
+            <small>{KIND_LABEL[kindOf(file)]} · {sizeOf(file.size)}</small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Form control: uploads as soon as files are chosen, then holds the stored files' details. */
 export function FileField({ id, value, onChange }: { id?: string; value: unknown; onChange: (value: MasterFile[] | undefined) => void }) {
   const input = useRef<HTMLInputElement>(null);
@@ -102,8 +119,8 @@ export function AttachmentPreview({ gallery, onClose }: { gallery: Gallery | nul
     // Capture phase, and stop there: Escape closes only this window, not the panel underneath.
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.stopImmediatePropagation(); onClose(); }
-      else if (event.key === 'ArrowRight' && count > 1) go(at + 1);
-      else if (event.key === 'ArrowLeft' && count > 1) go(at - 1);
+      else if (event.key === 'ArrowRight' && count > 1) { event.stopImmediatePropagation(); go(at + 1); }
+      else if (event.key === 'ArrowLeft' && count > 1) { event.stopImmediatePropagation(); go(at - 1); }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);

@@ -1,4 +1,7 @@
-import type { MasterFile, MasterKind, MasterRecord } from '@meltek/schema';
+import type { MasterChange, MasterFile, MasterKind, MasterRecord } from '@meltek/schema';
+
+export interface MasterHistoryEntry { id: string; action: string; at: string; actor: string; actorName: string | null; changes: MasterChange[] }
+export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
 import type { EngineeringSpec } from '@meltek/engine';
 import type { ProcessSettings, ReferenceData } from '@meltek/engine';
 import type { Permission, Role } from '@meltek/schema';
@@ -216,6 +219,7 @@ export const api = {
     request<MasterRecord>(`/master/${kind}`, { method: 'POST', body: JSON.stringify(body) }),
   updateMaster: (kind: MasterKind, id: string, body: { data?: unknown; status?: string }) =>
     request<MasterRecord>(`/master/${kind}/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  masterHistory: (kind: MasterKind, id: string) => request<MasterHistory>(`/master/${kind}/${id}/history`),
   deleteMaster: (kind: MasterKind, id: string) => requestVoid(`/master/${kind}/${id}`, { method: 'DELETE' }),
   uploadMasterFile: (file: File) =>
     request<MasterFile>(`/master-file?name=${encodeURIComponent(file.name)}`, {

@@ -9,8 +9,8 @@ const SHOWN = 80;
 const LIST_HEIGHT = 5 * 30 + 8;
 
 /** A dropdown you can type in to narrow the choices. The list floats above the page so a scrolling form cannot clip it. */
-export function SearchSelect({ id, label, value, options, onChange }: {
-  id?: string; label?: string; value: string; options: Choice[]; onChange: (value: string) => void;
+export function SearchSelect({ id, label, value, options, onChange, className = '' }: {
+  id?: string; label?: string; value: string; options: Choice[]; onChange: (value: string) => void; className?: string;
 }) {
   const listId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -61,11 +61,11 @@ export function SearchSelect({ id, label, value, options, onChange }: {
     else if (event.key === 'ArrowUp') { event.preventDefault(); setActive(at => Math.max(0, at - 1)); }
     else if (event.key === 'Enter') { event.preventDefault(); pick(shown[active]); }
     else if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); } // closes the list, not the window behind it
-    else if (event.key === 'Tab') setOpen(false);
+    else if (event.key === 'Tab') { if (query) pick(shown[active]); else setOpen(false); } // like a spreadsheet: type, Tab, next field
   };
 
   return (
-    <div ref={box} className="m-combo" data-open={open}>
+    <div ref={box} className={`m-combo ${className}`} data-open={open}>
       <input id={id} aria-label={label} className="m-input" role="combobox" aria-expanded={open} aria-controls={listId} aria-autocomplete="list" autoComplete="off"
         aria-activedescendant={open && shown[active] ? `${listId}-${active}` : undefined}
         placeholder={open ? (current?.label ?? 'Type to search…') : 'Select'} value={open ? query : (current?.label ?? value)}

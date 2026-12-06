@@ -1,7 +1,7 @@
 import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
-  MASTERS, MASTER_KINDS, MASTER_FILE_MAX_BYTES, MASTER_FILE_TYPES, cleanMasterData, isMasterKind, masterRefValue, masterUses,
+  MASTERS, MASTER_KINDS, MASTER_FILE_MAX_BYTES, masterChanges, MASTER_FILE_TYPES, cleanMasterData, isMasterKind, masterRefValue, masterUses,
   nextMasterCode, type MasterKind, type MasterRecord,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
@@ -156,6 +156,7 @@ export function buildMasterRouter(): Router {
     const now = new Date().toISOString();
     const problems: string[] = [];
     const toSave: MasterRecord[] = [];
+    const changed: { before: MasterRecord; after: MasterRecord }[] = [];
     let added = 0;
     rows.forEach((raw, index) => {
       const row = (raw && typeof raw === 'object' ? raw : {}) as { code?: unknown; status?: unknown; data?: unknown };
@@ -164,7 +165,9 @@ export function buildMasterRouter(): Router {
       const code = typeof row.code === 'string' && row.code.trim() ? row.code.trim().slice(0, 40) : null;
       const match = (code ? byCode.get(code.toUpperCase()) : undefined) ?? byName.get(nameOf(kind, data));
       if (match) {
-        toSave.push({ ...match, data, status: row.status === undefined ? match.status : masterStatus(row.status), updatedAt: now });
+        const next = { ...match, data, status: row.status === undefined ? match.status : masterStatus(row.status), updatedAt: now };
+        if (masterChanges(MASTERS[kind], match, next).length) changed.push({ before: match, after: next });
+        toSave.push(next);
         return;
       }
       const assigned = MASTERS[kind].code ? code ?? nextMasterCode(kind, codes) : null;
@@ -183,7 +186,30 @@ export function buildMasterRouter(): Router {
     }
     await store.saveMaster(toSave);
     await audit(store, `master.${kind}`, kind, 'import', actorOf(req), null, { added, updated: toSave.length - added });
+    // Each record an import really changed gets its own history line. New records need none: they carry who created them and when.
+    // shortcut: one audit write per changed row; batch these if imports that change thousands of rows become routine.
+    for (const { before, after } of changed) await audit(store, `master.${kind}`, after.id, 'import', actorOf(req), before, after);
     return res.json({ added, updated: toSave.length - added });
+  }));
+
+  /** Who changed what and when, newest first. Older entries hold whole records; only the differences are sent. */
+  r.get('/master/:kind/:id/history', requirePermission('master.view'), wrap(async (req, res) => {
+    const kind = masterKind(req, res);
+    if (!kind) return;
+    const store = store_(req);
+    const record = await store.getMaster(param(req, 'id'));
+    if (!record || record.kind !== kind) return res.status(404).json({ error: 'No such record.' });
+    const users = await store.listUsers();
+    const nameOf = new Map(users.map(user => [user.email.toLowerCase(), user.name]));
+    const entries = (await store.listAudit(record.id)).filter(entry => entry.entity === `master.${kind}`).reverse().map(entry => {
+      const before = entry.before as MasterRecord | null; const after = entry.after as MasterRecord | null;
+      return {
+        id: entry.id, action: entry.action, at: entry.at, actor: entry.actor, actorName: nameOf.get(entry.actor.toLowerCase()) ?? null,
+        changes: before?.data && after?.data ? masterChanges(MASTERS[kind], before, after) : [],
+      };
+    });
+    const creator = record.createdBy ?? '';
+    return res.json({ entries, createdAt: record.createdAt, createdBy: creator, createdByName: nameOf.get(creator.toLowerCase()) ?? null });
   }));
 
   return r;

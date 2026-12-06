@@ -94,7 +94,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'gstPercent', label: 'GST %', type: 'number', required: true },
       { key: 'stockQty', label: 'Stock Qty', type: 'number', list: true },
       { key: 'stockUom', label: 'Stock UOM', type: 'ref', ref: ['uom'], required: true, list: true },
-      { key: 'attachment', label: 'Attachment', type: 'file', list: true, section: 'Attachment' },
+      { key: 'attachment', label: 'Attachment', short: 'Files', type: 'file', list: true, section: 'Attachment' },
     ],
   },
   uom: {
@@ -382,4 +382,62 @@ export function matchesMasterFilters(def: MasterDef, record: MasterRecord, filte
     const number = Number(raw);
     return Number.isFinite(number) && (filter.min === undefined || number >= filter.min) && (filter.max === undefined || number <= filter.max);
   });
+}
+
+/** One field that differs between two versions of a record, as people read it. '' means it was empty. */
+export interface MasterChange { key: string; label: string; from: string; to: string }
+
+const changeMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
+
+function changeText(field: MasterField, value: unknown): string {
+  if (field.type === 'checkbox') return value ? 'Yes' : 'No';
+  if (value === undefined || value === null || value === '') return '';
+  if (field.type === 'file') return (Array.isArray(value) ? value : [value]).map(file => String((file as Partial<MasterFile>)?.name ?? '')).filter(Boolean).join(', ');
+  if (field.type === 'number' && field.money && Number.isFinite(Number(value))) return changeMoney.format(Number(value));
+  return String(value).trim();
+}
+
+/** Field-by-field differences, in form order, then status, then any sub-lists (as a line count). */
+export function masterChanges(def: MasterDef, before: Pick<MasterRecord, 'status' | 'data'>, after: Pick<MasterRecord, 'status' | 'data'>): MasterChange[] {
+  const out: MasterChange[] = [];
+  for (const field of def.fields) {
+    const from = changeText(field, before.data[field.key]); const to = changeText(field, after.data[field.key]);
+    if (from !== to) out.push({ key: field.key, label: field.label, from, to });
+  }
+  if (def.hasStatus && before.status !== after.status) {
+    const word = (status: string) => (status === 'inactive' ? 'Inactive' : 'Active');
+    out.push({ key: '__status', label: 'Status', from: word(before.status), to: word(after.status) });
+  }
+  for (const group of def.groups ?? []) {
+    const a = Array.isArray(before.data[group.key]) ? before.data[group.key] as unknown[] : [];
+    const b = Array.isArray(after.data[group.key]) ? after.data[group.key] as unknown[] : [];
+    if (JSON.stringify(a) !== JSON.stringify(b)) {
+      const lines = (n: number) => `${n} ${n === 1 ? 'line' : 'lines'}`;
+      out.push({ key: group.key, label: group.label, from: lines(a.length), to: a.length === b.length ? `${lines(b.length)}, edited` : lines(b.length) });
+    }
+  }
+  return out;
+}
+
+/** Everything a person might type to find one value: the stored text, plus money as shown (₹1,240.00) and its digits without commas. */
+function searchText(field: MasterField, value: unknown): string {
+  const shown = changeText(field, value);
+  if (field.type === 'number' && field.money && shown) return `${String(value)} ${shown} ${shown.replace(/[₹,]/g, '')}`;
+  // Codes like "CS - 112 - 1" are also findable as typed without spaces: "CS-112-1".
+  return /\s-\s/.test(shown) ? `${shown} ${shown.replace(/\s*-\s*/g, '-')}` : shown;
+}
+
+/**
+ * List search. Every word typed must appear somewhere (in any order, across any columns),
+ * or only in one column when `column` names a field key, '__code' or '__status'.
+ */
+export function matchesMasterSearch(def: MasterDef, record: Pick<MasterRecord, 'code' | 'status' | 'data'>, search: string, column = ''): boolean {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const parts: string[] = [];
+  if (!column || column === '__code') parts.push(record.code ?? '');
+  if (def.hasStatus && (!column || column === '__status')) parts.push(record.status === 'inactive' ? 'inactive' : 'active');
+  for (const field of def.fields) if (!column || column === field.key) parts.push(searchText(field, record.data[field.key]));
+  const haystack = parts.join(' \u0001 ').toLowerCase();
+  return words.every(word => haystack.includes(word));
 }

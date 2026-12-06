@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MASTERS, cleanMasterData, masterRefValue, masterUses, matchesMasterFilters, nextMasterCode, type MasterRecord } from '@meltek/schema';
+import { MASTERS, cleanMasterData, masterChanges, masterRefValue, masterUses, matchesMasterFilters, matchesMasterSearch, nextMasterCode, type MasterRecord } from '@meltek/schema';
 
 describe('material masters', () => {
   it('numbers the next code after the highest existing one', () => {
@@ -66,5 +66,38 @@ describe('list filters', () => {
     expect(matchesMasterFilters(def, a, { itemName: { kind: 'text', text: ' WIRE ' } })).toBe(true);
     expect(matchesMasterFilters(def, b, { attachment: { kind: 'values', values: ['Has attachments'] } })).toBe(true);
     expect(matchesMasterFilters(def, a, { attachment: { kind: 'values', values: ['Has attachments'] } })).toBe(false);
+  });
+});
+
+describe('record history', () => {
+  it('lists each changed field as people read it', () => {
+    const before = { status: 'active' as const, data: { itemName: 'Core', basePrice: 1240, moq: 5, attachment: [{ id: '1', name: 'a.pdf', size: 1, type: 'application/pdf' }] } };
+    const after = { status: 'inactive' as const, data: { itemName: 'Core', basePrice: 1300, moq: 5, description: 'New text' } };
+    expect(masterChanges(MASTERS.rm, before, after)).toEqual([
+      { key: 'description', label: 'Description', from: '', to: 'New text' },
+      { key: 'basePrice', label: 'Base Price', from: '₹1,240.00', to: '₹1,300.00' },
+      { key: 'attachment', label: 'Attachment', from: 'a.pdf', to: '' },
+      { key: '__status', label: 'Status', from: 'Active', to: 'Inactive' },
+    ]);
+    expect(masterChanges(MASTERS.rm, before, before)).toEqual([]);
+  });
+});
+
+describe('list search', () => {
+  const def = MASTERS.rm;
+  const rec = { code: 'RM-0001', status: 'inactive' as const, data: { itemName: 'CRGO core 30 x 47', location: 'CS - 112 - 1', basePrice: 1240, hsn: '72261100' } };
+  it('matches every word in any column, in any order', () => {
+    expect(matchesMasterSearch(def, rec, '  crgo  112 ')).toBe(true);
+    expect(matchesMasterSearch(def, rec, '112 crgo inactive')).toBe(true);
+    expect(matchesMasterSearch(def, rec, 'crgo bobbin')).toBe(false);
+    expect(matchesMasterSearch(def, rec, '')).toBe(true);
+  });
+  it('finds prices as typed or as shown, and can stay inside one column', () => {
+    expect(matchesMasterSearch(def, rec, '1240')).toBe(true);
+    expect(matchesMasterSearch(def, rec, '₹1,240')).toBe(true);
+    expect(matchesMasterSearch(def, rec, '7226', 'hsn')).toBe(true);
+    expect(matchesMasterSearch(def, rec, '7226', 'location')).toBe(false);
+    expect(matchesMasterSearch(def, rec, 'rm-0001', '__code')).toBe(true);
+    expect(matchesMasterSearch(def, rec, 'cs-112-1', 'location')).toBe(true);
   });
 });

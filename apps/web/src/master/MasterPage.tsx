@@ -3,13 +3,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import {
-  HiChevronDown, HiChevronLeft, HiChevronRight, HiChevronUp, HiOutlineClipboardList,
-  HiOutlineCheckCircle, HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlineFilter, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
+  HiChevronDoubleLeft, HiChevronDoubleRight, HiChevronDown, HiChevronLeft, HiChevronRight, HiChevronUp, HiOutlineClipboardList,
+  HiOutlineCheckCircle, HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlineFilter, HiOutlineLightningBolt, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
   HiOutlineTrash, HiOutlineUpload, HiOutlineViewBoards, HiSelector, HiX,
 } from 'react-icons/hi';
 import * as XLSX from 'xlsx';
 import {
-  MASTERS, MASTER_KINDS, isMasterKind, masterRefLabel, masterRefValue, matchesMasterFilters,
+  MASTERS, MASTER_KINDS, isMasterKind, masterRefLabel, masterRefValue, matchesMasterFilters, matchesMasterSearch,
   type MasterDef, type MasterFilters, type MasterField, type MasterKind, type MasterRecord,
 } from '@meltek/schema';
 import { usePermission } from '../auth/session';
@@ -19,8 +19,10 @@ import { Callout, Skeleton } from '../shared/primitives';
 import { MASTER_BLURB, MASTER_ICON } from './icons';
 import { ImportDialog, Rise } from './ImportDialog';
 import { SearchSelect } from './SearchSelect';
+import { RowMenu } from './RowMenu';
+import { ALT, MOD, ShortcutHelp, modKey, typing } from './shortcuts';
 import { FilterPanel } from './FilterPanel';
-import { AttachmentPreview, FileField, FileIcons, filesOf, type Gallery } from './Attachment';
+import { AttachmentPreview, FileField, FileIcons, FileList, filesOf, type Gallery } from './Attachment';
 import './master.css';
 
 type Row = Record<string, unknown>;
@@ -99,10 +101,17 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
   const Icon = MASTER_ICON[def.kind];
   const title = existing ? `Edit ${def.singular}` : copyOf ? `Copy ${def.singular}` : `Add ${def.singular}`;
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) onClose();
+      else if (modKey(event) && (event.key.toLowerCase() === 's' || event.key === 'Enter')) {
+        event.preventDefault();
+        if (!busy) void submitRef.current(event.shiftKey && !existing && Boolean(onAdded));
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose]);
+  }, [busy, onClose, existing, onAdded]);
+  const submitRef = useRef<(another?: boolean) => Promise<void>>(async () => {});
   const rowsOf = (key: string): Row[] => (Array.isArray(data[key]) ? data[key] as Row[] : []);
   const setRows = (key: string, rows: Row[]) => setData(previous => ({ ...previous, [key]: rows }));
 
@@ -123,6 +132,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
       setError(cause instanceof Error ? cause.message : 'That did not save.');
     } finally { setBusy(false); }
   };
+  submitRef.current = submit;
 
   return (
     <motion.div className="m-import-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
@@ -203,7 +213,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           </AnimatePresence>
           <button type="button" className="m-btn quiet" disabled={busy} onClick={onClose}>{saved ? 'Close' : 'Cancel'}</button>
           {!existing && onAdded && <button type="button" className="m-btn" disabled={busy} onClick={() => void submit(true)}>Save and add another</button>}
-          <button type="button" className="m-btn primary" onClick={() => void submit()} disabled={busy}>{busy ? 'Saving…' : existing ? 'Save changes' : `Save ${def.singular}`}</button>
+          <button type="button" className="m-btn primary" onClick={() => void submit()} disabled={busy} title={`${MOD}+S`}>{busy ? 'Saving…' : existing ? 'Save changes' : `Save ${def.singular}`}</button>
         </footer>
       </motion.div>
     </motion.div>
@@ -211,52 +221,177 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
 }
 
 /** Read-only view of one record: every field, its sub-lists and who created it. */
-function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onBom, onFile }: {
+/** Page numbers to show: the first, the last, and two either side of the current one; null marks a gap. */
+function pageList(current: number, pages: number): (number | null)[] {
+  const out: (number | null)[] = [];
+  for (let page = 0; page < pages; page++) {
+    if (page === 0 || page === pages - 1 || Math.abs(page - current) <= 1) out.push(page);
+    else if (out[out.length - 1] !== null) out.push(null);
+  }
+  return out;
+}
+
+/** The figures worth seeing first, when the master has them; the unit field shown beside each. */
+/** A unit of measure as a soft coloured pill. The same unit always gets the same colour, so Nos and Kgs tell apart at a glance. */
+function UnitChip({ unit }: { unit: string }) {
+  let hue = 0;
+  for (const char of unit.toLowerCase()) hue = (hue * 31 + char.charCodeAt(0)) % 360;
+  return <span className="m-unit" style={{ '--h': hue } as React.CSSProperties}>{unit}</span>;
+}
+
+const VERB: Record<string, string> = { create: 'Created', update: 'Edited', import: 'Updated by import', delete: 'Deleted' };
+
+/** Who changed what and when, newest first, ending with who created the record. */
+function History({ kind, record }: { kind: MasterKind; record: MasterRecord }) {
+  const history = useQuery({ queryKey: ['master', kind, record.id, 'history', record.updatedAt], queryFn: () => api.masterHistory(kind, record.id) });
+  if (history.isPending) return <p className="m-unset">Loading history…</p>;
+  if (history.isError) return <p className="m-unset">History could not be loaded.</p>;
+  const { entries, createdAt, createdBy, createdByName } = history.data;
+  // The create entry repeats what the record already says; edits and imports are what people look for.
+  const changes = entries.filter(entry => entry.action !== 'create');
+  const who = (name: string | null, email: string) => name || email || 'Someone';
+  return (
+    <ol className="m-timeline m-history">
+      {changes.map(entry => (
+        <li key={entry.id}>
+          <div className="m-history-head">
+            <strong>{who(entry.actorName, entry.actor)}</strong>
+            <span>{VERB[entry.action] ?? entry.action}</span>
+            <time dateTime={entry.at} title={entry.actor}>{when(entry.at)}</time>
+          </div>
+          {entry.changes.length > 0 ? (
+            <ul className="m-history-changes">
+              {entry.changes.map(change => (
+                <li key={change.key}>
+                  <span className="m-history-field">{change.label}</span>
+                  <span className="m-history-from">{change.from || 'empty'}</span>
+                  <span aria-label="changed to">→</span>
+                  <span className="m-history-to">{change.to || 'empty'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <small className="m-unset">Saved with no changes.</small>}
+        </li>
+      ))}
+      <li>
+        <div className="m-history-head">
+          <strong>{who(createdByName, createdBy)}</strong><span>Created this record</span>
+          <time dateTime={createdAt} title={createdBy}>{when(createdAt)}</time>
+        </div>
+      </li>
+    </ol>
+  );
+}
+
+const HIGHLIGHTS: { key: string; label?: string; unit?: string; suffix?: string }[] = [
+  { key: 'basePrice' }, { key: 'stockQty', label: 'In stock', unit: 'stockUom' }, { key: 'moq', label: 'MOQ', unit: 'purchaseUom' }, { key: 'gstPercent', label: 'GST', suffix: '%' },
+];
+
+function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onBom, onFile, onStep, position }: {
   def: MasterDef; record: MasterRecord; refs: Refs; canEdit: boolean; onClose: () => void; onFile: (gallery: Gallery) => void;
-  onEdit: () => void; onCopy?: () => void; onBom?: () => void;
+  onEdit: () => void; onCopy?: () => void; onBom?: () => void; onStep: (by: -1 | 1) => void; position: { at: number; of: number };
 }) {
+  const reduce = useReducedMotion();
+  const Icon = MASTER_ICON[def.kind];
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    const onKey = (event: KeyboardEvent) => {
+      // Keys belong to whatever sits on top: a field being typed in, or the file preview.
+      if ((event.target as HTMLElement | null)?.closest('input, textarea, select') || document.querySelector('.m-preview')) return;
+      if (event.key === 'Escape') onClose();
+      else if (modKey(event) && event.key.toLowerCase() === 'd') { event.preventDefault(); if (canEdit) onCopy?.(); }
+      else if (event.key.toLowerCase() === 'e' && !event.ctrlKey && !event.metaKey && !event.altKey && canEdit) { event.preventDefault(); onEdit(); }
+      else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') { event.preventDefault(); onStep(1); }
+      else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') { event.preventDefault(); onStep(-1); }
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, onStep, onEdit, onCopy, canEdit]);
+
+  const fieldOf = (key: string) => def.fields.find(field => field.key === key);
+  const stats = HIGHLIGHTS.flatMap(item => {
+    const field = fieldOf(item.key);
+    if (!field) return [];
+    const value = record.data[item.key];
+    const unit = item.unit ? text(record.data[item.unit]) : '';
+    return [{ label: item.label ?? field.label, value: show(field, value, refs) === '—' ? '—' : `${show(field, value, refs)}${item.suffix ?? ''}`, unit: show(field, value, refs) === '—' ? '' : unit }];
+  });
+  const price = Number(record.data.basePrice); const stock = Number(record.data.stockQty);
+  const stockValue = fieldOf('basePrice') && fieldOf('stockQty') && Number.isFinite(price) && Number.isFinite(stock) && record.data.basePrice !== undefined && record.data.stockQty !== undefined ? price * stock : null;
+  const description = text(record.data.description);
+  const shown = new Set(['description', def.nameKey, ...stats.length ? HIGHLIGHTS.map(item => item.key) : []]);
+  const rise = (at: number) => (reduce ? {} : { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.06 + at * 0.05, duration: 0.28, ease: 'easeOut' as const } });
 
   return (
     <>
-      <div className="m-drawer-backdrop" onClick={onClose} aria-hidden="true" />
-      <aside className="m-drawer" role="dialog" aria-modal="true" aria-label={`${def.singular} details`}>
-        <header>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              {record.code && <span className="m-code">{record.code}</span>}
+      <motion.div className="m-drawer-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} aria-hidden="true" />
+      <motion.aside className="m-drawer m-detail" role="dialog" aria-modal="true" aria-label={`${def.singular} details`}
+        initial={reduce ? { opacity: 0 } : { x: '100%' }} animate={{ x: 0, opacity: 1 }} exit={reduce ? { opacity: 0 } : { x: '100%' }}
+        transition={{ type: 'spring', stiffness: 360, damping: 36 }}>
+        <header className="m-detail-head">
+          <div className="m-detail-top">
+            <span className="master-icon"><Icon aria-hidden="true" /></span>
+            <div className="m-detail-meta">
+              {record.code && <span className="m-detail-code">{record.code}</span>}
               {def.hasStatus && <span className={`m-status ${record.status}`}>{record.status === 'active' ? 'Active' : 'Inactive'}</span>}
             </div>
-            <h2>{text(record.data[def.nameKey]) || def.singular}</h2>
+            <div className="m-detail-nav">
+              <span className="num">{position.at + 1} / {position.of}</span>
+              <button type="button" className="m-icon-btn" aria-label="Previous record" title="Previous (↑)" disabled={position.of < 2} onClick={() => onStep(-1)}><HiChevronUp aria-hidden="true" /></button>
+              <button type="button" className="m-icon-btn" aria-label="Next record" title="Next (↓)" disabled={position.of < 2} onClick={() => onStep(1)}><HiChevronDown aria-hidden="true" /></button>
+              <button type="button" className="m-icon-btn" aria-label="Close details" autoFocus onClick={onClose}><HiX aria-hidden="true" /></button>
+            </div>
           </div>
-          <button type="button" className="m-icon-btn" aria-label="Close details" autoFocus onClick={onClose}><HiX aria-hidden="true" /></button>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div key={record.id} initial={reduce ? false : { opacity: 0, x: 10 }} animate={{ opacity: 1, x: 0 }} exit={reduce ? {} : { opacity: 0, x: -10 }} transition={{ duration: 0.18 }}>
+              <h2>{text(record.data[def.nameKey]) || def.singular}</h2>
+              {description && <p className="m-detail-desc">{description}</p>}
+            </motion.div>
+          </AnimatePresence>
         </header>
-        <div className="m-drawer-body">
-          {sectionsOf(def).map(section => (
-            <section key={section.title}>
-              <h3 className="m-section-title">{section.title}</h3>
-              <dl className="m-dl">
-                {section.fields.map(field => (
-                  <div key={field.key}>
-                    <dt>{field.label}</dt>
-                    <dd className={field.type === 'number' ? 'num' : ''}>
-                      {field.type === 'file' && filesOf(record.data[field.key]).length ? <FileIcons files={filesOf(record.data[field.key])} max={8} onOpen={onFile} /> : show(field, record.data[field.key], refs)}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))}
+
+        <div className="m-drawer-body m-detail-body" key={record.id}>
+          {stats.length > 0 && (
+            <motion.div className="m-stats" {...rise(0)}>
+              {stats.map(stat => (
+                <div key={stat.label} className="m-stat"><span>{stat.label}</span><strong className="num">{stat.value}</strong>{stat.unit && <small>{stat.unit}</small>}</div>
+              ))}
+              {stockValue !== null && <div className="m-stat wide"><span>Stock value</span><strong className="num">{rupees.format(stockValue)}</strong><small>at base price</small></div>}
+            </motion.div>
+          )}
+          {sectionsOf(def).map((section, index) => {
+            const fields = section.fields.filter(field => !shown.has(field.key));
+            if (!fields.length) return null;
+            return (
+              <motion.section key={section.title} className="m-detail-card" {...rise(index + 1)}>
+                <h3 className="m-section-title">{section.title}</h3>
+                <dl className="m-dl">
+                  {fields.map(field => {
+                    const value = record.data[field.key];
+                    const files = field.type === 'file' ? filesOf(value) : [];
+                    const shownValue = show(field, value, refs);
+                    return (
+                      <div key={field.key} className={field.type === 'file' || field.type === 'textarea' ? 'span' : ''}>
+                        <dt>{field.label}</dt>
+                        <dd className={field.type === 'number' ? 'num' : ''}>
+                          {files.length ? <FileList files={files} onOpen={onFile} />
+                            : shownValue === '—' ? <span className="m-unset">{field.type === 'file' ? 'No files attached' : 'Not set'}</span>
+                              : field.ref?.includes('uom') ? <UnitChip unit={shownValue} />
+                              : field.type === 'ref' || field.type === 'select' ? <span className="m-chip">{shownValue}</span>
+                                : shownValue}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </motion.section>
+            );
+          })}
           {(def.groups ?? []).map(group => {
             const rows = Array.isArray(record.data[group.key]) ? record.data[group.key] as Row[] : [];
             return (
-              <section key={group.key}>
+              <section key={group.key} className="m-detail-card">
                 <h3 className="m-section-title">{group.label} ({rows.length})</h3>
-                {rows.length === 0 ? <p className="m-muted text-[13px]">None added.</p> : (
+                {rows.length === 0 ? <p className="m-unset">None added.</p> : (
                   <div className="master-scroll">
                     <table className="m-sub">
                       <thead><tr>{group.fields.map(field => <th key={field.key}>{field.label}</th>)}</tr></thead>
@@ -269,21 +404,19 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
               </section>
             );
           })}
-          <section>
-            <h3 className="m-section-title">Record history</h3>
-            <dl className="m-dl">
-              <div><dt>Created</dt><dd>{when(record.createdAt)}</dd></div>
-              <div><dt>Last updated</dt><dd>{when(record.updatedAt)}</dd></div>
-              <div><dt>Created by</dt><dd>{record.createdBy ?? '—'}</dd></div>
-            </dl>
-          </section>
+          <motion.section className="m-detail-card" {...rise(sectionsOf(def).length + 1)}>
+            <h3 className="m-section-title">Change history</h3>
+            <History kind={def.kind} record={record} />
+          </motion.section>
         </div>
         <footer>
+          <button type="button" className="m-btn quiet" onClick={onClose}>Close</button>
+          <span className="spacer" />
           {onBom && <button type="button" className="m-btn" onClick={onBom}><HiOutlineClipboardList aria-hidden="true" />Download BOM</button>}
-          {canEdit && onCopy && <button type="button" className="m-btn" onClick={onCopy}><HiOutlineDuplicate aria-hidden="true" />Copy</button>}
-          {canEdit && <button type="button" className="m-btn primary" onClick={onEdit}><HiOutlinePencil aria-hidden="true" />Edit</button>}
+          {canEdit && onCopy && <button type="button" className="m-btn" onClick={onCopy} title={`${MOD}+D`}><HiOutlineDuplicate aria-hidden="true" />Copy</button>}
+          {canEdit && <button type="button" className="m-btn primary" onClick={onEdit} title="E"><HiOutlinePencil aria-hidden="true" />Edit {def.singular}</button>}
         </footer>
-      </aside>
+      </motion.aside>
     </>
   );
 }
@@ -354,7 +487,10 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const refs: Refs = Object.fromEntries(kinds.map((k, i) => [k, refQueries[i]?.data ?? []]));
 
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<'all' | 'active' | 'inactive'>('all');
+  const [searchIn, setSearchIn] = useState('');
+  // Lists open on active records; Inactive (or clicking Active again for all) is one click away.
+  const defaultStatus = def.hasStatus ? 'active' as const : 'all' as const;
+  const [status, setStatus] = useState<'all' | 'active' | 'inactive'>(defaultStatus);
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: '', dir: 1 });
   const [size, setSize] = useState(25);
   const [page, setPage] = useState(0);
@@ -368,6 +504,8 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const [preview, setPreview] = useState<Gallery | null>(null);
   const [filters, setFilters] = useState<MasterFilters>({});
   const [filtering, setFiltering] = useState(false);
+  const [helping, setHelping] = useState(false);
+  const searchBox = useRef<HTMLInputElement>(null);
   const filterCount = Object.keys(filters).length;
   const hasBom = Boolean(def.groups?.some(group => group.key === 'components'));
 
@@ -382,6 +520,11 @@ function MasterList({ kind }: { kind: MasterKind }) {
     return next;
   });
   const listable = def.fields.filter(field => field.list);
+  const searchColumns = [
+    ...(def.code ? [{ key: '__code', label: def.code.label }] : []),
+    ...def.fields.map(field => ({ key: field.key, label: field.label })),
+    ...(def.hasStatus ? [{ key: '__status', label: 'Status' }] : []),
+  ];
   const columns = listable.filter((field, index) => index === 0 || !hidden.includes(field.key));
   const active = useMemo(() => records.filter(record => record.status === 'active').length, [records]);
   // When the columns do not fit, everything up to HSN/SAC (or the name, where there is no HSN) stays pinned on the left, Actions on the right.
@@ -396,10 +539,8 @@ function MasterList({ kind }: { kind: MasterKind }) {
   };
 
   const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
     const rows = records.filter(record => (status === 'all' || record.status === status) && matchesMasterFilters(def, record, filters)
-      && (!needle || text(record.code).toLowerCase().includes(needle)
-        || def.fields.some(field => (field.type === 'file' ? show(field, record.data[field.key], {}) : text(record.data[field.key])).toLowerCase().includes(needle))));
+      && matchesMasterSearch(def, record, search, searchIn));
     if (!sort.key) return rows;
     const valueOf = (record: MasterRecord): unknown => (sort.key === '__code' ? record.code : sort.key === '__status' ? record.status
       : sort.key === '__updated' ? record.updatedAt : sort.key === '__created' ? record.createdAt : record.data[sort.key]);
@@ -410,7 +551,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
       const order = typeof x === 'number' && typeof y === 'number' ? x - y : text(x).localeCompare(text(y), 'en', { numeric: true, sensitivity: 'base' });
       return order * sort.dir;
     });
-  }, [records, search, status, sort, def, filters]);
+  }, [records, search, searchIn, status, sort, def, filters]);
 
   const columnKey = freezeIds.join() + columns.map(field => field.key).join();
   useLayoutEffect(() => {
@@ -435,6 +576,14 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const current = Math.min(page, pages - 1);
   const visible = filtered.slice(current * size, current * size + size);
   const viewed = viewing ? records.find(record => record.id === viewing) ?? null : null;
+  // Step through the rows as filtered and sorted, keeping the page in step so the row stays in view behind the panel.
+  const viewedAt = viewed ? filtered.findIndex(record => record.id === viewed.id) : -1;
+  const closeDetail = () => setViewing(null);
+  const step = (by: -1 | 1) => {
+    if (!filtered.length) return;
+    const next = (Math.max(0, viewedAt) + by + filtered.length) % filtered.length;
+    setViewing(filtered[next]!.id); setPage(Math.floor(next / size));
+  };
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['master', kind] });
 
   const run = async (work: () => Promise<string | void>) => {
@@ -483,6 +632,42 @@ function MasterList({ kind }: { kind: MasterKind }) {
     </th>
   );
   const pickStatus = (next: typeof status) => { setStatus(next); setPage(0); };
+  const resetAll = () => { setSearch(''); setSearchIn(''); setSort({ key: '', dir: 1 }); setFilters({}); pickStatus(defaultStatus);
+    // Also back to the first column and row, so the button always visibly does something.
+    requestAnimationFrame(() => scroller.current?.scrollTo({ left: 0, top: 0 }));
+  };
+
+  // List shortcuts. They stand down while any window, panel or preview is open on top: those handle their own keys.
+  const overlay = Boolean(viewing || editing || copying || filtering || importing || preview || deleting || helping);
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+  keys.current = (event: KeyboardEvent) => {
+    if (overlay || event.defaultPrevented) return;
+    const key = event.key.toLowerCase();
+    const take = (work: () => void) => { event.preventDefault(); work(); };
+    const question = event.key === '?' || (event.code === 'Slash' && event.shiftKey);
+    if (question && !typing(event)) return take(() => setHelping(true));
+    if ((event.key === '/' && !event.shiftKey && !typing(event)) || (modKey(event) && key === 'k')) return take(() => { searchBox.current?.focus(); searchBox.current?.select(); });
+    if (modKey(event) && key === 'd') {
+      const id = (document.activeElement as HTMLElement | null)?.closest('tr[data-id]')?.getAttribute('data-id');
+      const record = id ? records.find(item => item.id === id) : undefined;
+      return take(() => { if (record && canEdit) setCopying(record); });
+    }
+    if (!event.altKey || event.ctrlKey || event.metaKey) return;
+    // event.code, not event.key: on a Mac, ⌥ turns letters into symbols.
+    const pages = Math.max(1, Math.ceil(filtered.length / size));
+    if (event.code === 'KeyN' && canEdit) take(() => setEditing('new'));
+    else if (event.code === 'KeyF') take(() => setFiltering(true));
+    else if (event.code === 'KeyI' && canEdit) take(() => setImporting(true));
+    else if (event.code === 'KeyE' && records.length) take(() => download(filtered, `${fileName(def.title)}.xlsx`));
+    else if (event.code === 'KeyR') take(resetAll);
+    else if (event.key === 'ArrowRight') take(() => setPage(at => Math.min(pages - 1, at + 1)));
+    else if (event.key === 'ArrowLeft') take(() => setPage(at => Math.max(0, at - 1)));
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const fileName = (value: string) => value.replace(/[^a-zA-Z0-9]+/g, '_');
 
   return (
@@ -497,10 +682,15 @@ function MasterList({ kind }: { kind: MasterKind }) {
             <h1>{def.title}</h1>
             <span className="m-count" title="Total records">{plain.format(records.length)}</span>
           </div>
-          <div className="m-search">
+          <div className="m-search" data-scoped={searchIn !== '' || undefined}>
             <HiOutlineSearch aria-hidden="true" />
-            <input type="search" placeholder={`Search ${def.title.toLowerCase()}…`} aria-label={`Search ${def.title}`}
+            <input ref={searchBox} type="search" aria-label={`Search ${def.title}`} aria-keyshortcuts="/ Control+K Meta+K"
+              onKeyDown={event => { if (event.key === 'Escape' && search) { event.preventDefault(); event.nativeEvent.stopImmediatePropagation(); setSearch(''); setPage(0); } }}
+              placeholder={searchIn ? `Search in ${searchColumns.find(option => option.key === searchIn)?.label ?? ''}…` : `Search ${def.title.toLowerCase()} — any column, any words…`}
               value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
+            <SearchSelect className="m-search-in" label="Search in column" value={searchIn}
+              options={[{ value: '', label: 'All columns' }, ...searchColumns.map(option => ({ value: option.key, label: option.label }))]}
+              onChange={value => { setSearchIn(value); setPage(0); }} />
           </div>
           <div className="m-tabs" role="group" aria-label="Filter by status">
             {def.hasStatus && (['active', 'inactive'] as const).map(option => (
@@ -510,18 +700,18 @@ function MasterList({ kind }: { kind: MasterKind }) {
                 <span className="m-count">{option === 'active' ? active : records.length - active}</span>
               </button>
             ))}
-            <button type="button" className="m-tab reset" disabled={!search && status === 'all' && !sort.key && !filterCount} title="Clear the search, filters and sorting"
-              onClick={() => { setSearch(''); setSort({ key: '', dir: 1 }); setFilters({}); pickStatus('all'); }}>
+            <button type="button" className="m-tab reset"
+              title={`Clear the search, filters and sorting (${ALT}+R)`} onClick={resetAll}>
               <HiOutlineRefresh aria-hidden="true" />Reset
             </button>
           </div>
           <span className="spacer" />
           <div className="master-actions">
-            <button type="button" className="m-tool m-filter-btn" data-on={filterCount > 0} title="Filter by columns" aria-label={`Filters${filterCount ? `, ${filterCount} applied` : ''}`}
+            <button type="button" className="m-tool m-filter-btn" data-on={filterCount > 0} title={`Filter by columns (${ALT}+F)`} aria-label={`Filters${filterCount ? `, ${filterCount} applied` : ''}`}
               onClick={() => setFiltering(true)}><HiOutlineFilter aria-hidden="true" />{filterCount > 0 && <span className="m-badge">{filterCount}</span>}</button>
-            <button type="button" className="m-tool" disabled={!records.length} title="Export the rows shown to Excel" aria-label="Export to Excel"
+            <button type="button" className="m-tool" disabled={!records.length} title={`Export the rows shown to Excel (${ALT}+E)`} aria-label="Export to Excel"
               onClick={() => download(filtered, `${fileName(def.title)}.xlsx`)}><HiOutlineDownload aria-hidden="true" /></button>
-            {canEdit && <button type="button" className="m-tool" title="Import from Excel" aria-label="Import from Excel"
+            {canEdit && <button type="button" className="m-tool" title={`Import from Excel (${ALT}+I)`} aria-label="Import from Excel"
               onClick={() => setImporting(true)}><HiOutlineUpload aria-hidden="true" /></button>}
             {listable.length > 2 && (
               <details className="m-menu">
@@ -533,7 +723,8 @@ function MasterList({ kind }: { kind: MasterKind }) {
                 </div>
               </details>
             )}
-            {canEdit && <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
+            {canEdit && <button type="button" className="m-btn primary" title={`${ALT}+N`} onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
+            <button type="button" className="m-tool" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelping(true)}><HiOutlineLightningBolt aria-hidden="true" /></button>
           </div>
         </div>
 
@@ -553,7 +744,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
             <table className="m-table">
               <thead><tr>
                 {def.code && heading('__code', def.code.label, false, 'm-fit')}
-                {columns.map((field, index) => heading(field.key, field.short ?? field.label, field.type === 'number', index === 0 ? 'm-flex m-name' : field.type === 'text' ? 'm-flex' : 'm-fit'))}
+                {columns.map((field, index) => heading(field.key, field.short ?? field.label, field.type === 'number', index === 0 ? 'm-flex m-name' : field.key === 'description' ? 'm-flex m-wide' : field.type === 'text' && field.key !== 'hsn' ? 'm-flex' : 'm-fit'))}
                 {hasBom && <th className="right"><span className="m-th">Components</span></th>}
                 {def.showAudit && <>{heading('__created', 'Created')}{heading('__updated', 'Updated')}<th><span className="m-th">Created by</span></th></>}
                 {def.hasStatus && heading('__status', 'Status', false, 'm-fit')}
@@ -562,17 +753,19 @@ function MasterList({ kind }: { kind: MasterKind }) {
               <tbody>{visible.map(record => {
                 const name = text(record.data[def.nameKey]);
                 return (
-                  <tr key={record.id}>
-                    {def.code && <td {...freeze('__code')}><span className="m-code">{record.code ?? '—'}</span></td>}
+                  <tr key={record.id} data-id={record.id}>
+                    {def.code && <td {...freeze('__code')}><span className="m-code-plain">{record.code ?? '—'}</span></td>}
                     {columns.map((field, index) => {
                       const shown = show(field, record.data[field.key], refs);
                       const blank = shown === '—';
                       return (
-                        <td key={field.key} {...freeze(field.key)} className={field.type === 'number' ? 'right num' : index === 0 || field.type === 'text' ? 'm-flex' : ''}>
+                        <td key={field.key} data-col={field.key} {...freeze(field.key)} className={field.type === 'number' ? 'right num' : index === 0 || (field.type === 'text' && field.key !== 'hsn') ? 'm-flex' : ''}>
                           {index === 0 ? (
                             <button type="button" className="m-row-main" title={`${shown} — open details`} onClick={() => setViewing(record.id)}>{shown}</button>
-                          ) : field.type === 'file' && !blank ? <FileIcons files={filesOf(record.data[field.key])} onOpen={setPreview} />
+                          ) : field.type === 'file' && !blank ? <FileIcons files={filesOf(record.data[field.key])} max={2} onOpen={setPreview} />
                             : blank ? <span className="m-muted">—</span>
+                            : field.key === 'location' ? <span className="m-loc">{shown.replace(/\s*-\s*/g, '-')}</span>
+                            : field.ref?.includes('uom') ? <UnitChip unit={shown} />
                             : field.type === 'ref' || field.type === 'select' || field.type === 'checkbox' ? <span className="m-chip">{text(record.data[field.key]) === '' || field.type === 'checkbox' ? shown : text(record.data[field.key])}</span>
                               : field.type === 'number' ? shown
                                 : <span className="m-clip" title={shown}>{shown}</span>}
@@ -599,8 +792,12 @@ function MasterList({ kind }: { kind: MasterKind }) {
                       <div className="m-row-actions">
                         <button type="button" className="m-icon-btn" title="View details" aria-label={`View ${name}`} onClick={() => setViewing(record.id)}><HiOutlineEye aria-hidden="true" /></button>
                         {hasBom && <button type="button" className="m-icon-btn" title="Download BOM (Excel)" aria-label={`Download BOM of ${name}`} onClick={() => downloadBom(record)}><HiOutlineClipboardList aria-hidden="true" /></button>}
-                        {canEdit && hasBom && <button type="button" className="m-icon-btn" title="Copy to a new record" aria-label={`Copy ${name}`} onClick={() => setCopying(record)}><HiOutlineDuplicate aria-hidden="true" /></button>}
-                        {canEdit && <>
+                        {canEdit && hasBom && <RowMenu label={`More actions for ${name}`} items={[
+                          { label: 'Copy to new', icon: <HiOutlineDuplicate aria-hidden="true" />, hint: `${MOD}+D`, onClick: () => setCopying(record) },
+                          { label: 'Edit', icon: <HiOutlinePencil aria-hidden="true" />, onClick: () => setEditing(record) },
+                          { label: 'Delete', icon: <HiOutlineTrash aria-hidden="true" />, danger: true, onClick: () => setDeleting(record) },
+                        ]} />}
+                        {canEdit && !hasBom && <>
                           <button type="button" className="m-icon-btn" title="Edit" aria-label={`Edit ${name}`} onClick={() => setEditing(record)}><HiOutlinePencil aria-hidden="true" /></button>
                           <button type="button" className="m-icon-btn danger" title="Delete" aria-label={`Delete ${name}`} onClick={() => setDeleting(record)}><HiOutlineTrash aria-hidden="true" /></button>
                         </>}
@@ -615,25 +812,32 @@ function MasterList({ kind }: { kind: MasterKind }) {
         {filtered.length > 0 && (
           <div className="master-foot">
             <span>Showing <strong className="num">{current * size + 1}–{Math.min(filtered.length, current * size + size)}</strong> of <strong className="num">{filtered.length}</strong>{filtered.length !== records.length && ` (filtered from ${records.length})`}</span>
-            <span className="pager">
-              <label className="flex items-center gap-1.5">Rows
-                <select className="m-select" value={size} onChange={event => { setSize(Number(event.target.value)); setPage(0); }}>
-                  {[25, 50, 100].map(option => <option key={option} value={option}>{option}</option>)}
-                </select>
-              </label>
-              <button type="button" className="m-icon-btn" aria-label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}><HiChevronLeft aria-hidden="true" /></button>
-              <span className="num">Page {current + 1} of {pages}</span>
-              <button type="button" className="m-icon-btn" aria-label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><HiChevronRight aria-hidden="true" /></button>
+            <nav className="m-pager" aria-label="Pages">
+              <button type="button" className="m-page arrow" aria-label="First page" disabled={current === 0} onClick={() => setPage(0)}><HiChevronDoubleLeft aria-hidden="true" /></button>
+              <button type="button" className="m-page arrow" aria-label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}><HiChevronLeft aria-hidden="true" /></button>
+              {pageList(current, pages).map((item, index) => item === null
+                ? <span key={`gap${index}`} className="m-page-gap" aria-hidden="true">…</span>
+                : <button key={item} type="button" className="m-page num" aria-current={item === current ? 'page' : undefined} onClick={() => setPage(item)}>{item + 1}</button>)}
+              <button type="button" className="m-page arrow" aria-label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><HiChevronRight aria-hidden="true" /></button>
+              <button type="button" className="m-page arrow" aria-label="Last page" disabled={current >= pages - 1} onClick={() => setPage(pages - 1)}><HiChevronDoubleRight aria-hidden="true" /></button>
+            </nav>
+            <span className="m-rows" role="group" aria-label="Rows per page">
+              <span>Rows</span>
+              {[25, 50, 100].map(option => (
+                <button key={option} type="button" className="num" aria-pressed={size === option} onClick={() => { setSize(option); setPage(0); }}>{option}</button>
+              ))}
             </span>
           </div>
         )}
       </div>
 
-      {viewed && !editing && !copying && (
-        <RecordDrawer def={def} record={viewed} refs={refs} canEdit={canEdit} onClose={() => setViewing(null)} onFile={setPreview}
-          onEdit={() => setEditing(viewed)}
-          {...(hasBom ? { onCopy: () => { setViewing(null); setCopying(viewed); }, onBom: () => downloadBom(viewed) } : {})} />
-      )}
+      <AnimatePresence>
+        {viewed && !editing && !copying && (
+          <RecordDrawer key="detail" def={def} record={viewed} refs={refs} canEdit={canEdit} onClose={closeDetail} onFile={setPreview}
+            onEdit={() => setEditing(viewed)} onStep={step} position={{ at: Math.max(0, viewedAt), of: filtered.length }}
+            onCopy={() => { setViewing(null); setCopying(viewed); }} {...(hasBom ? { onBom: () => downloadBom(viewed) } : {})} />
+        )}
+      </AnimatePresence>
       <AnimatePresence>
         {copying && <RecordDialog key="copy" def={def} existing={null} copyOf={copying} refs={refs}
           onClose={() => setCopying(null)} onSaved={() => { setCopying(null); void refresh(); }} />}
@@ -644,6 +848,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
       <FilterPanel def={def} records={records} filters={filters} shown={filtered.length} open={filtering}
         onChange={next => { setFilters(next); setPage(0); }} onClose={() => setFiltering(false)} />
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />
+      <ShortcutHelp open={helping} onClose={() => setHelping(false)} />
       <ImportDialog def={def} open={importing} onClose={() => setImporting(false)} onImported={() => void refresh()}
         onFormat={() => download([], `${fileName(def.singular)}_format.xlsx`)} />
       <ConfirmDialog open={Boolean(deleting)} onClose={() => setDeleting(null)} busy={busy}

@@ -306,7 +306,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Header onOpenDrawer={() => setDrawerOpen(true)} isDrawer={isDrawer} calculatorStatus={calculatorStatus} />
 
         <a href="#workspace-content" className="skip-navigation">Skip to content</a>
-        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${isCalculatorRoute ? 'reference-main' : ''}`}>
+        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
           <motion.div
             key={path}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}

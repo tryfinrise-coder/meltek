@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'flowbite-react';
 import { meltekTheme } from './shared/flowbite-theme';
 import {
-  createRootRoute, createRoute, createRouter, Outlet, RouterProvider,
+  createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useLocation,
 } from '@tanstack/react-router';
 import { Shell } from './shared/Shell';
 import { CurrencyProvider } from './shared/currency';
@@ -23,8 +23,14 @@ const MasterHome = lazy(() => import('./master/MasterPage').then(module => ({ de
 const MasterPage = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
 
+/** Every page fades and rises in, under a thin bar that sweeps across the top. Keyed by path so it replays on each visit. */
+function Root() {
+  const pathname = useLocation({ select: location => location.pathname });
+  return <Shell><span key={`bar${pathname}`} className="page-bar" aria-hidden="true" /><Suspense fallback={<Card><div className="p-5 flex flex-col gap-4" role="status" aria-label="Loading page"><Skeleton className="h-8 w-48" /><Skeleton className="h-40 w-full" /></div></Card>}><div key={pathname} className="page-enter"><Outlet /></div></Suspense></Shell>;
+}
+
 const rootRoute = createRootRoute({
-  component: () => <Shell><Suspense fallback={<Card><div className="p-5 flex flex-col gap-4" role="status" aria-label="Loading page"><Skeleton className="h-8 w-48" /><Skeleton className="h-40 w-full" /></div></Card>}><Outlet /></Suspense></Shell>,
+  component: Root,
   errorComponent: () => <div className="route-state" role="alert"><span className="eyebrow">WORKSPACE INTERRUPTED</span><h1>This page could not be displayed</h1><p>Reload the workspace to try again. Your saved designs remain in the register.</p><Button variant="primary" onClick={() => window.location.reload()}>Reload workspace</Button></div>,
   notFoundComponent: () => (
     <Card><EmptyState title="That page does not exist">

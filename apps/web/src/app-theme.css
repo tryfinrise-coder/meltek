@@ -211,3 +211,29 @@ button,a,input,select,summary { -webkit-tap-highlight-color:transparent; }
 .rail-avatar {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:#fff;font:700 12px/1 'Inter',sans-serif;letter-spacing:.03em;
   background:linear-gradient(160deg,color-mix(in srgb,var(--sidebar-active) 72%,#fff),var(--sidebar-active));
   box-shadow:inset 0 1px 0 #ffffff73,0 0 0 2px color-mix(in srgb,var(--sidebar-bg) 80%,transparent),0 0 0 3px color-mix(in srgb,var(--sidebar-active) 45%,transparent),0 6px 14px -6px var(--sidebar-active);}
+
+/* Page load animation. No fill-mode forwards: a lingering transform would trap the fixed windows opened from the page. */
+.page-enter {animation:page-enter .42s cubic-bezier(.2,.8,.2,1) backwards;}
+@keyframes page-enter {from{opacity:0;transform:translateY(14px) scale(.992);filter:blur(4px);}}
+.page-bar {position:fixed;top:0;left:0;z-index:90;height:3px;width:100%;transform-origin:left;pointer-events:none;opacity:0;
+  background:linear-gradient(90deg,var(--brand),color-mix(in srgb,var(--brand) 45%,#fff));box-shadow:0 0 10px var(--brand);animation:page-bar .6s ease-out;}
+@keyframes page-bar {0%{opacity:1;transform:scaleX(0);}70%{opacity:1;transform:scaleX(1);}100%{opacity:0;transform:scaleX(1);}}
+@media (prefers-reduced-motion:reduce) {.page-enter,.page-bar {animation:none;}}
+
+/* Account button: drawn avatar in a soft grey ring; menu is a frosted card with icons on the right. */
+.bar-account-icon {overflow:hidden;background:#eef0f3 !important;box-shadow:0 0 0 2px #ffffffd9,0 1px 3px #10182833;}
+.bar-account-icon .avatar-art {display:block;}
+.acct-menu {min-width:236px;padding:6px;border-radius:18px !important;border:1px solid var(--glass-edge,#ffffffb3) !important;
+  background:color-mix(in srgb,var(--surface-1) 82%,transparent) !important;-webkit-backdrop-filter:blur(22px) saturate(170%);backdrop-filter:blur(22px) saturate(170%);
+  box-shadow:0 24px 48px -18px #10182859,0 2px 8px -2px #1018281f,inset 0 1px 0 #ffffffb3 !important;}
+.acct-menu ul {padding:0 !important;}
+.acct-head {display:flex !important;align-items:center;gap:10px;padding:8px 10px 10px !important;}
+.acct-head .avatar-art {flex:none;border-radius:50%;box-shadow:0 0 0 2px var(--surface-1),0 2px 6px #10182833;}
+.acct-role {display:inline-block;margin-top:4px;padding:1px 8px;border-radius:999px;background:var(--brand-wash);color:var(--brand);font:700 10px/1.6 'Inter',sans-serif;letter-spacing:.05em;text-transform:uppercase;}
+.acct-menu .acct-item {display:flex !important;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:40px;padding:0 12px !important;border-radius:12px;
+  font:500 13.5px var(--font-body);color:var(--text) !important;background:transparent !important;transition:background .15s ease,box-shadow .15s ease;}
+.acct-menu .acct-item svg {width:19px;height:19px;flex:none;color:var(--text-2);}
+.acct-menu .acct-item:hover,.acct-menu .acct-item:focus-visible {background:color-mix(in srgb,var(--surface-1) 70%,transparent) !important;box-shadow:0 1px 3px #1018281f,inset 0 0 0 1px var(--line);outline:none;}
+.acct-menu .acct-item.danger,.acct-menu .acct-item.danger svg {color:var(--brand) !important;}
+.acct-menu [role='separator'],.acct-menu hr {margin:4px 10px !important;}
+:root[data-theme='dark'] .bar-account-icon {box-shadow:0 0 0 2px #ffffff26;}

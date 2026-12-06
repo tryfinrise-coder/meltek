@@ -354,3 +354,32 @@ export function masterRefLabel(record: Pick<MasterRecord, 'kind' | 'code' | 'dat
   const name = text(record.data[MASTERS[record.kind].nameKey]);
   return record.code ? `${record.code} — ${name}` : name;
 }
+
+/** Column filters from the list's filter panel, keyed by field. */
+export type MasterFilter =
+  | { kind: 'values'; values: string[] }
+  | { kind: 'range'; min?: number; max?: number }
+  | { kind: 'text'; text: string };
+export type MasterFilters = Record<string, MasterFilter>;
+
+/** A stored value as the filter panel groups it: files by whether there are any, Yes/No for ticks, blank as ''. */
+export function filterValueOf(field: MasterField, value: unknown): string {
+  if (field.type === 'checkbox') return value ? 'Yes' : 'No';
+  if (field.type === 'file') return (Array.isArray(value) ? value.length : value) ? 'Has attachments' : 'No attachments';
+  return value === undefined || value === null ? '' : String(value).trim();
+}
+
+/** True when the record passes every column filter. */
+export function matchesMasterFilters(def: MasterDef, record: MasterRecord, filters: MasterFilters): boolean {
+  return Object.entries(filters).every(([key, filter]) => {
+    const field = def.fields.find(item => item.key === key);
+    if (!field) return true;
+    const raw = record.data[key];
+    if (filter.kind === 'values') return filter.values.includes(filterValueOf(field, raw));
+    if (filter.kind === 'text') return filterValueOf(field, raw).toLowerCase().includes(filter.text.trim().toLowerCase());
+    // A range leaves blanks out: "MOQ from 5" should not list records with no MOQ.
+    if (raw === undefined || raw === null || raw === '') return false;
+    const number = Number(raw);
+    return Number.isFinite(number) && (filter.min === undefined || number >= filter.min) && (filter.max === undefined || number <= filter.max);
+  });
+}

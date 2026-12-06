@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanMasterData, masterRefValue, masterUses, nextMasterCode, type MasterRecord } from '@meltek/schema';
+import { MASTERS, cleanMasterData, masterRefValue, masterUses, matchesMasterFilters, nextMasterCode, type MasterRecord } from '@meltek/schema';
 
 describe('material masters', () => {
   it('numbers the next code after the highest existing one', () => {
@@ -48,5 +48,23 @@ describe('attachments', () => {
     expect(cleanMasterData('rm', { ...base, attachment: Array(21).fill(file) }).errors).toEqual(['Attachment holds at most 20 files.']);
     expect(cleanMasterData('rm', { ...base, attachment: 'C:/secret.txt' }).errors).toEqual(['Attachment is not a stored file.']);
     expect(cleanMasterData('rm', base).errors).toEqual([]);
+  });
+});
+
+describe('list filters', () => {
+  const def = MASTERS.rm;
+  const rec = (data: Record<string, unknown>): MasterRecord => ({ id: 'x', kind: 'rm', code: 'RM-1', status: 'active', data, createdAt: '', updatedAt: '', createdBy: '' });
+  const a = rec({ itemName: 'Copper wire', purchaseUom: 'Kgs', moq: 5 });
+  const b = rec({ itemName: 'Bobbin', purchaseUom: 'Nos', attachment: [{ id: '1', name: 'a.pdf', size: 1, type: 'application/pdf' }] });
+  it('combines filters on several columns', () => {
+    expect(matchesMasterFilters(def, a, { purchaseUom: { kind: 'values', values: ['Kgs', 'Nos'] }, moq: { kind: 'range', min: 5 } })).toBe(true);
+    expect(matchesMasterFilters(def, a, { purchaseUom: { kind: 'values', values: ['Kgs'] }, moq: { kind: 'range', max: 4 } })).toBe(false);
+  });
+  it('treats blanks, text and attachments sensibly', () => {
+    expect(matchesMasterFilters(def, b, { moq: { kind: 'range', min: 0 } })).toBe(false);
+    expect(matchesMasterFilters(def, b, { moq: { kind: 'values', values: [''] } })).toBe(true);
+    expect(matchesMasterFilters(def, a, { itemName: { kind: 'text', text: ' WIRE ' } })).toBe(true);
+    expect(matchesMasterFilters(def, b, { attachment: { kind: 'values', values: ['Has attachments'] } })).toBe(true);
+    expect(matchesMasterFilters(def, a, { attachment: { kind: 'values', values: ['Has attachments'] } })).toBe(false);
   });
 });

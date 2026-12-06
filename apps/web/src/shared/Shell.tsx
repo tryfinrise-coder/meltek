@@ -5,10 +5,11 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  HiChevronDoubleLeft, HiCog, HiKey, HiLogout, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun, HiUser,
+  HiChevronDoubleLeft, HiCog, HiKey, HiLogout, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
   HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
   HiX,
 } from 'react-icons/hi';
+import { Avatar } from './Avatar';
 import type { IconType } from 'react-icons';
 import { MASTER_ICON } from '../master/icons';
 import { CalculatorStatusContext, type CalculatorStatus } from './CalculatorStatus';
@@ -453,39 +454,37 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
         <Dropdown
           arrowIcon={false}
           label=""
+          className="acct-menu"
           renderTrigger={() => (
             <button
               type="button"
               className="bar-account"
               aria-label="Account"
             >
-              <span className="bar-account-icon"><HiUser className="h-4 w-4" aria-hidden="true" /></span>
+              <span className="bar-account-icon"><Avatar size={28} /></span>
               <span className="hidden text-[13px] font-semibold md:block">
                 {user?.name.trim().split(/\s+/)[0] || 'Account'}
               </span>
             </button>
           )}
         >
-          <DropdownHeader>
-            <span className="block text-[13px] font-semibold text-[var(--text)]">
-              {user?.name ?? 'Not signed in'}
+          <DropdownHeader className="acct-head">
+            <Avatar size={40} />
+            <span className="min-w-0">
+              <span className="block truncate text-[13px] font-semibold text-[var(--text)]">{user?.name ?? 'Not signed in'}</span>
+              <span className="block truncate text-[12px] text-[var(--text-2)]">{user?.email}</span>
+              {user && <span className="acct-role">{ROLE_LABEL[user.role]}</span>}
             </span>
-            <span className="block text-[12px] text-[var(--text-2)]">{user?.email}</span>
-            {user && (
-              <span className="mt-1 inline-block rounded-full border border-[var(--line-strong)] px-2 py-[1px] text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-2)]">
-                {ROLE_LABEL[user.role]}
-              </span>
-            )}
           </DropdownHeader>
-          <DropdownItem icon={HiKey} onClick={() => setChangingPassword(true)}>
-            Change password
+          <DropdownItem className="acct-item" onClick={() => setChangingPassword(true)}>
+            <span>Change password</span><HiKey aria-hidden="true" />
           </DropdownItem>
-          <DropdownItem icon={HiCog} onClick={() => void navigate({ to: '/admin' })}>
-            Reference data
+          <DropdownItem className="acct-item" onClick={() => void navigate({ to: '/admin' })}>
+            <span>Reference data</span><HiCog aria-hidden="true" />
           </DropdownItem>
           <DropdownDivider />
-          <DropdownItem icon={HiLogout} onClick={() => void signOut()}>
-            Sign out
+          <DropdownItem className="acct-item danger" onClick={() => void signOut()}>
+            <span>Sign out</span><HiLogout aria-hidden="true" />
           </DropdownItem>
         </Dropdown>
       </div>

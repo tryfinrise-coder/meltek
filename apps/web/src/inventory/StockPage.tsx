@@ -6,12 +6,12 @@ import {
   HiOutlineAdjustments, HiOutlineArchive, HiOutlineClipboardCheck, HiOutlineClock, HiOutlineDownload, HiOutlineSearch, HiX,
 } from 'react-icons/hi';
 import {
-  COUNT_BUCKETS, STOCK_BUCKETS, STOCK_BUCKET_LABEL, STOCK_MOVE_LABEL, masterRefLabel, round,
+  COUNT_BUCKETS, STOCK_BUCKETS, STOCK_BUCKET_LABEL, STOCK_MOVE_LABEL, excessOf, masterRefLabel, planLines, round,
   type CountBucket, type MasterRecord, type StockBucket, type StockKind, type StockMove, type StockRow,
 } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
 import { usePermission } from '../auth/session';
-import { KINDS, fmt, money, nameOf, text, uomOf, useItems, when } from './common';
+import { HeadTools, InvHero, KINDS, useSort, day, fmt, money, nameOf, text, uomOf, useItems, when } from './common';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
@@ -37,20 +37,13 @@ export function StockPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <header className="uz-hero">
-        <div className="uz-hero-title">
-          <span className="uz-hero-icon"><HiOutlineArchive aria-hidden="true" /></span>
-          <div>
-            <h1>Stock</h1>
-            <p>What is in the store, item by item, and every count that changed it.</p>
-          </div>
-        </div>
+      <InvHero icon={HiOutlineArchive} title="Stock Register" count={items.length}>
         <div className="uz-section" role="tablist" aria-label="Section">
           <button type="button" role="tab" aria-selected={section === 'register'} onClick={() => setSection('register')}><HiOutlineArchive aria-hidden="true" />Register</button>
           <button type="button" role="tab" aria-selected={section === 'count'} onClick={() => setSection('count')}><HiOutlineClipboardCheck aria-hidden="true" />Count stock</button>
           <button type="button" role="tab" aria-selected={section === 'history'} onClick={() => setSection('history')}><HiOutlineClock aria-hidden="true" />History</button>
         </div>
-      </header>
+      </InvHero>
 
       {section === 'register' && (
         <Register items={items} rows={rows} loading={loading || stock.isLoading} onOpen={setLedgerFor}
@@ -79,6 +72,23 @@ function Register({ items, rows, loading, onOpen, onCount }: {
 
   const ofKind = items.filter(item => item.kind === kind);
   const qtyOf = (item: MasterRecord) => rows.get(item.id)?.qty ?? EMPTY;
+  const plans = useQuery({ queryKey: ['production', 'plans'], queryFn: api.plans, enabled: usePermission('production.view') });
+  const grns = useQuery({ queryKey: ['inventory', 'grn'], queryFn: api.grns, enabled: usePermission('inward.view') });
+  // shortcut: reads the latest 5000 count moves for opening qty; switch to a server-side opening figure if counts outgrow that.
+  const counts = useQuery({ queryKey: ['stock', 'moves', 'SR-', 'opening'], queryFn: () => api.stockMoves({ refPrefix: 'SR-', limit: 5000 }) });
+  const extra = useMemo(() => {
+    const allocated = new Map<string, number>(); const excess = new Map<string, number>(); const opening = new Map<string, { qty: number; at: string }>();
+    const add = (map: Map<string, number>, id: string, qty: number) => map.set(id, round((map.get(id) ?? 0) + qty));
+    for (const plan of plans.data ?? []) {
+      if (['cancelled', 'completed'].includes(plan.data.status)) continue;
+      for (const line of planLines(plan.data)) add(allocated, line.itemId, line.pending);
+    }
+    for (const grn of grns.data ?? []) for (const line of grn.data.lines) add(excess, line.itemId, excessOf(line));
+    for (const move of counts.data ?? []) if (move.type === 'opening' && move.bucket === 'physical') opening.set(move.itemId, { qty: move.qty, at: move.at });
+    return { allocated, excess, opening };
+  }, [plans.data, grns.data, counts.data]);
+  const allocOf = (item: MasterRecord) => extra.allocated.get(item.id) ?? 0;
+  const availOf = (item: MasterRecord) => round(qtyOf(item).physical - allocOf(item));
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = ofKind.filter(item => {
     const physical = qtyOf(item).physical;
@@ -87,6 +97,16 @@ function Register({ items, rows, loading, onOpen, onCount }: {
     const hay = `${item.code ?? ''} ${nameOf(item)} ${text(item.data.description)} ${text(item.data.hsn)} ${text(item.data.location)}`.toLowerCase();
     return words.every(word => hay.includes(word));
   });
+  const { sorted, th } = useSort(shown, {
+    item: item => nameOf(item), hsn: item => text(item.data.hsn), location: item => text(item.data.location), uom: item => uomOf(item),
+    type: item => item.kind, reorder: item => Number(item.data.reorderLevel) || 0,
+    pur: item => text(item.data.purchaseUom), moq: item => Number(item.data.moq) || 0, pack: item => Number(item.data.pkgQty) || 0,
+    ...Object.fromEntries(STOCK_BUCKETS.map(bucket => [bucket, (item: MasterRecord) => qtyOf(item)[bucket]])),
+    alloc: allocOf, avail: availOf, excess: item => extra.excess.get(item.id) ?? 0,
+    open: item => extra.opening.get(item.id)?.qty ?? 0, openAt: item => extra.opening.get(item.id)?.at ?? '',
+    last: item => rows.get(item.id)?.lastAt ?? '',
+  });
+  const num = (value: number, className = '') => <td className={`r num ${value ? className || 'st-held' : 'st-zero'}`}>{value ? fmt(value) : '—'}</td>;
   const inStock = ofKind.filter(item => qtyOf(item).physical > 0).length;
   const value = ofKind.reduce((sum, item) => sum + Math.max(0, qtyOf(item).physical) * (Number(item.data.basePrice) || 0), 0);
   const held = ofKind.filter(item => { const q = qtyOf(item); return q.damaged + q.lost + q.rejected > 0; }).length;
@@ -96,13 +116,20 @@ function Register({ items, rows, loading, onOpen, onCount }: {
     name: 'Stock', freezeColumns: 2,
     intro: [`Stock register — ${KINDS.find(k => k.kind === kind)!.label}`, `Exported ${new Date().toLocaleString('en-IN')}`],
     columns: [{ header: 'Code', width: 12 }, { header: 'Item', width: 40 }, { header: 'Description', width: 30 }, { header: 'HSN/SAC', width: 12 },
-      { header: 'Location', width: 18 }, { header: 'UOM', width: 10 },
+      { header: 'Location', width: 18 }, { header: 'Type', width: 8 }, { header: 'Pur. UOM', width: 10 }, { header: 'Reorder level', kind: 'number', width: 12 }, { header: 'MOQ', kind: 'number', width: 10 }, { header: 'Pack qty', kind: 'number', width: 10 },
+      { header: 'Stock UOM', width: 10 },
       ...STOCK_BUCKETS.map(bucket => ({ header: STOCK_BUCKET_LABEL[bucket], kind: 'number' as const, width: 13 })),
+      { header: 'Allocated', kind: 'number', width: 12 }, { header: 'Available', kind: 'number', width: 12 }, { header: 'Excess', kind: 'number', width: 12 },
+      { header: 'Opening qty', kind: 'number', width: 12 }, { header: 'Opening date', width: 14 },
       { header: 'Value (₹)', kind: 'money', width: 14 }, { header: 'Last updated', width: 20 }],
     rows: shown.map(item => {
       const q = qtyOf(item); const last = rows.get(item.id)?.lastAt;
-      return [item.code ?? '', nameOf(item), text(item.data.description), text(item.data.hsn), text(item.data.location), uomOf(item),
-        ...STOCK_BUCKETS.map(bucket => q[bucket]), Math.max(0, q.physical) * (Number(item.data.basePrice) || 0), last ? when(last) : ''];
+      const open = extra.opening.get(item.id);
+      return [item.code ?? '', nameOf(item), text(item.data.description), text(item.data.hsn), text(item.data.location),
+        item.kind.toUpperCase(), text(item.data.purchaseUom), Number(item.data.reorderLevel) || 0, Number(item.data.moq) || 0, Number(item.data.pkgQty) || 0, uomOf(item),
+        ...STOCK_BUCKETS.map(bucket => q[bucket]), allocOf(item), availOf(item), extra.excess.get(item.id) ?? 0,
+        open?.qty ?? 0, open ? day(open.at) : '',
+        Math.max(0, q.physical) * (Number(item.data.basePrice) || 0), last ? when(last) : ''];
     }),
   }]);
 
@@ -121,9 +148,9 @@ function Register({ items, rows, loading, onOpen, onCount }: {
         <div className="warn"><dt>Zero or below</dt><dd className="num">{ofKind.length - inStock}</dd></div>
         <div className="hold"><dt>Waiting for IQC</dt><dd className="num">{inIqc}</dd></div>
         <div className="hold"><dt>Damaged, lost or rejected</dt><dd className="num">{held}</dd></div>
-        <div><dt>Stock value</dt><dd className="num">{money(value)}</dd><small>Physical × base price</small></div>
+        <div><dt>Stock value</dt><dd className="num">{money(value)}</dd></div>
       </dl>
-      <div className="ux-toolbar">
+      <HeadTools>
         <label className="ux-search">
           <HiOutlineSearch aria-hidden="true" />
           <input type="search" placeholder="Search code, name, HSN or location" value={search} aria-label="Search stock"
@@ -134,33 +161,39 @@ function Register({ items, rows, loading, onOpen, onCount }: {
             <button key={key} type="button" aria-pressed={level === key} onClick={() => setLevel(key)}>{label}</button>
           ))}
         </div>
-        <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" />Export</button>
-      </div>
+        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
+      </HeadTools>
 
       {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
         <div className="overflow-x-auto">
           <table className="ux-table st-table">
             <thead>
               <tr>
-                <th>Item</th><th>HSN</th><th>Location</th><th>UOM</th>
-                {STOCK_BUCKETS.map(bucket => <th key={bucket} className="r">{STOCK_BUCKET_LABEL[bucket]}</th>)}
-                <th>Last updated</th>{onCount && <th aria-label="Actions" />}
+                {th('item', 'Item')}{th('hsn', 'HSN/SAC')}{th('location', 'Location')}{th('type', 'Type')}{th('pur', 'Pur. UOM')}{th('reorder', 'Reorder level', 'r')}{th('moq', 'MOQ', 'r')}{th('pack', 'Pack qty', 'r')}{th('uom', 'Stk. UOM')}
+                {th('physical', 'Physical', 'r')}{th('inspection', STOCK_BUCKET_LABEL.inspection, 'r')}{th('alloc', 'Allocated', 'r')}{th('avail', 'Available', 'r')}
+                {th('wip', STOCK_BUCKET_LABEL.wip, 'r')}{th('excess', 'Excess', 'r')}{th('rejected', STOCK_BUCKET_LABEL.rejected, 'r')}{th('damaged', STOCK_BUCKET_LABEL.damaged, 'r')}{th('lost', STOCK_BUCKET_LABEL.lost, 'r')}
+                {th('open', 'Opening qty', 'r')}{th('openAt', 'Opening date')}{th('last', 'Last updated')}{onCount && <th aria-label="Actions" />}
               </tr>
             </thead>
             <tbody>
-              {shown.slice(0, limit).map(item => {
+              {sorted.slice(0, limit).map(item => {
                 const q = qtyOf(item); const last = rows.get(item.id)?.lastAt;
                 return (
                   <tr key={item.id} onClick={() => onOpen(item)} title="Open this item's stock movements">
                     <td><span className="st-item"><b>{nameOf(item)}</b><small>{item.code}{item.data.description ? ` · ${text(item.data.description)}` : ''}</small></span></td>
                     <td className="st-dim">{text(item.data.hsn) || '—'}</td>
                     <td className="st-dim">{text(item.data.location) || '—'}</td>
+                    <td className="st-dim">{item.kind.toUpperCase()}</td>
+                    <td className="st-dim">{text(item.data.purchaseUom) || '—'}</td>
+                    {num(Number(item.data.reorderLevel) || 0, q.physical <= (Number(item.data.reorderLevel) || 0) ? 'st-neg' : 'st-dim')}
+                    {num(Number(item.data.moq) || 0, 'st-dim')}{num(Number(item.data.pkgQty) || 0, 'st-dim')}
                     <td className="st-dim">{uomOf(item) || '—'}</td>
-                    {STOCK_BUCKETS.map(bucket => (
-                      <td key={bucket} className={`r num ${bucket === 'physical' ? (q.physical > 0 ? 'st-pos' : q.physical < 0 ? 'st-neg' : 'st-zero') : q[bucket] ? 'st-held' : 'st-zero'}`}>
-                        {q[bucket] ? fmt(q[bucket]) : bucket === 'physical' ? '0' : '—'}
-                      </td>
-                    ))}
+                    <td className={`r num ${q.physical > 0 ? 'st-pos' : q.physical < 0 ? 'st-neg' : 'st-zero'}`}>{q.physical ? fmt(q.physical) : '0'}</td>
+                    {num(q.inspection)}{num(allocOf(item))}
+                    <td className={`r num ${availOf(item) < 0 ? 'st-neg' : ''}`}>{fmt(availOf(item))}</td>
+                    {num(q.wip)}{num(extra.excess.get(item.id) ?? 0)}{num(q.rejected)}{num(q.damaged)}{num(q.lost)}
+                    {num(extra.opening.get(item.id)?.qty ?? 0, 'st-dim')}
+                    <td className="st-dim">{extra.opening.has(item.id) ? day(extra.opening.get(item.id)!.at) : '—'}</td>
                     <td className="st-dim">{last ? when(last) : 'Never counted'}</td>
                     {onCount && <td><button type="button" className="st-count" onClick={event => { event.stopPropagation(); onCount(item); }}><HiOutlineAdjustments aria-hidden="true" />Count</button></td>}
                   </tr>
@@ -273,7 +306,7 @@ function History({ byId, onOpen }: { byId: Map<string, MasterRecord>; onOpen: (i
     <section className="ux-card">
       <div className="ux-toolbar">
         <b className="st-title">Stock counts <span className="num">{counts.length}</span></b>
-        <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!counts.length}><HiOutlineDownload aria-hidden="true" />Export</button>
+        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!counts.length}><HiOutlineDownload aria-hidden="true" /></button>
       </div>
       {moves.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
         <div className="overflow-x-auto">

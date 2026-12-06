@@ -91,6 +91,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'baseQty', label: 'Base Qty', type: 'number', list: true },
       { key: 'pkgQty', label: 'Pkg Qty', type: 'number', list: true },
       { key: 'moq', label: 'MOQ', type: 'number', required: true, list: true },
+      { key: 'reorderLevel', label: 'Reorder Level', short: 'Reorder', type: 'number', list: true },
       { key: 'purchaseUom', label: 'Purchase UOM', short: 'Pur. UOM', type: 'ref', ref: ['uom'], required: true, list: true },
       { key: 'basePrice', label: 'Base Price', type: 'number', required: true, list: true, money: true },
       { key: 'gstPercent', label: 'GST %', type: 'number', required: true },

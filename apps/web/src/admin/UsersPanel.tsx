@@ -136,8 +136,8 @@ export function UsersPanel() {
           ))}
         </dl>
         <div className="uz-hero-actions">
-          <button type="button" className="ux-tool" title="Download the list as Excel" onClick={exportExcel} disabled={!shown.length}>
-            <HiOutlineDownload aria-hidden="true" />Export
+          <button type="button" className="ux-tool ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}>
+            <HiOutlineDownload aria-hidden="true" />
           </button>
           <Button size="sm" variant="primary" title="Alt+N" onClick={() => setDialog({ mode: 'add' })}>
             <HiPlus className="mr-1.5 h-4 w-4" aria-hidden /> Add account

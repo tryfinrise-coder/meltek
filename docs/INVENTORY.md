@@ -141,5 +141,7 @@ Not looked at yet: the old **Purchase**, **Production** and **Customer Order** m
 
 All 9 old pages now exist in Meltek, plus **Production › Production plans** (plans, job orders, recording production), which Material Issue needs.
 Stock buckets: Physical · In IQC · WIP · Damaged · Lost · Rejected — all sums of the one `stock_move` ledger.
-Defaults chosen for the open questions: negative stock allowed (shown red) · no per-company or per-location split · GRN without a PO (PO no. is free text) · opening stock entered as a count.
-Not done yet: PDFs (GRN, challan, issue slip), editing/deleting saved documents, Purchase and Customer Order menus.
+Defaults chosen for the open questions: negative stock allowed (shown red) · no per-company or per-location split · GRN with or without a PO · opening stock entered as a count.
+**Purchase** menu: Compilation (short items = physical + on order − allocated to open plans; tick, pick vendor, Raise PO — one PO per vendor) · Draft PO (approve or reject each line, edit rate) · PO management (all POs, short close) · PO pendency (approved lines still to come, delayed / on time).
+A GRN can pick an approved PO of the same supplier; the PO shows Delivered once every approved line is received. RM purchase→stock UOM uses the item's Base Qty.
+Not done yet: PDFs (GRN, challan, issue slip, PO), editing/deleting saved documents, Customer Order menu.

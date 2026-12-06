@@ -114,6 +114,8 @@ export const grnSchema = z.object({
   invoiceNo: docText(80),
   invoiceDate: isoDate,
   poNo: docText(80),
+  /** The approved purchase order this GRN receives against. */
+  poId: z.string().nullable().optional(),
   transport: docText(120),
   /** The return challan a replacement comes in against. */
   challanId: z.string().nullable().optional(),
@@ -147,7 +149,7 @@ export interface GrnLine {
   accepted: number | null; rejected: number | null; reason: string | null;
 }
 export interface GrnData {
-  type: GrnType; vendorId: string; invoiceNo: string | null; invoiceDate: string | null; poNo: string | null;
+  type: GrnType; vendorId: string; invoiceNo: string | null; invoiceDate: string | null; poNo: string | null; poId?: string | null;
   transport: string | null; challanId: string | null; note: string | null; lines: GrnLine[];
   iqc: IqcStatus; iqcReason: string | null; iqcAt: string | null; iqcBy: string | null;
 }

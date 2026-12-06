@@ -188,7 +188,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
               <h4 className="m-section-title">{section.title}</h4>
               <div className="m-form-grid">
                 {section.fields.map(field => (
-                  <div key={field.key} className={`m-field ${field.type === 'textarea' || field.type === 'file' || field.multiple ? 'wide' : ''}`} data-invalid={missing.includes(field.key) && text(data[field.key]).trim() === ''}>
+                  <div key={field.key} className={`m-field ${field.key === def.nameKey || field.type === 'textarea' || field.type === 'file' || field.multiple ? 'wide' : ''}`} data-invalid={missing.includes(field.key) && text(data[field.key]).trim() === ''}>
                     <label htmlFor={`f-${field.key}`}>{field.label}{field.money && ' (₹)'}{field.required && <span className="req"> *</span>}</label>
                     <FieldInput id={`f-${field.key}`} field={field} value={data[field.key]} refs={refs}
                       onChange={value => setData(previous => ({ ...previous, [field.key]: value }))} />
@@ -769,7 +769,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
           <div className="master-actions">
             <button type="button" className="m-tool m-filter-btn" data-on={filterCount > 0} title={`Filter by columns (${ALT}+F)`} aria-label={`Filters${filterCount ? `, ${filterCount} applied` : ''}`}
               onClick={() => setFiltering(true)}><HiOutlineFilter aria-hidden="true" />{filterCount > 0 && <span className="m-badge">{filterCount}</span>}</button>
-            <button type="button" className="m-tool" disabled={!records.length} title={`Export the rows shown to Excel (${ALT}+E)`} aria-label="Export to Excel"
+            <button type="button" className="m-tool ux-export" disabled={!records.length} title={`Export the rows shown to Excel (${ALT}+E)`} aria-label="Export to Excel"
               onClick={() => download(filtered, `${fileName(def.title)}.xlsx`)}><HiOutlineDownload aria-hidden="true" /></button>
             {canImport && <button type="button" className="m-tool" title={`Import from Excel (${ALT}+I)`} aria-label="Import from Excel"
               onClick={() => setImporting(true)}><HiOutlineUpload aria-hidden="true" /></button>}

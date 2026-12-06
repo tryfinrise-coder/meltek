@@ -56,6 +56,9 @@ const BASE_PERMISSIONS = [
   'production.view',
   'production.create',
   'production.issue',
+  'purchase.view',
+  'purchase.create',
+  'purchase.approve',
   'users.manage',
 ] as const;
 
@@ -75,7 +78,7 @@ export const PERMISSIONS: readonly Permission[] = [
 const allMasters = (...actions: MasterAction[]): Permission[] =>
   MASTER_KINDS.flatMap(kind => actions.map(action => masterPermission(kind, action)));
 
-const VIEWER: Permission[] = ['designs.view', 'reference.view', 'stock.view', 'inward.view', 'returns.view', 'indent.view', 'production.view', ...allMasters('view')];
+const VIEWER: Permission[] = ['designs.view', 'reference.view', 'stock.view', 'inward.view', 'returns.view', 'indent.view', 'production.view', 'purchase.view', ...allMasters('view')];
 
 const ENGINEER: Permission[] = [
   ...VIEWER,
@@ -105,6 +108,8 @@ const APPROVER: Permission[] = [
   'indent.issue',
   'production.create',
   'production.issue',
+  'purchase.create',
+  'purchase.approve',
   ...allMasters('create', 'edit', 'delete'),
 ];
 
@@ -147,6 +152,7 @@ export const PERMISSION_PAGES: readonly PermissionPage[] = [
   { page: 'Material inward (GRN)', group: 'Inventory', view: 'inward.view', create: 'inward.create', more: [{ permission: 'iqc.inspect', label: 'IQC inspect' }] },
   { page: 'Return challan', group: 'Inventory', view: 'returns.view', create: 'returns.create' },
   { page: 'Consumable indent', group: 'Inventory', view: 'indent.view', create: 'indent.create', more: [{ permission: 'indent.issue', label: 'Issue slip' }] },
+  { page: 'Purchase orders', group: 'Purchase', view: 'purchase.view', create: 'purchase.create', more: [{ permission: 'purchase.approve', label: 'Approve / close' }] },
   { page: 'Production plans', group: 'Production', view: 'production.view', create: 'production.create', more: [{ permission: 'production.issue', label: 'Material issue' }] },
   ...MASTER_KINDS.map(kind => ({
     page: MASTERS[kind].title, group: 'Masters',

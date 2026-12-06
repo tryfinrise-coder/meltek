@@ -31,6 +31,10 @@ const PlansPage = lazy(() => import('./inventory/ProductionPage').then(module =>
 const IssuePage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.IssuePage })));
 const IssuedPage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.IssuedPage })));
 const JobWorkPage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.JobWorkPage })));
+const CompilationPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.CompilationPage })));
+const DraftPoPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.DraftPoPage })));
+const PoPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.PoPage })));
+const PendencyPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.PendencyPage })));
 const IndentPage = lazy(() => import('./inventory/IndentPage').then(module => ({ default: module.IndentPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
 
@@ -69,6 +73,10 @@ const routes = [
   createRoute({ getParentRoute: () => rootRoute, path: '/inventory/issued', component: IssuedPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/inventory/jobwork', component: JobWorkPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/production/plans', component: PlansPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/purchase/compilation', component: CompilationPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/purchase/draft', component: DraftPoPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/purchase/orders', component: PoPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/purchase/pendency', component: PendencyPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/admin', validateSearch: validateAdminSearch, component: Admin }),
 ];
 

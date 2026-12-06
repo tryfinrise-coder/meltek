@@ -10,6 +10,8 @@ import {
   HiX, HiCheck, HiChevronDown, HiOutlineOfficeBuilding, HiOutlineArchive,
   HiOutlineTruck, HiOutlineBadgeCheck, HiOutlineReply, HiOutlineTrendingUp, HiOutlineClipboardList,
   HiOutlineChip, HiOutlineLogout, HiOutlineDocumentText, HiOutlineUserGroup,
+  HiOutlineCalculator, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate, HiOutlineChartBar,
+  HiOutlineShoppingCart,
 } from 'react-icons/hi';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
@@ -46,8 +48,8 @@ const masterItem = (kind: MasterKind, label: string): NavItem =>
   ({ to: '/master/$kind', params: { kind }, label, icon: MASTER_ICON[kind], match: p => p === `/master/${kind}`, permission: masterPermission(kind, 'view') });
 
 /** Master sits on top; the design calculator's own pages are grouped below it. */
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  { title: 'Master', items: [
+const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
+  { title: 'Master', icon: HiOutlineDatabase, items: [
     { to: '/master', label: 'Overview', icon: HiOutlineViewGrid, match: p => p === '/master' },
     { to: '/users', label: 'Users', icon: HiOutlineUsers, match: p => p === '/users', permission: 'users.manage' },
     masterItem('rm', 'RM Master'),
@@ -59,7 +61,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     masterItem('customer', 'Customer Master'),
     masterItem('vertical', 'Vertical Master'),
   ] },
-  { title: 'Inventory', items: [
+  { title: 'Inventory', icon: HiOutlineArchive, items: [
     { to: '/inventory/stock', label: 'Stock register', icon: HiOutlineArchive, match: p => p === '/inventory/stock', permission: 'stock.view' },
     { to: '/inventory/inward', label: 'Material inward', icon: HiOutlineTruck, match: p => p === '/inventory/inward', permission: 'inward.view' },
     { to: '/inventory/iqc', label: 'IQC', icon: HiOutlineBadgeCheck, match: p => p === '/inventory/iqc', permission: 'inward.view' },
@@ -70,10 +72,16 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     { to: '/inventory/issued', label: 'Issued history', icon: HiOutlineDocumentText, match: p => p === '/inventory/issued', permission: 'production.view' },
     { to: '/inventory/jobwork', label: 'Job work stock', icon: HiOutlineUserGroup, match: p => p === '/inventory/jobwork', permission: 'production.view' },
   ] },
-  { title: 'Production', items: [
+  { title: 'Purchase', icon: HiOutlineShoppingCart, items: [
+    { to: '/purchase/compilation', label: 'Compilation', icon: HiOutlineCalculator, match: p => p === '/purchase/compilation', permission: 'purchase.view' },
+    { to: '/purchase/draft', label: 'Draft PO', icon: HiOutlineClipboardCheck, match: p => p === '/purchase/draft', permission: 'purchase.view' },
+    { to: '/purchase/orders', label: 'PO management', icon: HiOutlineDocumentDuplicate, match: p => p === '/purchase/orders', permission: 'purchase.view' },
+    { to: '/purchase/pendency', label: 'PO pendency', icon: HiOutlineChartBar, match: p => p === '/purchase/pendency', permission: 'purchase.view' },
+  ] },
+  { title: 'Production', icon: HiOutlineChip, items: [
     { to: '/production/plans', label: 'Production plans', icon: HiOutlineChip, match: p => p === '/production/plans', permission: 'production.view' },
   ] },
-  { title: 'Designs', items: [
+  { title: 'Designs', icon: HiOutlineCollection, items: [
     { to: '/', label: 'Dashboard', icon: HiOutlineHome, match: p => p === '/', permission: 'designs.view' },
     { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new', permission: 'designs.create' },
     { to: '/register', label: 'Designs', icon: HiOutlineCollection, match: p => p.startsWith('/register') || p.startsWith('/designs'), permission: 'designs.view' },
@@ -83,7 +91,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
 
 /** Breadcrumb group and page title for the inventory and production pages. */
 const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
-  NAV_GROUPS.filter(group => group.title === 'Inventory' || group.title === 'Production')
+  NAV_GROUPS.filter(group => ['Inventory', 'Purchase', 'Production'].includes(group.title))
     .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]])),
 );
 
@@ -141,13 +149,13 @@ export function Shell({ children }: { children: ReactNode }) {
   const [hovering, setHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Menu groups the user folded away, remembered on this device.
-  const [folded, setFolded] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('meltek-nav-folded') ?? '[]') as string[]; } catch { return []; }
+  // Menu groups the user opened (all start folded), remembered on this device.
+  const [unfolded, setUnfolded] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('meltek-nav-open') ?? '[]') as string[]; } catch { return []; }
   });
-  const toggleGroup = (title: string) => setFolded(previous => {
+  const toggleGroup = (title: string) => setUnfolded(previous => {
     const next = previous.includes(title) ? previous.filter(t => t !== title) : [...previous, title];
-    try { localStorage.setItem('meltek-nav-folded', JSON.stringify(next)); } catch { /* private mode */ }
+    try { localStorage.setItem('meltek-nav-open', JSON.stringify(next)); } catch { /* private mode */ }
     return next;
   });
   const sidebarRef = useRef<HTMLElement>(null);
@@ -248,17 +256,18 @@ export function Shell({ children }: { children: ReactNode }) {
           )}
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-2">
+        <div className="rail-scroll min-h-0 flex-1 overflow-y-auto px-2">
           <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
             {NAV_GROUPS.map(group => ({ ...group, items: group.items.filter(item => !item.permission || permissions.includes(item.permission)) }))
               .filter(group => group.items.length > 0).map(group => {
-              const open = !expanded || !folded.includes(group.title);
+              const open = !expanded || unfolded.includes(group.title);
               const holdsCurrent = group.items.some(item => item.match(path, tab));
               return (
               <div key={group.title} className="flex flex-col gap-0.5">
                 {expanded
                   ? (
-                    <button type="button" className="nav-group-head" aria-expanded={open} onClick={() => toggleGroup(group.title)}>
+                    <button type="button" className="nav-group-head" data-current={holdsCurrent || undefined} aria-expanded={open} onClick={() => toggleGroup(group.title)}>
+                      <b className="nav-group-icon"><group.icon aria-hidden="true" /></b>
                       <span>{group.title}</span>
                       {!open && holdsCurrent && <i className="nav-group-dot" aria-label="Current page is in here" />}
                       {!open && <em className="nav-group-count">{group.items.length}</em>}
@@ -354,7 +363,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Header onOpenDrawer={() => setDrawerOpen(true)} isDrawer={isDrawer} calculatorStatus={calculatorStatus} />
 
         <a href="#workspace-content" className="skip-navigation">Skip to content</a>
-        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path.startsWith('/inventory') || path.startsWith('/production') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
+        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path.startsWith('/inventory') || path.startsWith('/production') || path.startsWith('/purchase') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
           <motion.div
             key={path}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}

@@ -4,7 +4,7 @@ import {
   HiOutlineBadgeCheck, HiOutlineDownload, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiOutlineTrendingUp, HiOutlineTruck,
 } from 'react-icons/hi';
 import {
-  GRN_TYPES, GRN_TYPE_LABEL, IQC_STATUS_LABEL, excessOf, masterRefLabel, round,
+  GRN_TYPES, GRN_TYPE_LABEL, IQC_STATUS_LABEL, excessOf, masterRefLabel, poReceived, poStatus, round,
   type GrnData, type GrnType, type InventoryDoc, type MasterRecord,
 } from '@meltek/schema';
 import { api } from '../shared/api';
@@ -13,7 +13,7 @@ import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import {
-  DocDialog, InvHero, NoAccess, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
+  DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
 } from './common';
 
 type Grn = InventoryDoc<GrnData>;
@@ -35,13 +35,16 @@ export function InwardPage() {
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<Grn | null>(null);
-  if (!canView) return <NoAccess page="Material inward" />;
-
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (grns.data ?? []).filter(grn => {
     const hay = `${grn.code} ${vendors.name(grn.data.vendorId)} ${grn.data.invoiceNo ?? ''} ${grn.data.poNo ?? ''}`.toLowerCase();
     return words.every(word => hay.includes(word));
   });
+  const { sorted, th } = useSort(shown, {
+    at: grn => grn.createdAt, code: grn => grn.code, type: grn => GRN_TYPE_LABEL[grn.data.type], vendor: grn => vendors.name(grn.data.vendorId),
+    invoice: grn => grn.data.invoiceNo ?? '', po: grn => grn.data.poNo ?? '', items: grn => grn.data.lines.length, value: grn => grnValue(grn), iqc: grn => IQC_STATUS_LABEL[grn.data.iqc],
+  });
+  if (!canView) return <NoAccess page="Material inward" />;
   const exportExcel = () => saveWorkbook(`Meltek_GRN_${today()}.xlsx`, [{
     name: 'GRN', freezeColumns: 2,
     columns: [{ header: 'Received at', width: 20 }, { header: 'GRN no.', width: 14 }, { header: 'Type', width: 14 }, { header: 'Supplier', width: 30 },
@@ -55,22 +58,22 @@ export function InwardPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineTruck} title="Material inward" sub="Goods received from suppliers. Items that need inspection wait in IQC before they count as stock." />
+      <InvHero icon={HiOutlineTruck} title="Material inward" />
       <section className="ux-card">
-        <div className="ux-toolbar">
+        <HeadTools>
           <label className="ux-search">
             <HiOutlineSearch aria-hidden="true" />
             <input type="search" placeholder="Search GRN, supplier, invoice or PO" value={search} aria-label="Search GRNs" onChange={event => setSearch(event.target.value)} />
           </label>
-          <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" />Export</button>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
           {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New GRN</Button>}
-        </div>
+        </HeadTools>
         {grns.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
             <table className="ux-table st-table">
-              <thead><tr><th>Received</th><th>GRN no.</th><th>Type</th><th>Supplier</th><th>Invoice</th><th>PO no.</th><th className="r">Items</th><th className="r">Value</th><th>IQC</th></tr></thead>
+              <thead><tr>{th('at', 'Received')}{th('code', 'GRN no.')}{th('type', 'Type')}{th('vendor', 'Supplier')}{th('invoice', 'Invoice')}{th('po', 'PO no.')}{th('items', 'Items', 'r')}{th('value', 'Value', 'r')}{th('iqc', 'IQC')}</tr></thead>
               <tbody>
-                {shown.map(grn => (
+                {sorted.map(grn => (
                   <tr key={grn.id} onClick={() => setOpen(grn)}>
                     <td className="st-dim">{when(grn.createdAt)}</td>
                     <td className="num"><b>{grn.code}</b></td>
@@ -102,6 +105,10 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
   const { items, byId } = useItems();
   const vendors = useVendors();
   const challans = useQuery({ queryKey: ['inventory', 'challan'], queryFn: api.challans });
+  const canPo = usePermission('purchase.view');
+  const pos = useQuery({ queryKey: ['inventory', 'po'], queryFn: api.pos, enabled: canPo });
+  const grns = useGrns();
+  const [poId, setPoId] = useState('');
   const [type, setType] = useState<GrnType>('purchase');
   const [vendorId, setVendorId] = useState('');
   const [challanId, setChallanId] = useState('');
@@ -130,9 +137,25 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
     setLines(challan.data.lines.flatMap(line => { const item = byId.get(line.itemId); return item ? [{ ...draftFor(item, String(line.qty)), factor: '1' }] : []; }));
   };
 
+  // Approved POs of this vendor that still have something to come.
+  const openPos = (pos.data ?? []).filter(po => po.data.vendorId === vendorId
+    && ['approved', 'partial'].includes(poStatus(po.data, poReceived(po.id, grns.data ?? []))));
+  const pickPo = (id: string) => {
+    setPoId(id);
+    const po = openPos.find(p => p.id === id);
+    if (!po) return;
+    const received = poReceived(po.id, grns.data ?? []);
+    setPoNo(po.code ?? '');
+    setLines(po.data.lines.filter(line => line.status === 'approved').flatMap(line => {
+      const item = byId.get(line.itemId);
+      const pending = Math.max(0, round(line.qty - (received.get(line.itemId) ?? 0)));
+      return item && pending > 0 ? [{ ...draftFor(item, String(pending)), ordered: String(pending), rate: String(line.rate), gst: line.gstPercent === null ? '' : String(line.gstPercent) }] : [];
+    }));
+  };
+
   const save = useMutation({
     mutationFn: () => api.createGrn({
-      type, vendorId, challanId: type === 'replacement' ? challanId : null, invoiceNo: invoiceNo.trim() || null, invoiceDate: invoiceDate || null,
+      type, vendorId, poId: type !== 'replacement' && poId ? poId : null, challanId: type === 'replacement' ? challanId : null, invoiceNo: invoiceNo.trim() || null, invoiceDate: invoiceDate || null,
       poNo: poNo.trim() || null, transport: transport.trim() || null, note: note.trim() || null,
       lines: lines.map(line => ({ itemId: line.itemId, orderedQty: num(line.ordered), receivedQty: Number(line.received), factor: Number(line.factor), rate: num(line.rate), gstPercent: num(line.gst) })),
     }),
@@ -153,10 +176,15 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
           </select>
         </label>
         {type === 'replacement' && <div className="ux-field"><span>Return challan</span><SearchSelect label="Return challan" value={challanId} options={challanOptions} onChange={pickChallan} /></div>}
-        <div className="ux-field"><span>Supplier</span><SearchSelect label="Supplier" value={vendorId} options={vendorOptions} onChange={setVendorId} /></div>
+        <div className="ux-field"><span>Supplier</span><SearchSelect label="Supplier" value={vendorId} options={vendorOptions} onChange={id => { setVendorId(id); setPoId(''); }} /></div>
+        {type !== 'replacement' && canPo && vendorId && (
+          <div className="ux-field"><span>Purchase order</span>
+            <SearchSelect label="Purchase order" value={poId} options={openPos.map(po => ({ value: po.id, label: `${po.code} · ${po.data.enquiryNo}` }))} onChange={pickPo} />
+          </div>
+        )}
         <label className="ux-field"><span>Invoice no.</span><input className="st-in" value={invoiceNo} maxLength={80} onChange={event => setInvoiceNo(event.target.value)} /></label>
         <label className="ux-field"><span>Invoice date</span><input className="st-in" type="date" value={invoiceDate} max={today()} onChange={event => setInvoiceDate(event.target.value)} /></label>
-        {type !== 'replacement' && <label className="ux-field"><span>PO no.</span><input className="st-in" value={poNo} maxLength={80} placeholder="Optional" onChange={event => setPoNo(event.target.value)} /></label>}
+        {type !== 'replacement' && !poId && <label className="ux-field"><span>PO no.</span><input className="st-in" value={poNo} maxLength={80} placeholder="Optional, if not in the list" onChange={event => setPoNo(event.target.value)} /></label>}
         <label className="ux-field"><span>Transport</span><input className="st-in" value={transport} maxLength={120} placeholder="Vehicle / courier" onChange={event => setTransport(event.target.value)} /></label>
       </div>
 
@@ -254,7 +282,7 @@ export function IqcPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineBadgeCheck} title="IQC" sub="Inspect each GRN. Approved goods become stock; rejected goods are held for a return challan.">
+      <InvHero icon={HiOutlineBadgeCheck} title="IQC">
         <div className="uz-section" role="tablist" aria-label="Section">
           <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setTab('pending')}>Pending <span className="num">{pending.length}</span></button>
           <button type="button" role="tab" aria-selected={tab === 'done'} onClick={() => setTab('done')}>Inspected</button>
@@ -378,13 +406,13 @@ export function ExcessPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineTrendingUp} title="Vendor excess" sub="Material a supplier sent over the ordered quantity, from GRNs that had an ordered quantity." />
+      <InvHero icon={HiOutlineTrendingUp} title="Vendor excess" />
       <section className="ux-card">
-        <div className="ux-toolbar">
+        <HeadTools>
           <div className="min-w-[260px]"><SearchSelect label="Vendor" value={vendorId} options={vendorOptions} onChange={setVendorId} /></div>
           {vendorId && <Button size="sm" variant="ghost" onClick={() => setVendorId('')}>All vendors</Button>}
-          <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" />Export</button>
-        </div>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
+        </HeadTools>
         {grns.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
             <table className="ux-table st-table">

@@ -1,5 +1,5 @@
 import type {
-  ChallanData, ChallanDto, GrnData, JobOrderDto, PlanCompleteDto, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
+  ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCompleteDto, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
   MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, StockRow,
 } from '@meltek/schema';
 
@@ -252,6 +252,11 @@ export const api = {
   planStatus: (id: string, status: string) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
   planIssue: (id: string, body: PlanIssueDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/issue`, { method: 'POST', body: JSON.stringify(body) }),
   planComplete: (id: string, body: PlanCompleteDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/complete`, { method: 'POST', body: JSON.stringify(body) }),
+  pos: () => request<InventoryDoc<PoData>[]>('/inventory/po'),
+  createPo: (body: PoDto) => request<InventoryDoc<PoData>>('/inventory/po', { method: 'POST', body: JSON.stringify(body) }),
+  createPoBatch: (body: PoBatchDto) => request<InventoryDoc<PoData>[]>('/inventory/po/batch', { method: 'POST', body: JSON.stringify(body) }),
+  approvePo: (id: string, body: PoApprovalDto) => request<InventoryDoc<PoData>>(`/inventory/po/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),
+  closePo: (id: string) => request<InventoryDoc<PoData>>(`/inventory/po/${id}/close`, { method: 'POST' }),
   stockRecon: (body: StockReconDto) => request<{ ref: string; moves: StockMove[] }>('/stock/recon', { method: 'POST', body: JSON.stringify(body) }),
   createMaster: (kind: MasterKind, body: { data: unknown; status?: string }) =>
     request<MasterRecord>(`/master/${kind}`, { method: 'POST', body: JSON.stringify(body) }),

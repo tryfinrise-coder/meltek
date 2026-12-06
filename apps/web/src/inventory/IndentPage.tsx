@@ -10,7 +10,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
-import { DocDialog, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, today, uomOf, useItems, when } from './common';
+import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, today, uomOf, useItems, when } from './common';
 
 type Indent = InventoryDoc<IndentData>;
 type Section = 'new' | 'history' | 'issue';
@@ -35,7 +35,7 @@ export function IndentPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineClipboardList} title="Consumable indent" sub="Ask the store for shop consumables; the store issues them against the indent.">
+      <InvHero icon={HiOutlineClipboardList} title="Consumable indent">
         <div className="uz-section" role="tablist" aria-label="Section">
           {canCreate && <button type="button" role="tab" aria-selected={section === 'new'} onClick={() => setSection('new')}><HiOutlinePlusCircle aria-hidden="true" />New indent</button>}
           <button type="button" role="tab" aria-selected={section === 'history'} onClick={() => setSection('history')}><HiOutlineClipboardList aria-hidden="true" />Indent history</button>
@@ -123,10 +123,10 @@ function IndentList({ list, loading, byId, issueMode, onOpen }: { list: Indent[]
   }]);
   return (
     <section className="ux-card">
-      <div className="ux-toolbar">
-        <b className="st-title">{issueMode ? 'Waiting to be issued' : 'Indents'} <span className="num">{list.length}</span></b>
-        <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" />Export</button>
-      </div>
+      <HeadTools>
+        <span className="m-count" title="Total">{list.length}</span>
+        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" /></button>
+      </HeadTools>
       {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
         <div className="overflow-x-auto">
           <table className="ux-table st-table">

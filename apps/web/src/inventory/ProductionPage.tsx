@@ -12,7 +12,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
-import { DocDialog, InvHero, NoAccess, QtyInput, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
+import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
 
 type Plan = InventoryDoc<PlanData>;
 const STATUS_TONE: Record<PlanStatus, string> = { pending: 'pending', progress: 'partial', hold: 'scrap', cancelled: 'cancelled', completed: 'completed' };
@@ -70,7 +70,7 @@ function PlanTable({ plans, loading, byId, customerName, onOpen, action }: {
   return (
     <section className="ux-card">
       <PlanCards plans={plans} />
-      <div className="ux-toolbar">
+      <HeadTools>
         <label className="ux-search">
           <HiOutlineSearch aria-hidden="true" />
           <input type="search" placeholder="Search plan, job order, customer or item" value={search} aria-label="Search plans" onChange={event => setSearch(event.target.value)} />
@@ -80,8 +80,8 @@ function PlanTable({ plans, loading, byId, customerName, onOpen, action }: {
             <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)}>{key === 'all' ? 'All' : PLAN_STATUS_LABEL[key]}</button>
           ))}
         </div>
-        <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" />Export</button>
-      </div>
+        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
+      </HeadTools>
       {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
         <div className="overflow-x-auto">
           <table className="ux-table st-table">
@@ -126,7 +126,7 @@ export function PlansPage() {
   const open = plans.data?.find(plan => plan.id === openId);
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineChip} title="Production plans" sub="What to make, how many and by when. Its BOM comes from the SFG / FG master.">
+      <InvHero icon={HiOutlineChip} title="Production plans">
         {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New plan</Button>}
       </InvHero>
       <PlanTable plans={plans.data ?? []} loading={plans.isLoading} byId={byId} customerName={customers.name} onOpen={plan => setOpenId(plan.id)} />
@@ -345,7 +345,7 @@ export function IssuePage() {
   const open = plans.data?.find(plan => plan.id === openId);
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineLogout} title="Material issue" sub="Issue RMs and SFGs to a production plan from its BOM. A plan needs its job order first." />
+      <InvHero icon={HiOutlineLogout} title="Material issue" />
       <PlanTable plans={plans.data ?? []} loading={plans.isLoading} byId={byId} customerName={customers.name} onOpen={plan => setOpenId(plan.id)} action="Issue" />
       {open && <PlanDialog plan={open} mode="issue" onClose={() => setOpenId(null)} />}
     </div>
@@ -383,17 +383,17 @@ export function IssuedPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineDocumentText} title="Issued history" sub="Every material issue, one row per issue order or one row per item issued.">
+      <InvHero icon={HiOutlineDocumentText} title="Issued history">
         <div className="uz-section" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === 'plan'} onClick={() => setView('plan')}>Consolidated <span className="num">{issued.length}</span></button>
           <button type="button" role="tab" aria-selected={view === 'item'} onClick={() => setView('item')}>Item wise <span className="num">{items.length}</span></button>
         </div>
       </InvHero>
       <section className="ux-card">
-        <div className="ux-toolbar">
+        <HeadTools>
           <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Search issue ID, plan, job order or item" value={search} aria-label="Search issues" onChange={event => setSearch(event.target.value)} /></label>
-          <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!(view === 'plan' ? plansShown : itemsShown).length}><HiOutlineDownload aria-hidden="true" />Export</button>
-        </div>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!(view === 'plan' ? plansShown : itemsShown).length}><HiOutlineDownload aria-hidden="true" /></button>
+        </HeadTools>
         {plans.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
             {view === 'plan' ? (
@@ -464,13 +464,13 @@ export function JobWorkPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineUserGroup} title="Job work stock" sub="Material sitting with outside job workers, per job order and item." />
+      <InvHero icon={HiOutlineUserGroup} title="Job work stock" />
       <section className="ux-card">
-        <div className="ux-toolbar">
+        <HeadTools>
           <div className="min-w-[260px]"><SearchSelect label="Job worker" value={vendorId} options={vendorOptions} onChange={setVendorId} /></div>
           {vendorId && <Button size="sm" variant="ghost" onClick={() => setVendorId('')}>All job workers</Button>}
-          <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!rows.length}><HiOutlineDownload aria-hidden="true" />Export</button>
-        </div>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!rows.length}><HiOutlineDownload aria-hidden="true" /></button>
+        </HeadTools>
         {plans.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
             <table className="ux-table st-table">

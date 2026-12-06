@@ -1,8 +1,9 @@
 import '../master/master.css';
-import { useMemo, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { HiX } from 'react-icons/hi';
+import { HiArrowDown, HiArrowUp, HiSelector, HiX } from 'react-icons/hi';
 import type { IconType } from 'react-icons';
 import type { MasterRecord, StockKind } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
@@ -20,9 +21,9 @@ export const today = () => new Date().toISOString().slice(0, 10);
 export const uomOf = (item: MasterRecord) => text(item.data.stockUom ?? item.data.uom);
 export const nameOf = (item: MasterRecord | undefined) => (item ? text(item.data.itemName) : 'Item no longer exists');
 export const errorText = (error: unknown) => (error instanceof ApiError ? error.message : 'Try again.');
-/** Stock units in one purchase unit: 1 when both UOMs match, else the RM master's pack quantity. */
+/** Stock units in one purchase unit: 1 when both UOMs match, else the RM master's Base Qty (as the old system converts). */
 export const factorOf = (item: MasterRecord) =>
-  item.kind !== 'rm' || !item.data.purchaseUom || item.data.purchaseUom === item.data.stockUom ? 1 : Number(item.data.pkgQty) || 1;
+  item.kind !== 'rm' || !item.data.purchaseUom || item.data.purchaseUom === item.data.stockUom ? 1 : Number(item.data.baseQty) || 1;
 
 /** Items of every stock kind, by id, limited to the company chosen in the top bar. */
 export function useItems() {
@@ -44,15 +45,20 @@ export function useVendors() {
   }, [vendors.data]);
 }
 
-/** Page header shared by the inventory pages. */
-export function InvHero({ icon: Icon, title, sub, children }: { icon: IconType; title: string; sub: string; children?: ReactNode }) {
+/** Page header shared by the inventory pages, laid out like the Master pages' bar: icon, title, count, then tools. */
+export function InvHero({ icon: Icon, title, count, children }: { icon: IconType; title: string; count?: number; children?: ReactNode }) {
   return (
-    <header className="uz-hero">
-      <div className="uz-hero-title">
-        <span className="uz-hero-icon"><Icon aria-hidden="true" /></span>
-        <div><h1>{title}</h1><p>{sub}</p></div>
+    <header className="inv-head">
+      <div className="master-bar">
+        <div className="master-bar-title">
+          <span className="master-icon"><Icon aria-hidden="true" /></span>
+          <h1>{title}</h1>
+          {count !== undefined && <span className="m-count" title="Total">{count.toLocaleString('en-IN')}</span>}
+        </div>
+        <div id="inv-tools" className="inv-tools" />
+        <span className="spacer" />
+        {children}
       </div>
-      {children}
     </header>
   );
 }
@@ -84,3 +90,35 @@ export function QtyInput({ value, onChange, label, disabled }: { value: string; 
   return <input className="st-in num" type="number" min={0} step="any" aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value)} />;
 }
 export const num = (value: string) => (value.trim() === '' ? null : Number(value));
+
+/** Click a column heading to sort by it; click again to reverse, a third time to clear. */
+export function useSort<T>(rows: T[], keys: Record<string, (row: T) => string | number>) {
+  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const sorted = useMemo(() => {
+    if (!sort || !keys[sort.key]) return rows;
+    const get = keys[sort.key]!;
+    return [...rows].sort((a, b) => {
+      const x = get(a); const y = get(b);
+      return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'en', { numeric: true })) * sort.dir;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, sort]);
+  const th = (key: string, label: ReactNode, className?: string) => {
+    const on = sort?.key === key;
+    const Arrow = !on ? HiSelector : sort.dir === 1 ? HiArrowUp : HiArrowDown;
+    return (
+      <th key={key} className={className} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+        <button type="button" className="st-sort" data-on={on || undefined}
+          onClick={() => setSort(!on ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : null)}>{label}<Arrow aria-hidden="true" /></button>
+      </th>
+    );
+  };
+  return { sorted, th };
+}
+
+/** Puts a page's search, filters and export into the header bar, right after the title. */
+export function HeadTools({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setSlot(document.getElementById('inv-tools')), []);
+  return slot ? createPortal(children, slot) : null;
+}

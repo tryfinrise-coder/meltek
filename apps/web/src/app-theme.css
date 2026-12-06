@@ -764,13 +764,20 @@ button.ux-lvl:hover {transform:translateY(-1px);box-shadow:0 2px 6px #0000001a;}
 .uz-you {display:inline-flex;align-items:center;height:18px;margin-left:8px;padding:0 7px;border-radius:5px;vertical-align:middle;font-size:10.5px;font-weight:600;font-style:normal;color:var(--brand);background:color-mix(in srgb,var(--brand) 9%,transparent);}
 
 /* ── sidebar: foldable menu groups ── */
-.nav-group-head {display:flex;align-items:center;gap:6px;width:100%;margin-top:10px;padding:6px 8px;border-radius:7px;font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--sidebar-text-2);text-align:left;transition:background .15s,color .15s;}
-.nav-group-head:hover {background:rgba(127,127,127,.1);color:var(--sidebar-text);}
+.nav-group-head {display:flex;align-items:center;gap:10px;width:100%;margin-top:6px;padding:7px 8px;border-radius:10px;border:1px solid transparent;font-size:13px;font-weight:600;letter-spacing:-.005em;color:var(--sidebar-text);text-align:left;transition:background .15s,border-color .15s,box-shadow .15s;}
+.nav-group-head:hover {background:rgba(127,127,127,.08);border-color:var(--sidebar-line);}
 .nav-group-head span {flex:1;}
-.nav-group-chev {width:14px;height:14px;transition:transform .2s;}
+.nav-group-icon {display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px;background:rgba(127,127,127,.1);color:var(--sidebar-text-2);transition:background .15s,color .15s;}
+.nav-group-icon svg {width:16px;height:16px;}
+.nav-group-head:hover .nav-group-icon {color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,transparent);}
+.nav-group-head[data-current] .nav-group-icon {background:var(--brand);color:#fff;box-shadow:0 4px 10px -4px color-mix(in srgb,var(--brand) 70%,transparent);}
+.nav-group-head[data-current][aria-expanded="false"] {background:color-mix(in srgb,var(--brand) 7%,transparent);border-color:color-mix(in srgb,var(--brand) 22%,transparent);}
+.nav-group-head[aria-expanded="true"] {color:var(--sidebar-text);}
+.nav-group-chev {width:15px;height:15px;color:var(--sidebar-text-2);transition:transform .2s;}
 .nav-group-head[aria-expanded="false"] .nav-group-chev {transform:rotate(-90deg);}
-.nav-group-count {font-style:normal;font-size:10px;letter-spacing:0;padding:0 6px;border-radius:999px;background:rgba(127,127,127,.14);}
-.nav-group-dot {width:6px;height:6px;border-radius:50%;background:var(--brand);}
+.nav-group-count {font-style:normal;font-size:11px;font-weight:600;letter-spacing:0;min-width:22px;text-align:center;padding:1px 7px;border-radius:999px;background:rgba(127,127,127,.12);color:var(--sidebar-text-2);}
+.nav-group-head[data-current] .nav-group-count {background:color-mix(in srgb,var(--brand) 14%,transparent);color:var(--brand);}
+.nav-group-dot {display:none;}
 
 /* ── inventory: stock ── */
 .st-cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:14px 16px;margin:0;}
@@ -850,3 +857,34 @@ button.ux-lvl:hover {transform:translateY(-1px);box-shadow:0 2px 6px #0000001a;}
 .st-actions-left > input.st-in {flex:1;min-width:220px;}
 .st-actions-left .ux-field {width:150px;}
 .st-actions-left > .st-dim {flex:1;min-width:220px;font-size:12px;}
+/* Collapsed rail: still scrolls, but without a scrollbar squeezing the icons. */
+.glossy-rail[data-expanded="false"] .rail-scroll {scrollbar-width:none;}
+.glossy-rail[data-expanded="false"] .rail-scroll::-webkit-scrollbar {display:none;}
+
+/* ── purchase ── */
+.st-check {width:16px;height:16px;accent-color:var(--brand);cursor:pointer;}
+.st-table tr.st-picked td {background:color-mix(in srgb,var(--brand) 5%,transparent);}
+.st-in.st-date {width:150px;}
+.st-table td .st-tag + .st-tag, .st-table td .st-tag {margin-left:4px;}
+
+/* ── inventory pages: one-line header like the Master pages ── */
+.inv-head {border-radius:12px;background:var(--surface-1);border:1px solid var(--line);box-shadow:var(--shadow-sm);}
+.inv-head .master-bar {border-bottom:0;min-height:54px;}
+.inv-head .spacer {flex:1;}
+.inv-head .uz-section button {height:30px;}
+.st-sort {display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;}
+.st-sort svg {width:12px;height:12px;opacity:.35;}
+.st-sort[data-on] svg {opacity:1;color:var(--brand);}
+th.r .st-sort {flex-direction:row-reverse;}
+.inv-tools {flex:1;display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
+.inv-tools:empty {display:none;}
+.inv-tools .ux-search {flex:1 1 260px;max-width:520px;}
+.inv-tools .ux-add {margin-left:auto;}
+.inv-head .inv-tools:not(:empty) + .spacer {display:none;}
+/* Export buttons are green everywhere */
+.ux-export,.ux-tool.ux-export,.m-tool.ux-export {background:#16a34a;border-color:#16a34a;color:#fff;}
+.ux-export svg {color:#fff;}
+.ux-export:hover:not(:disabled) {background:#15803d;border-color:#15803d;color:#fff;}
+.ux-export:disabled {background:#16a34a;opacity:.45;}
+.st-table .st-item {min-width:260px;}
+.ux-tool.ux-icon {width:34px;padding:0;justify-content:center;}

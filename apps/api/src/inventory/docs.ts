@@ -1,8 +1,8 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
-  CHALLAN_BUCKET, challanSchema, checkIqc, grnSchema, iqcSchema, indentSchema, issueSchema, isStockKind, nextCode, round,
-  type ChallanData, type GrnData, type GrnLine, type IndentData, type MasterKind, type MasterRecord, type Permission,
+  CHALLAN_BUCKET, applyApproval, challanSchema, poApprovalSchema, poBatchSchema, poSchema, type PoDto, checkIqc, grnSchema, iqcSchema, indentSchema, issueSchema, isStockKind, nextCode, round,
+  type ChallanData, type GrnData, type GrnLine, type IndentData, type PoData, type MasterKind, type MasterRecord, type Permission,
   type StockBucket, type StockKind, type StockMove, type StockMoveType,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
@@ -14,10 +14,10 @@ import type { Store } from '../store/index.js';
  * kinds (like custom roles), so all three stores hold them with no new table. Their stock effect
  * lives in the stock_move ledger. Move them to their own tables if they need SQL reporting.
  */
-const DOC_KINDS = { grn: 'grn', challan: 'challan', indent: 'indent' } as const;
+const DOC_KINDS = { grn: 'grn', challan: 'challan', indent: 'indent', po: 'po' } as const;
 type DocKind = keyof typeof DOC_KINDS;
 const kindOf = (doc: DocKind) => DOC_KINDS[doc] as unknown as MasterKind;
-const VIEW: Record<DocKind, Permission> = { grn: 'inward.view', challan: 'returns.view', indent: 'indent.view' };
+const VIEW: Record<DocKind, Permission> = { grn: 'inward.view', challan: 'returns.view', indent: 'indent.view', po: 'purchase.view' };
 
 class Refused extends Error {}
 
@@ -87,6 +87,17 @@ export function buildInventoryDocsRouter(): Router {
       const challan = await getDoc<ChallanData>(store, 'challan', body.challanId!);
       if (challan.data.type !== 'rejected') throw new Refused('Only a rejected-goods challan is replaced.');
     }
+    let poNo = body.poNo || null;
+    if (body.poId) {
+      if (body.type === 'replacement') throw new Refused('A replacement comes in against its challan, not a PO.');
+      const po = await getDoc<PoData>(store, 'po', body.poId);
+      if (po.data.vendorId !== body.vendorId) throw new Refused('That PO is for another vendor.');
+      if (po.data.status !== 'approved' && po.data.status !== 'partial') throw new Refused('Only an approved PO can be received against.');
+      for (const line of body.lines) {
+        if (!po.data.lines.some(poLine => poLine.itemId === line.itemId && poLine.status === 'approved')) throw new Refused('Every item must be an approved line of the PO.');
+      }
+      poNo = po.code;
+    }
     const items = await Promise.all(body.lines.map(line => stockItem(store, line.itemId)));
     const lines: GrnLine[] = body.lines.map((line, index) => ({
       itemId: line.itemId, orderedQty: line.orderedQty ?? null, receivedQty: line.receivedQty, factor: line.factor,
@@ -95,7 +106,7 @@ export function buildInventoryDocsRouter(): Router {
     }));
     const data: GrnData = {
       type: body.type, vendorId: body.vendorId, invoiceNo: body.invoiceNo || null, invoiceDate: body.invoiceDate || null,
-      poNo: body.poNo || null, transport: body.transport || null, challanId: body.type === 'replacement' ? body.challanId! : null,
+      poNo, poId: body.poId || null, transport: body.transport || null, challanId: body.type === 'replacement' ? body.challanId! : null,
       note: body.note || null, lines, iqc: lines.some(line => line.inspect) ? 'pending' : 'not-needed', iqcReason: null, iqcAt: null, iqcBy: null,
     };
     const record = await newDoc(store, req, 'grn', 'GRN-MEL-', data);
@@ -192,6 +203,54 @@ export function buildInventoryDocsRouter(): Router {
     const data: IndentData = { ...record.data, cancelled: true };
     await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: new Date().toISOString() }]);
     await audit(store, 'indent', record.id, 'cancel', actorOf(req), record.data, data);
+    return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
+  }));
+
+  /* ── purchase orders ── */
+  const createPo = async (req: Request, body: PoDto) => {
+    const store = store_(req);
+    await vendor(store, body.vendorId);
+    if (body.companyId && (await store.getMaster(body.companyId))?.kind !== 'vertical') throw new Refused('Choose the company from the Vertical master.');
+    for (const line of body.lines) await stockItem(store, line.itemId, 'rm');
+    const enquiryNo = nextCode('ENQ-', (await store.listMaster(kindOf('po'))).map(record => (record.data as unknown as PoData).enquiryNo));
+    const data: PoData = {
+      enquiryNo, vendorId: body.vendorId, companyId: body.companyId || null, dueDate: body.dueDate || null, note: body.note || null,
+      lines: body.lines.map(line => ({ itemId: line.itemId, qty: line.qty, rate: line.rate, gstPercent: line.gstPercent ?? null, status: 'pending', reason: null })),
+      status: 'pending', reason: null, approvedAt: null, approvedBy: null, closedAt: null, closedBy: null,
+    };
+    const record = await newDoc(store, req, 'po', 'PO/IS/', data);
+    await audit(store, 'po', record.id, 'create', actorOf(req), null, data);
+    return toDoc(record);
+  };
+  r.post('/inventory/po', requirePermission('purchase.create'), refusing(async (req, res) => res.status(201).json(await createPo(req, poSchema.parse(req.body)))));
+  r.post('/inventory/po/batch', requirePermission('purchase.create'), refusing(async (req, res) => {
+    const body = poBatchSchema.parse(req.body);
+    const made = [];
+    for (const order of body.orders) made.push(await createPo(req, order));
+    return res.status(201).json(made);
+  }));
+
+  r.post('/inventory/po/:id/approve', requirePermission('purchase.approve'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getDoc<PoData>(store, 'po', param(req, 'id'));
+    const body = poApprovalSchema.parse(req.body);
+    const result = applyApproval(record.data, body);
+    if (typeof result === 'string') throw new Refused(result);
+    const now = new Date().toISOString();
+    const data: PoData = { ...record.data, ...result, reason: body.reason || null, approvedAt: now, approvedBy: actorOf(req) };
+    await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: now }]);
+    await audit(store, 'po', record.id, 'approve', actorOf(req), record.data, data);
+    return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
+  }));
+
+  r.post('/inventory/po/:id/close', requirePermission('purchase.approve'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getDoc<PoData>(store, 'po', param(req, 'id'));
+    if (record.data.status !== 'approved' && record.data.status !== 'partial') throw new Refused('Only an approved PO can be short-closed.');
+    const now = new Date().toISOString();
+    const data: PoData = { ...record.data, status: 'closed', closedAt: now, closedBy: actorOf(req) };
+    await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: now }]);
+    await audit(store, 'po', record.id, 'short close', actorOf(req), record.data.status, 'closed');
     return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
   }));
 

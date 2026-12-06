@@ -10,7 +10,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
-import { DocDialog, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
+import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
 
 type Challan = InventoryDoc<ChallanData>;
 
@@ -47,17 +47,16 @@ export function ReturnsPage() {
 
   return (
     <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineReply} title="Return challan" sub="Send rejected stock back to the vendor, or damaged stock to a scrap dealer. Replacements come in as a GRN against the challan." />
+      <InvHero icon={HiOutlineReply} title="Return challan" count={list.length} />
       <section className="ux-card">
-        <div className="ux-toolbar">
-          <b className="st-title">Challans <span className="num">{list.length}</span></b>
-          <button type="button" className="ux-tool ux-add" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" />Export</button>
+        <HeadTools>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" /></button>
           {canCreate && CHALLAN_TYPES.map(type => (
             <Button key={type} variant={type === 'rejected' ? 'primary' : 'secondary'} onClick={() => setCreating(type)}>
               <HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />{type === 'rejected' ? 'Return rejected' : 'Scrap damaged'}
             </Button>
           ))}
-        </div>
+        </HeadTools>
         {challans.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
             <table className="ux-table st-table">

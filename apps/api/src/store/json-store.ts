@@ -5,8 +5,8 @@ import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
   type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
-import type { MasterKind, MasterRecord } from '@meltek/schema';
-import type {
+import { round, type MasterKind, type MasterRecord, type StockBalance, type StockMove } from '@meltek/schema';
+import type { StockMoveFilter,
   AuditEntry, BomLine, Customer, Design, DesignFilter, ManufacturedResult,
   Session, SettingRow, StoredOption, Store, User, UserWithSecret,
 } from './types.js';
@@ -23,6 +23,7 @@ interface Db {
   users: UserWithSecret[];
   sessions: Session[];
   master: MasterRecord[];
+  stockMoves: StockMove[];
 }
 
 /**
@@ -57,12 +58,13 @@ export class JsonStore implements Store {
       this.db.users ??= [];
       this.db.sessions ??= [];
       this.db.master ??= [];
+      this.db.stockMoves ??= [];
     } catch {
       this.db = {
         reference: seedReferenceData(),
         settings: defaultSettingRows(),
         customers: [], designs: [], options: [], bom: [], results: [], audit: [],
-        users: [], sessions: [], master: [],
+        users: [], sessions: [], master: [], stockMoves: [],
       };
       await mkdir(dirname(this.file), { recursive: true });
       await this.flush();
@@ -257,6 +259,36 @@ export class JsonStore implements Store {
 
   async deleteMaster(id: string): Promise<void> {
     return this.write(() => { this.db.master = this.db.master.filter((r) => r.id !== id); });
+  }
+
+  /* ── inventory ── */
+
+  async addStockMoves(moves: StockMove[]): Promise<void> {
+    return this.write(() => { this.db.stockMoves.push(...moves); });
+  }
+
+  async listStockMoves(filter: StockMoveFilter): Promise<StockMove[]> {
+    const list = this.db.stockMoves
+      .filter((m) => (!filter.itemId || m.itemId === filter.itemId) && (!filter.refPrefix || (m.ref ?? '').startsWith(filter.refPrefix))
+        && (!filter.from || m.at >= filter.from) && (!filter.to || m.at <= filter.to))
+      .sort((a, b) => b.at.localeCompare(a.at));
+    return this.clone(filter.limit ? list.slice(0, filter.limit) : list);
+  }
+
+  async stockBalances(): Promise<StockBalance[]> {
+    const sums = new Map<string, StockBalance>();
+    for (const m of this.db.stockMoves) {
+      const key = `${m.itemId}|${m.bucket}`;
+      const sum = sums.get(key) ?? { itemId: m.itemId, bucket: m.bucket, qty: 0, lastAt: m.at };
+      sum.qty = round(sum.qty + m.qty);
+      if (m.at > sum.lastAt) sum.lastAt = m.at;
+      sums.set(key, sum);
+    }
+    return [...sums.values()];
+  }
+
+  async countStockRefs(prefix: string): Promise<number> {
+    return new Set(this.db.stockMoves.map((m) => m.ref).filter((ref) => ref?.startsWith(prefix))).size;
   }
 
   /* ── customers ── */

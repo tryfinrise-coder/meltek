@@ -1,4 +1,4 @@
-import type { MasterKind, MasterRecord } from '@meltek/schema';
+import type { MasterKind, MasterRecord, StockBalance, StockMove } from '@meltek/schema';
 import type { EngineeringSpec } from '@meltek/engine';
 import type {
   Die, ProcessSettings, RankedOption, ReferenceData, SteelGrade, WireGauge,
@@ -248,4 +248,23 @@ export interface Store {
 
   audit(entry: AuditEntry): Promise<void>;
   listAudit(entityId: string): Promise<AuditEntry[]>;
+
+  /* ── inventory: one ledger of signed movements ── */
+  addStockMoves(moves: StockMove[]): Promise<void>;
+  /** Newest first. */
+  listStockMoves(filter: StockMoveFilter): Promise<StockMove[]>;
+  /** Sum per item and bucket. */
+  stockBalances(): Promise<StockBalance[]>;
+  /** Distinct document numbers starting with this prefix, for the next number. */
+  countStockRefs(prefix: string): Promise<number>;
+}
+
+export interface StockMoveFilter {
+  itemId?: string;
+  /** Only movements with a document number starting with this. */
+  refPrefix?: string;
+  /** Inclusive ISO dates/times. */
+  from?: string;
+  to?: string;
+  limit?: number;
 }

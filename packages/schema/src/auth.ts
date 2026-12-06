@@ -43,6 +43,19 @@ const BASE_PERMISSIONS = [
   'reference.edit',
   'customers.edit',
   'customers.delete',
+  'stock.view',
+  'stock.adjust',
+  'inward.view',
+  'inward.create',
+  'iqc.inspect',
+  'returns.view',
+  'returns.create',
+  'indent.view',
+  'indent.create',
+  'indent.issue',
+  'production.view',
+  'production.create',
+  'production.issue',
   'users.manage',
 ] as const;
 
@@ -62,7 +75,7 @@ export const PERMISSIONS: readonly Permission[] = [
 const allMasters = (...actions: MasterAction[]): Permission[] =>
   MASTER_KINDS.flatMap(kind => actions.map(action => masterPermission(kind, action)));
 
-const VIEWER: Permission[] = ['designs.view', 'reference.view', ...allMasters('view')];
+const VIEWER: Permission[] = ['designs.view', 'reference.view', 'stock.view', 'inward.view', 'returns.view', 'indent.view', 'production.view', ...allMasters('view')];
 
 const ENGINEER: Permission[] = [
   ...VIEWER,
@@ -76,6 +89,7 @@ const ENGINEER: Permission[] = [
   'designs.delete',
   'results.record',
   'customers.edit',
+  'indent.create',
 ];
 
 const APPROVER: Permission[] = [
@@ -84,6 +98,13 @@ const APPROVER: Permission[] = [
   // Reference data changes every future calculation, so it sits above the engineer role.
   'reference.edit',
   'customers.delete',
+  'stock.adjust',
+  'inward.create',
+  'iqc.inspect',
+  'returns.create',
+  'indent.issue',
+  'production.create',
+  'production.issue',
   ...allMasters('create', 'edit', 'delete'),
 ];
 
@@ -122,6 +143,11 @@ export const PERMISSION_PAGES: readonly PermissionPage[] = [
   },
   { page: 'Design customers', group: 'Design', edit: 'customers.edit', delete: 'customers.delete' },
   { page: 'Reference data', group: 'Design', view: 'reference.view', edit: 'reference.edit' },
+  { page: 'Stock', group: 'Inventory', view: 'stock.view', edit: 'stock.adjust' },
+  { page: 'Material inward (GRN)', group: 'Inventory', view: 'inward.view', create: 'inward.create', more: [{ permission: 'iqc.inspect', label: 'IQC inspect' }] },
+  { page: 'Return challan', group: 'Inventory', view: 'returns.view', create: 'returns.create' },
+  { page: 'Consumable indent', group: 'Inventory', view: 'indent.view', create: 'indent.create', more: [{ permission: 'indent.issue', label: 'Issue slip' }] },
+  { page: 'Production plans', group: 'Production', view: 'production.view', create: 'production.create', more: [{ permission: 'production.issue', label: 'Material issue' }] },
   ...MASTER_KINDS.map(kind => ({
     page: MASTERS[kind].title, group: 'Masters',
     view: masterPermission(kind, 'view'), create: masterPermission(kind, 'create'),

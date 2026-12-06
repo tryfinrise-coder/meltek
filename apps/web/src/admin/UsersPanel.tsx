@@ -3,14 +3,14 @@ import { Modal, ModalBody, ModalFooter } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   HiChevronDown, HiChevronUp, HiOutlineBan, HiOutlineCheckCircle, HiOutlineClipboardCopy, HiOutlineDownload, HiOutlineEye, HiOutlineEyeOff,
-  HiOutlineKey, HiOutlineSearch, HiOutlineTable, HiOutlineUserGroup, HiOutlineViewList, HiOutlineShieldCheck, HiLockClosed, HiPencil, HiPlus, HiTrash, HiX,
+  HiOutlineKey, HiOutlineSearch, HiOutlineUser, HiOutlineMail, HiOutlineIdentification, HiOutlineClock, HiOutlineLockClosed, HiOutlineTable, HiOutlineUserGroup, HiOutlineViewList, HiOutlineShieldCheck, HiLockClosed, HiPencil, HiPlus, HiTrash, HiX,
 } from 'react-icons/hi';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { RowMenu } from '../master/RowMenu';
 import { PERMISSION_PAGES, ROLES, ROLE_DESCRIPTION, ROLE_LABEL, ROLE_PERMISSIONS, type CustomRole, type Permission, type PermissionPage, type Role } from '@meltek/schema';
 import { api, ApiError, type AccountUser } from '../shared/api';
 import { useCurrentUser, usePermission } from '../auth/session';
-import { SelectField, TextField } from '../shared/fields';
+import { TextField } from '../shared/fields';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Badge, Button, Callout, Skeleton } from '../shared/primitives';
 
@@ -226,7 +226,7 @@ export function UsersPanel() {
                         <button type="button" className="ux-person" onClick={() => setSelectedId(u.id)} title="Show details (double-click to edit)">
                           <span className="ux-avatar" style={{ '--h': hue(u.name) } as CSSProperties}>{initials(u.name)}</span>
                           <span className="ux-who">
-                            <b>{u.name}{isSelf && <em>you</em>}{locked && <Badge tone="info">built-in</Badge>}</b>
+                            <b>{u.name}{isSelf && <span className="uz-you">You</span>}{locked && <span className="uz-tag uz-tag-lock sm" title="Built-in administrator"><HiLockClosed aria-hidden="true" />Built-in</span>}</b>
                             <small>{u.email}</small>
                           </span>
                         </button>
@@ -349,6 +349,12 @@ function ago(iso: string): string {
 type DialogTab = 'details' | 'access' | 'activity';
 
 /** 16 characters with no look-alikes (0/O, 1/l/I), from the browser's secure random source. */
+/** 0–4: length 12+, mixed case, a digit, a symbol. */
+function strength(password: string): number {
+  if (password.length < 12) return 0;
+  return 1 + [/[a-z]/.test(password) && /[A-Z]/.test(password), /\d/.test(password), /[^A-Za-z0-9]/.test(password)].filter(Boolean).length;
+}
+
 function strongPassword(): string {
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
   return [...crypto.getRandomValues(new Uint32Array(16))].map(n => letters[n % letters.length]).join('');
@@ -403,6 +409,7 @@ function UserDialog({
   const generate = () => { setPassword(strongPassword()); setShowPassword(true); setCopied(false); };
   const copy = () => { void navigator.clipboard?.writeText(password).then(() => setCopied(true), () => setCopied(false)); };
   const pages = role === 'admin' ? PERMISSION_PAGES.length : pagesWith(ticks);
+  const pickRole = (next: string) => { setRoleKey(next); setTicks([...(roleInfo(next, roles).permissions ?? ROLE_PERMISSIONS[roleChange(next).role])]); };
 
   return (
     <Modal show={open} onClose={onClose} size="5xl" dismissible>
@@ -419,41 +426,77 @@ function UserDialog({
         <button type="button" className="ux-dlg-close" aria-label="Close" onClick={onClose}><HiX aria-hidden="true" /></button>
       </div>
       <div className="ux-tabs" role="tablist">
-        {([['details', 'Details'], ['access', `Access · ${pages}/${PERMISSION_PAGES.length} pages`], ...(editing ? [['activity', 'Activity']] : [])] as [DialogTab, string][]).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>{label}</button>
+        {([['details', 'Details', <HiOutlineIdentification key="i" />, null],
+          ['access', 'Access', <HiOutlineShieldCheck key="i" />, `${pages}/${PERMISSION_PAGES.length}`],
+          ...(editing ? [['activity', 'Activity', <HiOutlineClock key="i" />, null]] : [])] as [DialogTab, string, ReactNode, string | null][]).map(([key, label, icon, count]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}>
+            {icon}{label}{count && <span className="ux-tab-count">{count}</span>}
+          </button>
         ))}
       </div>
       <ModalBody className="bg-[var(--surface-1)]">
         {tab === 'details' && (
-          <div className="flex flex-col gap-4">
-            <div className="ux-form-grid">
-              <TextField label="Name" value={name} autoFocus={!editing} onChange={(e) => setName(e.target.value)} />
-              <TextField label="Email" type="email" value={email} autoComplete="off" onChange={(e) => setEmail(e.target.value)} />
-              <SelectField
-                label="Role" value={roleKey} disabled={user?.isProtected}
-                onChange={(e) => { const next = e.target.value; setRoleKey(next); const nextInfo = roleInfo(next, roles); setTicks([...(nextInfo.permissions ?? ROLE_PERMISSIONS[roleChange(next).role])]); }}
-                help={user?.isProtected ? 'The built-in administrator always stays an administrator.' : `${info.description} Fine-tune it under Access.`}
-              >
-                <RoleOptions roles={roles} />
-              </SelectField>
-              <div className="ux-password">
-                <TextField
-                  label={editing ? 'Set a new password' : 'Password'}
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={(e) => { setPassword(e.target.value); setCopied(false); }}
-                  help={password && password.length < 12 ? `${12 - password.length} more characters needed.`
-                    : editing ? 'Leave blank to keep the current one. A new one signs them out everywhere.'
-                      : 'At least 12 characters. Pass it to them directly and have them change it.'}
-                />
-                <div className="ux-password-tools">
-                  <button type="button" onClick={generate}><HiOutlineKey aria-hidden="true" />Generate</button>
-                  {password && <button type="button" onClick={() => setShowPassword(value => !value)}>{showPassword ? <HiOutlineEyeOff aria-hidden="true" /> : <HiOutlineEye aria-hidden="true" />}{showPassword ? 'Hide' : 'Show'}</button>}
-                  {password && <button type="button" onClick={copy}><HiOutlineClipboardCopy aria-hidden="true" />{copied ? 'Copied' : 'Copy'}</button>}
-                </div>
+          <div className="ux-sections">
+            <section className="ux-sec">
+              <header><i className="ux-sec-ic"><HiOutlineUser aria-hidden="true" /></i><b>Profile</b><span>Their name, and the email they sign in with.</span></header>
+              <div className="ux-form-grid">
+                <label className="ux-field">
+                  <span>Full name</span>
+                  <span className="ux-pw-field"><HiOutlineUser className="ux-pw-icon" aria-hidden="true" />
+                    <input className="m-input" value={name} autoFocus={!editing} placeholder="e.g. Ravi Kumar" onChange={(e) => setName(e.target.value)} /></span>
+                </label>
+                <label className="ux-field">
+                  <span>Email</span>
+                  <span className="ux-pw-field"><HiOutlineMail className="ux-pw-icon" aria-hidden="true" />
+                    <input className="m-input" type="email" value={email} autoComplete="off" placeholder="name@company.com" onChange={(e) => setEmail(e.target.value)} /></span>
+                </label>
               </div>
-            </div>
+            </section>
+
+            <section className="ux-sec">
+              <header>
+                <i className="ux-sec-ic"><HiOutlineShieldCheck aria-hidden="true" /></i><b>Role</b>
+                <span>{user?.isProtected ? 'The built-in administrator always stays an administrator.' : 'Sets what they can open. Fine-tune it under Access.'}</span>
+              </header>
+              <div className="ux-role-pick" role="radiogroup" aria-label="Role">
+                {[...ROLES, ...roles.map(item => `custom:${item.id}`)].map(key => {
+                  const list = roleInfo(key, roles).permissions;
+                  const share = list ? pagesWith(list) / PERMISSION_PAGES.length : 1;
+                  return (
+                    <button key={key} type="button" role="radio" aria-checked={roleKey === key} className="ux-role-tile" data-role={key.startsWith('custom:') ? 'custom' : key}
+                      disabled={user?.isProtected && key !== roleKey} onClick={() => pickRole(key)}>
+                      <span className="ux-role-tile-top"><RoleBadge roleKey={key} roles={roles} /><span className="ux-radio" aria-hidden="true" /></span>
+                      <span className="ux-role-tile-meter" aria-hidden="true"><i style={{ width: `${share * 100}%` }} /></span>
+                      <small>{list ? `${pagesWith(list)} of ${PERMISSION_PAGES.length} pages` : 'Everything, plus Users'}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section className="ux-sec">
+              <header>
+                <i className="ux-sec-ic"><HiOutlineLockClosed aria-hidden="true" /></i><b>{editing ? 'New password' : 'Password'}</b>
+                <span>{editing ? 'Leave blank to keep the current one. A new one signs them out everywhere.' : 'Pass it to them directly and have them change it.'}</span>
+              </header>
+              <div className="ux-password">
+                <div className="ux-pw-field">
+                  <HiOutlineKey className="ux-pw-icon" aria-hidden="true" />
+                  <input className="m-input" type={showPassword ? 'text' : 'password'} autoComplete="new-password" aria-label="Password"
+                    placeholder={editing ? 'Unchanged' : 'At least 12 characters'} value={password}
+                    onChange={(e) => { setPassword(e.target.value); setCopied(false); }} />
+                  {password && <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>{showPassword ? <HiOutlineEyeOff aria-hidden="true" /> : <HiOutlineEye aria-hidden="true" />}</button>}
+                  {password && <button type="button" onClick={copy} aria-label="Copy password">{copied ? <HiOutlineCheckCircle aria-hidden="true" /> : <HiOutlineClipboardCopy aria-hidden="true" />}</button>}
+                  <button type="button" className="ux-pw-gen" onClick={generate}><HiOutlineKey aria-hidden="true" />Generate</button>
+                </div>
+                {password && (
+                  <div className="ux-strength" data-score={strength(password)}>
+                    <span><i /><i /><i /><i /></span>
+                    <small>{password.length < 12 ? `${12 - password.length} more characters needed` : ['Weak', 'Weak', 'Fair', 'Good', 'Strong'][strength(password)]}{copied ? ' · copied' : ''}</small>
+                  </div>
+                )}
+              </div>
+            </section>
             {editing && (
               <Callout tone="info" title="Changes take effect at once">
                 Access changes apply from their next click. A new role or password also ends their current sessions, so they sign in again.
@@ -505,7 +548,11 @@ function UserDialog({
         {error && <div className="mt-4"><Callout tone="warn" title="That did not save">{error}</Callout></div>}
       </ModalBody>
       <ModalFooter className="justify-between border-[var(--line)] bg-[var(--surface-1)]">
-        <span className="text-[12px] text-[var(--text-3)]">{tab === 'details' && !editing ? 'Next: set what they can open under Access.' : ''}</span>
+        <span className="ux-checklist">
+          {([['Name', name.trim() !== ''], ['Email', /^\S+@\S+\.\S+$/.test(email.trim())], ...(editing ? [] : [['Password', password.length >= 12]])] as [string, boolean][]).map(([label, done]) => (
+            <span key={label} className={done ? 'done' : ''}>{done ? <HiOutlineCheckCircle aria-hidden="true" /> : <i aria-hidden="true" />}{label}</span>
+          ))}
+        </span>
         <div className="flex gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={submit} disabled={!ready || busy}>
@@ -633,12 +680,20 @@ function AccessEditor({ role, baseLabel, ticks, onChange, custom, onReset, readO
 /** Everyone against every page: V C E D lit where they have it. A click opens that person's access. */
 function AccessMap({ users, onOpen }: { users: AccountUser[]; onOpen: (user: AccountUser) => void }) {
   const roles = useRoles();
+  const groups = PERMISSION_PAGES.reduce<[string, number][]>((out, page) => {
+    const last = out[out.length - 1];
+    if (last && last[0] === page.group) last[1] += 1; else out.push([page.group, 1]);
+    return out;
+  }, []);
   return (
     <div className="ux-map-wrap">
       <table className="ux-map">
         <thead>
+          <tr className="ux-map-groups">
+            <th className="ux-map-who" rowSpan={2}>Person</th>
+            {groups.map(([group, count]) => <th key={group} colSpan={count}>{group}</th>)}
+          </tr>
           <tr>
-            <th className="ux-map-who">Person</th>
             {PERMISSION_PAGES.map(page => <th key={page.page}><span>{page.page}</span></th>)}
           </tr>
         </thead>
@@ -655,14 +710,7 @@ function AccessMap({ users, onOpen }: { users: AccountUser[]; onOpen: (user: Acc
                 </th>
                 {PERMISSION_PAGES.map(page => (
                   <td key={page.page}>
-                    <button type="button" className="ux-map-cell" onClick={() => onOpen(u)} aria-label={`${u.name} on ${page.page}`}>
-                      {COLUMNS.map(column => {
-                        const permission = page[column];
-                        if (!permission) return <i key={column} className="na" aria-hidden="true">·</i>;
-                        const on = !list || list.includes(permission);
-                        return <i key={column} className={on ? `on ${column}` : ''} title={`${COLUMN_LABEL[column]}: ${on ? 'yes' : 'no'}`}>{COLUMN_LABEL[column][0]}</i>;
-                      })}
-                    </button>
+                    <MapCell page={page} list={list} label={`${u.name} on ${page.page}`} onClick={() => onOpen(u)} />
                   </td>
                 ))}
               </tr>
@@ -670,8 +718,28 @@ function AccessMap({ users, onOpen }: { users: AccountUser[]; onOpen: (user: Acc
           })}
         </tbody>
       </table>
-      <p className="ux-map-key"><i className="on view">V</i> View <i className="on create">C</i> Create <i className="on edit">E</i> Edit <i className="on delete">D</i> Delete · grey = no access · click a row to change it</p>
+      <p className="ux-map-key">
+        <span className="ux-lvl full">Full</span> view, create, edit and delete
+        <span className="ux-lvl view">View</span> can only look
+        <span className="ux-lvl part">Partial</span> some rights — hover to see which
+        <span className="ux-lvl none">—</span> no access
+        <span className="ux-map-hint">Click a person to change their access.</span>
+      </p>
     </div>
+  );
+}
+
+/** One page for one person, as a single word: Full, View, Partial or none. */
+function MapCell({ page, list, label, onClick }: { page: PermissionPage; list: readonly Permission[] | null; label: string; onClick: () => void }) {
+  const rights = COLUMNS.filter(column => page[column]);
+  const held = rights.filter(column => !list || list.includes(page[column]!));
+  const level = held.length === 0 ? 'none' : held.length === rights.length ? 'full' : held.length === 1 && held[0] === 'view' ? 'view' : 'part';
+  const text = { none: '—', full: 'Full', view: 'View', part: 'Partial' }[level];
+  const detail = held.length ? held.map(column => COLUMN_LABEL[column]).join(', ') : 'No access';
+  return (
+    <button type="button" className={`ux-lvl ${level}`} onClick={onClick} title={detail} aria-label={`${label}: ${detail}`}>
+      {level === 'full' && <HiOutlineCheckCircle aria-hidden="true" />}{level === 'view' && <HiOutlineEye aria-hidden="true" />}{text}
+    </button>
   );
 }
 
@@ -689,12 +757,12 @@ function Inspector({ user, isSelf, onEdit, onToggle, onDelete, busy }: {
       <div className="uz-inspect-top" style={{ '--h': hue(user.name) } as CSSProperties}>
         <span className="ux-avatar xl" style={{ '--h': hue(user.name) } as CSSProperties}>{initials(user.name)}</span>
         <div className="uz-inspect-name">
-          <h2>{user.name}{isSelf && <em>you</em>}</h2>
+          <h2>{user.name}{isSelf && <span className="uz-you">You</span>}</h2>
           <span>{user.email}</span>
           <span className="uz-tags">
-            <RoleBadge roleKey={roleKeyOf(user)} roles={roles} />
-            <span className={`uz-state ${user.isActive ? 'on' : ''}`}>{user.isActive ? 'Active' : 'Disabled'}</span>
-            {user.isProtected && <Badge tone="info">built-in</Badge>}
+            <span className="uz-tag"><RoleBadge roleKey={roleKeyOf(user)} roles={roles} /></span>
+            <span className={`uz-tag uz-tag-state ${user.isActive ? 'on' : 'off'}`}><i aria-hidden="true" />{user.isActive ? 'Active' : 'Disabled'}</span>
+            {user.isProtected && <span className="uz-tag uz-tag-lock" title="The built-in administrator can't be deleted, demoted or disabled"><HiLockClosed aria-hidden="true" />Built-in</span>}
           </span>
         </div>
       </div>

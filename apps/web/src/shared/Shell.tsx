@@ -7,7 +7,9 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import {
   HiChevronDoubleLeft, HiChevronRight, HiLogout, HiOutlineCog, HiOutlineUser, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
   HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
-  HiX, HiCheck, HiChevronDown, HiOutlineOfficeBuilding,
+  HiX, HiCheck, HiChevronDown, HiOutlineOfficeBuilding, HiOutlineArchive,
+  HiOutlineTruck, HiOutlineBadgeCheck, HiOutlineReply, HiOutlineTrendingUp, HiOutlineClipboardList,
+  HiOutlineChip, HiOutlineLogout, HiOutlineDocumentText, HiOutlineUserGroup,
 } from 'react-icons/hi';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './api';
@@ -57,6 +59,20 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     masterItem('customer', 'Customer Master'),
     masterItem('vertical', 'Vertical Master'),
   ] },
+  { title: 'Inventory', items: [
+    { to: '/inventory/stock', label: 'Stock register', icon: HiOutlineArchive, match: p => p === '/inventory/stock', permission: 'stock.view' },
+    { to: '/inventory/inward', label: 'Material inward', icon: HiOutlineTruck, match: p => p === '/inventory/inward', permission: 'inward.view' },
+    { to: '/inventory/iqc', label: 'IQC', icon: HiOutlineBadgeCheck, match: p => p === '/inventory/iqc', permission: 'inward.view' },
+    { to: '/inventory/returns', label: 'Return challan', icon: HiOutlineReply, match: p => p === '/inventory/returns', permission: 'returns.view' },
+    { to: '/inventory/excess', label: 'Vendor excess', icon: HiOutlineTrendingUp, match: p => p === '/inventory/excess', permission: 'inward.view' },
+    { to: '/inventory/indent', label: 'Consumable indent', icon: HiOutlineClipboardList, match: p => p === '/inventory/indent', permission: 'indent.view' },
+    { to: '/inventory/issue', label: 'Material issue', icon: HiOutlineLogout, match: p => p === '/inventory/issue', permission: 'production.view' },
+    { to: '/inventory/issued', label: 'Issued history', icon: HiOutlineDocumentText, match: p => p === '/inventory/issued', permission: 'production.view' },
+    { to: '/inventory/jobwork', label: 'Job work stock', icon: HiOutlineUserGroup, match: p => p === '/inventory/jobwork', permission: 'production.view' },
+  ] },
+  { title: 'Production', items: [
+    { to: '/production/plans', label: 'Production plans', icon: HiOutlineChip, match: p => p === '/production/plans', permission: 'production.view' },
+  ] },
   { title: 'Designs', items: [
     { to: '/', label: 'Dashboard', icon: HiOutlineHome, match: p => p === '/', permission: 'designs.view' },
     { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new', permission: 'designs.create' },
@@ -64,6 +80,12 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     { to: '/admin', label: 'Reference data', icon: HiOutlineDatabase, match: p => p.startsWith('/admin'), permission: 'reference.view' },
   ] },
 ];
+
+/** Breadcrumb group and page title for the inventory and production pages. */
+const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
+  NAV_GROUPS.filter(group => group.title === 'Inventory' || group.title === 'Production')
+    .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]])),
+);
 
 const EXPANDED = 248;
 const COLLAPSED = 64;
@@ -119,6 +141,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const [hovering, setHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Menu groups the user folded away, remembered on this device.
+  const [folded, setFolded] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('meltek-nav-folded') ?? '[]') as string[]; } catch { return []; }
+  });
+  const toggleGroup = (title: string) => setFolded(previous => {
+    const next = previous.includes(title) ? previous.filter(t => t !== title) : [...previous, title];
+    try { localStorage.setItem('meltek-nav-folded', JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
   const sidebarRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -220,12 +251,22 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="min-h-0 flex-1 overflow-y-auto px-2">
           <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
             {NAV_GROUPS.map(group => ({ ...group, items: group.items.filter(item => !item.permission || permissions.includes(item.permission)) }))
-              .filter(group => group.items.length > 0).map(group => (
+              .filter(group => group.items.length > 0).map(group => {
+              const open = !expanded || !folded.includes(group.title);
+              const holdsCurrent = group.items.some(item => item.match(path, tab));
+              return (
               <div key={group.title} className="flex flex-col gap-0.5">
                 {expanded
-                  ? <div className="mb-1 px-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--sidebar-text-2)' }}>{group.title}</div>
+                  ? (
+                    <button type="button" className="nav-group-head" aria-expanded={open} onClick={() => toggleGroup(group.title)}>
+                      <span>{group.title}</span>
+                      {!open && holdsCurrent && <i className="nav-group-dot" aria-label="Current page is in here" />}
+                      {!open && <em className="nav-group-count">{group.items.length}</em>}
+                      <HiChevronDown className="nav-group-chev" aria-hidden="true" />
+                    </button>
+                  )
                   : <div className="mx-2 my-2" style={{ borderTop: '1px solid var(--sidebar-line)' }} aria-hidden="true" />}
-                {group.items.map(item => {
+                {open && group.items.map(item => {
                   const active = item.match(path, tab);
                   const inner = (
                     <Link
@@ -249,7 +290,8 @@ export function Shell({ children }: { children: ReactNode }) {
                   return expanded ? inner : <Tooltip key={item.label} content={item.label} placement="right">{inner}</Tooltip>;
                 })}
               </div>
-            ))}
+              );
+            })}
           </nav>
 
           {isCalculatorRoute && (
@@ -312,7 +354,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Header onOpenDrawer={() => setDrawerOpen(true)} isDrawer={isDrawer} calculatorStatus={calculatorStatus} />
 
         <a href="#workspace-content" className="skip-navigation">Skip to content</a>
-        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
+        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path.startsWith('/inventory') || path.startsWith('/production') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
           <motion.div
             key={path}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
@@ -339,6 +381,7 @@ function BreadcrumbForPath({ path }: { path: string }) {
   else if (path === '/register') crumbs.push({ label: 'Designs' });
   else if (path === '/admin') crumbs.push({ label: 'Reference data' });
   else if (path === '/users') { crumbs.push({ label: 'Master' }); crumbs.push({ label: 'Users' }); }
+  else if (PAGE_TITLE[path]) { crumbs.push({ label: PAGE_TITLE[path][0] }); crumbs.push({ label: PAGE_TITLE[path][1] }); }
   else if (path === '/master') { crumbs.push({ label: 'Master' }); crumbs.push({ label: 'Overview' }); }
   else if (path.startsWith('/master/')) { const kind = path.slice(8); crumbs.push({ label: 'Master' }); crumbs.push({ label: isMasterKind(kind) ? MASTERS[kind].title : 'Master' }); }
   return (
@@ -411,7 +454,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
           </button>
         )}
         <BreadcrumbForPath path={path} />
-        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path === '/users' ? 'Users' : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
+        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path === '/users' ? 'Users' : PAGE_TITLE[path] ? PAGE_TITLE[path][1] : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
         {isDesignRoute && (
           <div className="workspace-ct-tabs hidden h-full sm:flex">
             <button type="button" className="font-semibold">LT CT</button>

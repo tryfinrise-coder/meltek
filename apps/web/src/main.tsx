@@ -22,6 +22,16 @@ const DesignDetail = lazy(() => import('./design/DesignDetail').then(module => (
 const MasterHome = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterHome })));
 const MasterPage = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterPage })));
 const UsersPage = lazy(() => import('./admin/UsersPanel').then(module => ({ default: module.UsersPage })));
+const StockPage = lazy(() => import('./inventory/StockPage').then(module => ({ default: module.StockPage })));
+const InwardPage = lazy(() => import('./inventory/InwardPage').then(module => ({ default: module.InwardPage })));
+const IqcPage = lazy(() => import('./inventory/InwardPage').then(module => ({ default: module.IqcPage })));
+const ExcessPage = lazy(() => import('./inventory/InwardPage').then(module => ({ default: module.ExcessPage })));
+const ReturnsPage = lazy(() => import('./inventory/ReturnsPage').then(module => ({ default: module.ReturnsPage })));
+const PlansPage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.PlansPage })));
+const IssuePage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.IssuePage })));
+const IssuedPage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.IssuedPage })));
+const JobWorkPage = lazy(() => import('./inventory/ProductionPage').then(module => ({ default: module.JobWorkPage })));
+const IndentPage = lazy(() => import('./inventory/IndentPage').then(module => ({ default: module.IndentPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
 
 /** Every page fades and rises in, under a thin bar that sweeps across the top. Keyed by path so it replays on each visit. */
@@ -49,6 +59,16 @@ const routes = [
   createRoute({ getParentRoute: () => rootRoute, path: '/master', component: MasterHome }),
   createRoute({ getParentRoute: () => rootRoute, path: '/master/$kind', component: MasterPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/users', component: UsersPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/stock', component: StockPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/inward', component: InwardPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/iqc', component: IqcPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/returns', component: ReturnsPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/excess', component: ExcessPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/indent', component: IndentPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/issue', component: IssuePage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/issued', component: IssuedPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/jobwork', component: JobWorkPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/production/plans', component: PlansPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/admin', validateSearch: validateAdminSearch, component: Admin }),
 ];
 

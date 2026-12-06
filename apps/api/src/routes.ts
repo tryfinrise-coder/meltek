@@ -16,6 +16,9 @@ import type {
 import { requireAuth, requirePermission } from './auth/middleware.js';
 import { actorOf, audit, param, store_, wrap } from './http.js';
 import { buildMasterRouter } from './master/routes.js';
+import { buildStockRouter } from './inventory/routes.js';
+import { buildInventoryDocsRouter } from './inventory/docs.js';
+import { buildProductionRouter } from './inventory/production.js';
 import { findSimilar } from './similar.js';
 import { buildBom, bomToCsv } from './bom.js';
 import { renderCalculationSheet } from './sheet.js';
@@ -416,6 +419,9 @@ export function buildRouter(): Router {
   }));
 
   r.use(buildMasterRouter());
+  r.use(buildStockRouter());
+  r.use(buildInventoryDocsRouter());
+  r.use(buildProductionRouter());
 
   /* ─────────── customers ─────────── */
 

@@ -1,0 +1,145 @@
+# Inventory — what the old system has, and how we build ours
+
+Read from the old system's screens on 6 Dec 2026 (look only; nothing was saved or changed there).
+The old Inventory menu has **9 pages**. Below: what each one shows and does, then a build plan for Meltek MMS.
+
+---
+
+## 1. The 9 pages in the old system
+
+### 1.1 Stock Register — the main stock table
+One row per item, with tabs **All Stock · SFG Stock · FG Stock · Excess Qty**.
+Filters: search, item type, UOM, date range · **Export Excel**.
+
+Summary cards: Total RM items (1,627) · Positive stock (867) · Excess stock (175) · Est. stock value · Pending amount · Zero/negative stock (761).
+
+| Tab | Columns |
+|---|---|
+| All Stock (RM) | Item code, Name, Description, HSN/SAC, Type, Purchase UOM, Reorder level, MOQ, Pack qty, **Physical qty**, **MIP qty** (material in process), **Allocated qty**, Stock UOM, **Available stock**, **WIP qty**, **Excess qty**, **Rejected qty**, **Damaged qty**, **Lost qty**, Opening qty, Opening date, Job-work stock, Last updated |
+| SFG Stock (138) | SKU, Name, Description, HSN, Type, UOM, Price, SFG stock qty, Made-to-stock qty, Total stock, Stock value, Last updated |
+| FG Stock (40) | SKU, Name, Description, HSN, Type, UOM, FG stock qty, Made-to-stock qty, Last updated |
+| Excess Qty (58) | RM columns up to Excess qty, plus a **Return to Physical** action |
+
+Rule seen in the data: **Available = Physical + MIP − Allocated** (e.g. 517.29 + 0 − 588.69 = −70.70). Many items are negative, so the old system lets stock go below zero.
+
+### 1.2 Stock Reconciliation — fix the system figure to match a physical count
+Tabs: **New Reconciliation · History · Return Challan · Stock Report**.
+
+- **New Reconciliation** — 3 steps: (1) pick item → shows description and stock UOM; (2) current system stock: Physical, Damaged, Lost/Theft, Rejected; (3) enter actual: Opening qty, Opening date, Damaged, Lost/Theft, Rejected, Remarks → **Accept & Update**.
+- **History** (3,862 entries, Export XLSX): SKU, Item, Type, Recon. type (Opening…), Open qty, Open date, Damaged, Lost, Rejected, Prev physical, New physical, Status (Accepted), Date.
+- **Return Challan** (SRC-MEL-0001…0012): send rejected/damaged material back to the vendor. Columns: Created at, Challan no., Type (Rejected), Vendor, Rej. qty, Dam. qty, Status (**Pending · Partially Replaced · Replaced · Scrap**), PDF. Button: New Return Challan.
+- **Stock Report**: pick item + date range → date-wise movement table (ledger).
+
+### 1.3 Material Inward (GRN) — goods received
+List: Received at, **GRN no.** (GRN-MEL-1227), GRN type, Invoice no., Invoice date, Supplier, Transport, PO no., Status (**Open · Short Closed · Completed · Closed**), PDF, Edit/Delete.
+
+**Create Material Inward** form:
+- Header: GRN no. (auto), **GRN type** (Purchase · Job Work · Challan (Return Replacement)), Invoice no., Invoice date, Supplier, **PO number** (only that supplier's open POs), Transport, PO status after this GRN (Open · Short Closed · Closed/Cancelled).
+- Items (loaded from the PO): SKU, Item, Description, HSN, Type, UOM, Pack qty, Balance stock, Balance purch. qty, **Rcv. purch. qty** (typed; shows the stock-UOM equivalent), Pending purch. qty, Pending stock, Rate, GST %, Total.
+- Rule: you receive in **purchase UOM**; stock UOM is worked out from it. You may receive **more than pending** (vendor sent extra → excess).
+- "SHORT CLOSE" rows close a PO without receiving.
+
+### 1.4 IQC — incoming quality check of each GRN
+List: Received at, GRN no., GRN type, Invoice, Supplier, PO no., Status (**Pending · Approved · Partially Approved · Rejected**), Return challan, Action (170 entries).
+**Inspect** window per GRN: rejection reason for the whole GRN; per item: approve tick, rejected qty, rejection reason, inspection qty (stock UOM), status → **Reject All · Save · Close**.
+Rejected qty feeds Rejected stock → Return Challan.
+
+### 1.5 Material Issue — give material to production
+One row per **production plan** (PRD-360…): Created, Updated, Prod. no., PO no. (customer order), Job order status (Not Created · Inhouse · …), SKU, Item, Type (FG/SFG), Prod. qty, Start date, Expected delivery, Completion date, Status (**Pending · In Progress · On Hold · Cancelled · Completed**).
+Cards: Total issues 193 · Pending 73 · In progress 120 · Completed · On hold.
+
+**Issue screen** (Issue ID MI-2026-360) — locked until a **job order** exists:
+- Header: FG/SFG, customer, enquiry no., production qty, expected delivery.
+- **Required SFGs**: SKU, Item, UOM, Location, Required, Issued till date, Excess, Pending, Status.
+- **Required RMs (from the BOM × production qty)**: SKU, Item, HSN, UOM, **Location**, Required qty, Issued till date (ITD), Issue qty (typed), Floor qty, Excess qty, Excess on floor, Pending qty, Last issued, Status.
+
+### 1.6 Mat. Issued History
+Two views: **Consolidated** (one row per issue order: 360) and **Item Wise** (22,429 line items).
+Columns: Issued at, Issue ID, Job order/Prod. no., SKU, Item, Type, Prod. qty, Start, Exp. delivery, Completion, Status (Pending · In Progress · Completed · Short Closed · Issued), PDF.
+
+### 1.7 Job Work Stock (Job Worker Stock Register)
+Material sitting with job workers (outside or in-house).
+Columns: J.O. no. (JOB-MEL-0595), Prod. ID, PO no., Vendor, Item code, Item, **Allocated, Issued, Excess, Consumed till date, Physical, Lost/Damaged, P.L. qty, Returned, Balance, J.W. stock**, Last updated.
+
+### 1.8 Vendor Excess
+Extra material a vendor sent (over the PO), per vendor: Vendor, Item code, Item, Total excess qty, Last updated, Actions. Filter by vendor. (Empty right now.)
+
+### 1.9 Consumable Indent — request shop consumables
+Tabs: **New Indent · Indent History · Issue Slip**.
+- New indent: search & add items, Purpose, Department, Remarks; per item: Physical, MIP, Available, Already indented, **Indent qty**, Remarks → Create Indent.
+- History (CI-2026-0703…): Indent no., Date, Purpose, Department, Items, Status (**Issue-Pending · Partially Issued · Completed · Cancelled**), Created by. Export Excel.
+- Issue Slip: the store issues against pending indents.
+
+---
+
+## 1.10 Notes, hints and rules shown on the screens (word for word where useful)
+
+| Where | Note / hint | What it means for us |
+|---|---|---|
+| Material Inward form | "For Purchase GRN, material inwarding is done using Purchase quantity in the 'Rcv. Purch. Qty' column. You can also inward extra quantity beyond pending if the supplier sends more material. The stock quantity (Stock UOM) is automatically calculated from the Purchase quantity and will be used for inventory management." | Receive in purchase UOM, convert to stock UOM (RM master has both). Over-receipt allowed → goes to Vendor Excess. |
+| Material Inward form, Rcv. qty cell | Shows "Stk: 0.000 Nos" under the typed qty | Live conversion preview. |
+| Material Inward, GRN type = **Challan (Return Replacement)** | Fields change: **Return Challan** (pick one), **Original PO/GRN** ("Auto-filled from challan") | Replacement goods come in against a return challan, not a PO. |
+| Material Inward, GRN type = **Job Work** | Same fields as Purchase (supplier → PO) | Job-work receipts use job-work POs. |
+| Material Inward list | Rows "SHORT CLOSE" with no GRN no. | Closing a PO short is recorded as an inward row with status Closed. |
+| IQC inspect | "Inward Rejection Reason (required for rejecting all items)" · "Items (Inspection Quantity in Nos)" | Reason is mandatory for Reject All; per-line reason for partial rejects. |
+| Return Challan, type **Rejected (Return to Vendor)** | "Items with rejected qty – vendor per item from master" · "Note: For rejected items, select the responsible vendor for each item from the dropdown in the table below. Vendors are fetched from vendor master mappings." | Each item's vendor list comes from the RM ↔ vendor mapping in the master. One challan can cover several items, each with its own vendor. |
+| Return Challan, type **Scrap (Damaged Items)** | "Items with damaged qty – select general vendor" · "Select Vendor from Master" (e.g. a scrap dealer) | Damaged stock goes to one chosen vendor (scrap dealer). |
+| Return Challan table | Columns Rejected/Damaged qty → **Return qty** (typed) | Partial returns allowed. |
+| Stock Reconciliation | "Type at least 2 characters to search…" · Item Name is required | — |
+| Stock Report | "Select a raw material and date range, then click 'Generate Report' to view detailed stock movements in a date-wise table format." | Per-item ledger by date. |
+| Material Issue (no job order yet) | "Job Order Not Created – Material Issue View Only. The job order for this production has not been created yet. You can view the material details but cannot issue materials until the job order is created. Please create a job order first." | Issue is blocked until a job order exists. |
+| Material Issue, SFG section | "The following SFGs are required for this production plan. Issue SFGs from SFG inventory before proceeding with production." | SFGs are issued first, from SFG stock. |
+| Material Issue, RM table | "Excess Qty on Floor" already has values on a new plan | Leftover material on the shop floor from earlier jobs is tracked and can be used before issuing more. |
+| Consumable Indent | "Search by SKU code or Item name…" · "Enter purpose…" · "Enter department…" (free text) · "No items added. Search and select items above." | Department and purpose are free text (could become a list). |
+| Stock Register cards | "In stock register" · "Items in stock" · "Over-stocked items" · "Based on item price" · "Awaiting value" · "Needs replenishment" | Card captions. |
+
+Numbering seen: GRN-MEL-#### · SRC-MEL-#### (return challan) · MI-2026-### (issue) · PRD-### (production) · JOB-MEL-#### (job order) · CI-2026-#### (consumable indent) · PO/IS/### (purchase PO) · PO-#### (customer order).
+
+---
+
+## 2. How stock moves (one picture)
+
+```
+ Purchase PO ──► Material Inward (GRN) ──► IQC ──┬─► Approved  → Physical stock (+)
+                                                  └─► Rejected  → Rejected stock → Return Challan → Replaced / Scrap
+ Physical stock ──► Material Issue (to a production plan / job order) → WIP / Job-work stock (−)
+ Physical stock ──► Consumable Indent → Issue Slip (−)
+ Physical count ──► Stock Reconciliation (± to the counted figure; damaged / lost / rejected)
+ Production done ──► SFG / FG stock (+)
+```
+
+Every one of these is a **stock movement**. If we save each movement as one row (item, location, qty ±, type, reference, date, who), every figure above — physical, issued till date, job-work balance, the date-wise Stock Report — is just a sum over those rows. That is the single most important design choice.
+
+---
+
+## 3. Our plan for Meltek MMS
+
+We already have the masters these pages need: **RM, UOM, SFG, FG, Location, Vendor, Customer, Vertical (companies)**, plus users, per-page permissions and change history.
+
+Build in this order — each step is usable on its own:
+
+| Step | What | Depends on |
+|---|---|---|
+| **1. Stock ledger + Stock Register** | `stock_movement` table; Stock Register page with the RM / SFG / FG tabs, filters, cards, Excel export; opening stock import from the old system's Excel | masters (done) |
+| **2. Stock Reconciliation** | count → adjust movement; history; date-wise Stock Report per item | 1 |
+| **3. Material Inward (GRN)** | GRN against a vendor (PO optional until Purchase exists); purchase-UOM → stock-UOM; GRN PDF | 1 |
+| **4. IQC + Return Challan** | approve/reject per line; rejected stock; return challan with Pending/Replaced/Scrap | 3 |
+| **5. Consumable Indent + Issue Slip** | simplest issue flow; proves "issue" before production exists | 1 |
+| **6. Material Issue + Issued History + Job Work Stock** | needs **BOM, production plans and job orders** (old Production menu) | Production module |
+| **7. Vendor Excess** | falls out of GRN receiving more than the PO | 3 |
+
+Things to decide before step 1 (I'll ask when we start):
+1. **Negative stock** — the old system allows it (761 items at zero/negative). Block it, warn, or allow?
+2. **Per company** — keep stock separate per vertical/company (matches the company switcher)?
+3. **Per location** — the old system keeps one figure per item and shows a location; do we track stock **per location** (store / CS row / floor)?
+4. **Purchase orders** — GRNs in the old system hang off POs (Purchase menu). Do we build Purchase first, or allow GRNs without a PO for now?
+5. **Opening stock** — export the old Stock Register to Excel and import it as our opening balance? (needs a download from the old site — I'll ask before downloading.)
+
+Not looked at yet: the old **Purchase**, **Production** and **Customer Order** menus — Material Issue, Job Work and GRN depend on them.
+
+## 4. Built (Dec 2026)
+
+All 9 old pages now exist in Meltek, plus **Production › Production plans** (plans, job orders, recording production), which Material Issue needs.
+Stock buckets: Physical · In IQC · WIP · Damaged · Lost · Rejected — all sums of the one `stock_move` ledger.
+Defaults chosen for the open questions: negative stock allowed (shown red) · no per-company or per-location split · GRN without a PO (PO no. is free text) · opening stock entered as a count.
+Not done yet: PDFs (GRN, challan, issue slip), editing/deleting saved documents, Purchase and Customer Order menus.

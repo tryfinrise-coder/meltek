@@ -4,6 +4,8 @@ export * from './engineering.js';
 
 export * from './auth.js';
 export * from './master.js';
+export * from './stock.js';
+export * from './production.js';
 
 /**
  * @meltek/schema - zod schemas shared across the client/server boundary.

@@ -9,7 +9,7 @@
   --provisional: var(--brand);
   --studio-accent: var(--brand); --studio-accent-wash: var(--brand-wash);
   --sidebar-bg: #fff; --sidebar-text: #1f2329; --sidebar-text-2: #6b727d; --sidebar-line: #e3e6ea; --sidebar-active: #e30613;
-  --font-body: 'Plus Jakarta Sans','Inter',system-ui,sans-serif; --font-display: var(--font-body); --font-mono: 'Inter',sans-serif;
+  --font-body: 'Inter',system-ui,'Segoe UI',sans-serif; --font-display: 'Plus Jakarta Sans','Inter',system-ui,sans-serif; --font-mono: 'JetBrains Mono',ui-monospace,monospace;
   --chain-geometry: var(--brand); --chain-geometry-bg: var(--brand-wash);
   --chain-electrical: var(--brand); --chain-electrical-bg: var(--brand-wash);
   --chain-costing: var(--brand); --chain-costing-bg: var(--brand-wash);

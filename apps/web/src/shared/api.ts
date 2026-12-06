@@ -1,4 +1,7 @@
-import type { MasterChange, MasterFile, MasterKind, MasterRecord } from '@meltek/schema';
+import type {
+  ChallanData, ChallanDto, GrnData, JobOrderDto, PlanCompleteDto, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
+  MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, StockRow,
+} from '@meltek/schema';
 
 export interface MasterHistoryEntry { id: string; action: string; at: string; actor: string; actorName: string | null; changes: MasterChange[] }
 export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
@@ -228,6 +231,28 @@ export const api = {
   /* ── material masters ── */
 
   listMaster: (kind: MasterKind) => request<MasterRecord[]>(`/master/${kind}`),
+
+  /* ── inventory ── */
+
+  stock: () => request<{ rows: StockRow[] }>('/stock'),
+  stockMoves: (filter: { itemId?: string; refPrefix?: string; from?: string; to?: string; limit?: number }) =>
+    request<StockMove[]>(`/stock/moves?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
+  grns: () => request<InventoryDoc<GrnData>[]>('/inventory/grn'),
+  createGrn: (body: GrnDto) => request<InventoryDoc<GrnData>>('/inventory/grn', { method: 'POST', body: JSON.stringify(body) }),
+  inspectGrn: (id: string, body: IqcDto) => request<InventoryDoc<GrnData>>(`/inventory/grn/${id}/iqc`, { method: 'POST', body: JSON.stringify(body) }),
+  challans: () => request<InventoryDoc<ChallanData>[]>('/inventory/challan'),
+  createChallan: (body: ChallanDto) => request<InventoryDoc<ChallanData>>('/inventory/challan', { method: 'POST', body: JSON.stringify(body) }),
+  indents: () => request<InventoryDoc<IndentData>[]>('/inventory/indent'),
+  createIndent: (body: IndentDto) => request<InventoryDoc<IndentData>>('/inventory/indent', { method: 'POST', body: JSON.stringify(body) }),
+  issueIndent: (id: string, body: IssueDto) => request<InventoryDoc<IndentData>>(`/inventory/indent/${id}/issue`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelIndent: (id: string) => request<InventoryDoc<IndentData>>(`/inventory/indent/${id}/cancel`, { method: 'POST' }),
+  plans: () => request<InventoryDoc<PlanData>[]>('/production/plans'),
+  createPlan: (body: PlanDto) => request<InventoryDoc<PlanData>>('/production/plans', { method: 'POST', body: JSON.stringify(body) }),
+  planJobOrder: (id: string, body: JobOrderDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/job-order`, { method: 'POST', body: JSON.stringify(body) }),
+  planStatus: (id: string, status: string) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
+  planIssue: (id: string, body: PlanIssueDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/issue`, { method: 'POST', body: JSON.stringify(body) }),
+  planComplete: (id: string, body: PlanCompleteDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/complete`, { method: 'POST', body: JSON.stringify(body) }),
+  stockRecon: (body: StockReconDto) => request<{ ref: string; moves: StockMove[] }>('/stock/recon', { method: 'POST', body: JSON.stringify(body) }),
   createMaster: (kind: MasterKind, body: { data: unknown; status?: string }) =>
     request<MasterRecord>(`/master/${kind}`, { method: 'POST', body: JSON.stringify(body) }),
   updateMaster: (kind: MasterKind, id: string, body: { data?: unknown; status?: string }) =>

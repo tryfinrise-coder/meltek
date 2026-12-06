@@ -8,8 +8,8 @@ import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
   type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
-import type { MasterKind, MasterRecord } from '@meltek/schema';
-import type {
+import type { MasterKind, MasterRecord, StockBalance, StockMove, StockBucket, StockKind, StockMoveType } from '@meltek/schema';
+import type { StockMoveFilter,
   AuditEntry, BomLine, Customer, Design, DesignFilter, DesignStatus,
   ManufacturedResult, Session, SettingRow, StoredOption, Store, User, UserWithSecret,
 } from './types.js';
@@ -441,6 +441,51 @@ export class MysqlStore implements Store {
     await this.pool.execute('DELETE FROM master_record WHERE id = ?', [id]);
   }
 
+  /* ── inventory ── */
+
+  async addStockMoves(moves: StockMove[]): Promise<void> {
+    if (!moves.length) return;
+    const connection = await this.pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      for (const m of moves) {
+        await connection.execute(
+          `INSERT INTO stock_move (id, item_id, item_kind, bucket, qty, move_type, ref, note, moved_at, actor) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+          [m.id, m.itemId, m.itemKind, m.bucket, m.qty, m.type, m.ref, m.note, new Date(m.at), m.actor],
+        );
+      }
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  async listStockMoves(filter: StockMoveFilter): Promise<StockMove[]> {
+    const where: string[] = [];
+    const args: Params = [];
+    if (filter.itemId) { where.push('item_id = ?'); args.push(filter.itemId); }
+    if (filter.refPrefix) { where.push('ref LIKE ?'); args.push(`${filter.refPrefix}%`); }
+    if (filter.from) { where.push('moved_at >= ?'); args.push(new Date(filter.from)); }
+    if (filter.to) { where.push('moved_at <= ?'); args.push(new Date(filter.to)); }
+    // LIMIT is inlined: mysql2 prepared statements reject a bound LIMIT on some servers.
+    const limit = filter.limit ? ` LIMIT ${Math.max(1, Math.floor(filter.limit))}` : '';
+    const rows = await this.query(`SELECT * FROM stock_move${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY moved_at DESC, id${limit}`, args);
+    return rows.map(toStockMove);
+  }
+
+  async stockBalances(): Promise<StockBalance[]> {
+    const rows = await this.query('SELECT item_id, bucket, SUM(qty) AS qty, MAX(moved_at) AS last_at FROM stock_move GROUP BY item_id, bucket');
+    return rows.map((r) => ({ itemId: r.item_id as string, bucket: r.bucket as StockBucket, qty: Number(r.qty), lastAt: new Date(r.last_at as string).toISOString() }));
+  }
+
+  async countStockRefs(prefix: string): Promise<number> {
+    const rows = await this.query('SELECT COUNT(DISTINCT ref) AS n FROM stock_move WHERE ref LIKE ?', [`${prefix}%`]);
+    return Number(rows[0]?.n ?? 0);
+  }
+
   /* ── customers ── */
 
   async listCustomers(): Promise<Customer[]> {
@@ -773,5 +818,13 @@ function toDesign(r: Record<string, unknown>): Design {
     approvedAt: r.approved_at ? new Date(r.approved_at as string).toISOString() : null,
     supersededById: (r.superseded_by as string | null) ?? null,
     supersedesId: (r.supersedes as string | null) ?? null,
+  };
+}
+
+function toStockMove(r: Record<string, unknown>): StockMove {
+  return {
+    id: r.id as string, itemId: r.item_id as string, itemKind: r.item_kind as StockKind, bucket: r.bucket as StockBucket,
+    qty: Number(r.qty), type: r.move_type as StockMoveType, ref: (r.ref as string | null) ?? null, note: (r.note as string | null) ?? null,
+    at: new Date(r.moved_at as string).toISOString(), actor: (r.actor as string | null) ?? '',
   };
 }

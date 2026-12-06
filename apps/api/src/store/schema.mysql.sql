@@ -281,3 +281,19 @@ CREATE TABLE IF NOT EXISTS master_record (
 ALTER TABLE app_user ADD COLUMN permissions JSON;
 -- Custom role an administrator made (kept as a private master record); NULL = the built-in role alone.
 ALTER TABLE app_user ADD COLUMN custom_role VARCHAR(40);
+
+-- Inventory ledger: every change to stock is one signed row; a balance is a SUM.
+CREATE TABLE IF NOT EXISTS stock_move (
+  id         CHAR(36) PRIMARY KEY,
+  item_id    CHAR(36) NOT NULL,
+  item_kind  VARCHAR(8) NOT NULL,
+  bucket     VARCHAR(12) NOT NULL,
+  qty        DECIMAL(18,4) NOT NULL,
+  move_type  VARCHAR(16) NOT NULL,
+  ref        VARCHAR(40),
+  note       VARCHAR(500),
+  moved_at   DATETIME NOT NULL,
+  actor      VARCHAR(320),
+  INDEX stock_move_item_idx (item_id, moved_at),
+  INDEX stock_move_ref_idx (ref)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

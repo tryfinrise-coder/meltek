@@ -273,3 +273,19 @@ CREATE INDEX IF NOT EXISTS master_record_kind_idx ON master_record (kind, code);
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS permissions jsonb;
 -- Custom role an administrator made (kept as a private master record); NULL = the built-in role alone.
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS custom_role text;
+
+-- Inventory ledger: every change to stock is one signed row; a balance is a SUM.
+CREATE TABLE IF NOT EXISTS stock_move (
+  id         uuid PRIMARY KEY,
+  item_id    uuid NOT NULL,
+  item_kind  text NOT NULL,
+  bucket     text NOT NULL,
+  qty        numeric(18,4) NOT NULL,
+  move_type  text NOT NULL,
+  ref        text,
+  note       text,
+  moved_at   timestamptz NOT NULL,
+  actor      text
+);
+CREATE INDEX IF NOT EXISTS stock_move_item_idx ON stock_move (item_id, moved_at);
+CREATE INDEX IF NOT EXISTS stock_move_ref_idx ON stock_move (ref);

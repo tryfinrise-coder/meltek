@@ -276,3 +276,8 @@ CREATE TABLE IF NOT EXISTS master_record (
   created_by VARCHAR(320),
   INDEX master_record_kind_idx (kind, code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-account access ticks (JSON list); NULL = the role's defaults.
+ALTER TABLE app_user ADD COLUMN permissions JSON;
+-- Custom role an administrator made (kept as a private master record); NULL = the built-in role alone.
+ALTER TABLE app_user ADD COLUMN custom_role VARCHAR(40);

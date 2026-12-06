@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MASTERS, MASTER_KINDS, type MasterKind } from './master.js';
 
 /**
  * Roles and permissions.
@@ -27,7 +28,7 @@ export const ROLE_DESCRIPTION: Record<Role, string> = {
   admin: 'Full access, including user accounts.',
 };
 
-export const PERMISSIONS = [
+const BASE_PERMISSIONS = [
   'designs.view',
   'designs.create',
   'designs.edit',
@@ -43,13 +44,25 @@ export const PERMISSIONS = [
   'customers.edit',
   'customers.delete',
   'users.manage',
-  'master.view',
-  'master.edit',
 ] as const;
 
-export type Permission = (typeof PERMISSIONS)[number];
+export const MASTER_ACTIONS = ['view', 'create', 'edit', 'delete'] as const;
+export type MasterAction = (typeof MASTER_ACTIONS)[number];
+export type MasterPermission = `master.${MasterKind}.${MasterAction}`;
+export const masterPermission = (kind: MasterKind, action: MasterAction): MasterPermission => `master.${kind}.${action}`;
 
-const VIEWER: Permission[] = ['designs.view', 'reference.view', 'master.view'];
+export type Permission = (typeof BASE_PERMISSIONS)[number] | MasterPermission;
+
+/** Every permission there is: the fixed ones, then view/create/edit/delete for each master. */
+export const PERMISSIONS: readonly Permission[] = [
+  ...BASE_PERMISSIONS,
+  ...MASTER_KINDS.flatMap(kind => MASTER_ACTIONS.map(action => masterPermission(kind, action))),
+];
+
+const allMasters = (...actions: MasterAction[]): Permission[] =>
+  MASTER_KINDS.flatMap(kind => actions.map(action => masterPermission(kind, action)));
+
+const VIEWER: Permission[] = ['designs.view', 'reference.view', ...allMasters('view')];
 
 const ENGINEER: Permission[] = [
   ...VIEWER,
@@ -71,10 +84,10 @@ const APPROVER: Permission[] = [
   // Reference data changes every future calculation, so it sits above the engineer role.
   'reference.edit',
   'customers.delete',
-  'master.edit',
+  ...allMasters('create', 'edit', 'delete'),
 ];
 
-const ADMIN: Permission[] = [...APPROVER, 'users.manage'];
+const ADMIN: Permission[] = [...PERMISSIONS];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   viewer: VIEWER,
@@ -83,10 +96,65 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
   admin: ADMIN,
 };
 
-export function can(role: Role | null | undefined, permission: Permission): boolean {
-  if (!role) return false;
-  return ROLE_PERMISSIONS[role]?.includes(permission) ?? false;
+/** A row of the access table: one page, with the tick boxes it offers. */
+export interface PermissionPage {
+  page: string;
+  group: string;
+  view?: Permission;
+  create?: Permission;
+  edit?: Permission;
+  delete?: Permission;
+  /** Page-specific rights beyond the four standard ones. */
+  more?: { permission: Permission; label: string }[];
 }
+
+export const PERMISSION_PAGES: readonly PermissionPage[] = [
+  {
+    page: 'Designs', group: 'Design', view: 'designs.view', create: 'designs.create', edit: 'designs.edit', delete: 'designs.delete',
+    more: [
+      { permission: 'designs.calculate', label: 'Calculate' },
+      { permission: 'designs.select', label: 'Choose option' },
+      { permission: 'designs.revise', label: 'Revise' },
+      { permission: 'designs.archive', label: 'Archive' },
+      { permission: 'designs.approve', label: 'Approve' },
+      { permission: 'results.record', label: 'Record results' },
+    ],
+  },
+  { page: 'Design customers', group: 'Design', edit: 'customers.edit', delete: 'customers.delete' },
+  { page: 'Reference data', group: 'Design', view: 'reference.view', edit: 'reference.edit' },
+  ...MASTER_KINDS.map(kind => ({
+    page: MASTERS[kind].title, group: 'Masters',
+    view: masterPermission(kind, 'view'), create: masterPermission(kind, 'create'),
+    edit: masterPermission(kind, 'edit'), delete: masterPermission(kind, 'delete'),
+  })),
+];
+
+/**
+ * An account as far as access goes: its built-in role, the ticks of a custom role it is given
+ * (looked up by the server), and its own ticks when they differ from either.
+ */
+export interface AccessHolder { role: Role; permissions?: readonly Permission[] | null; rolePermissions?: readonly Permission[] | null }
+
+/**
+ * What an account may do. Administrators always hold everything, so nobody can lock the
+ * works out by unticking a box. Other accounts use their own ticks if set, else their role's.
+ * Managing users stays with administrators: anyone who could edit access could grant themselves anything.
+ */
+export function permissionsOf(user: AccessHolder | null | undefined): readonly Permission[] {
+  if (!user) return [];
+  if (user.role === 'admin') return ADMIN;
+  const own = user.permissions ?? user.rolePermissions;
+  return own ? own.filter(permission => permission !== 'users.manage') : ROLE_PERMISSIONS[user.role];
+}
+
+export function can(user: AccessHolder | null | undefined, permission: Permission): boolean {
+  return permissionsOf(user).includes(permission);
+}
+
+/** Unknown names dropped and repeats removed; null means "use the role's". */
+export const permissionsSchema = z.array(z.string())
+  .transform(list => [...new Set(list)].filter((item): item is Permission => (PERMISSIONS as readonly string[]).includes(item) && item !== 'users.manage'))
+  .nullable();
 
 /* ─────────────────────────── payloads ─────────────────────────── */
 
@@ -121,6 +189,8 @@ export const userCreateSchema = z.object({
   email: emailSchema,
   role: roleSchema,
   password: passwordSchema,
+  permissions: permissionsSchema.optional(),
+  customRole: z.string().max(40).nullable().optional(),
 });
 
 export const userUpdateSchema = z.object({
@@ -128,6 +198,8 @@ export const userUpdateSchema = z.object({
   email: emailSchema.optional(),
   role: roleSchema.optional(),
   isActive: z.boolean().optional(),
+  permissions: permissionsSchema.optional(),
+  customRole: z.string().max(40).nullable().optional(),
   /** Set by an administrator; the holder should change it at next sign-in. */
   password: passwordSchema.optional(),
 });
@@ -136,6 +208,15 @@ export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Enter your current password.'),
   newPassword: passwordSchema,
 });
+
+/** A role an administrator makes: a name and its set of ticks. Never an administrator role. */
+export const customRoleSchema = z.object({
+  name: z.string().trim().min(1, 'Give the role a name.').max(40, 'Keep the name under 40 characters.'),
+  description: z.string().trim().max(300).optional().default(''),
+  permissions: z.array(z.string()).transform(list => [...new Set(list)].filter((item): item is Permission => (PERMISSIONS as readonly string[]).includes(item) && item !== 'users.manage')),
+});
+export type CustomRoleDto = z.infer<typeof customRoleSchema>;
+export interface CustomRole { id: string; name: string; description: string; permissions: Permission[]; createdAt: string; updatedAt: string }
 
 export type LoginDto = z.infer<typeof loginSchema>;
 export type SetupDto = z.infer<typeof setupSchema>;

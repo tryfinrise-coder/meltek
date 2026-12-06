@@ -101,4 +101,19 @@ describe('list search', () => {
     expect(matchesMasterSearch(def, rec, 'rm-0001', '__code')).toBe(true);
     expect(matchesMasterSearch(def, rec, 'cs-112-1', 'location')).toBe(true);
   });
+  it('links records to several companies, blank meaning all', () => {
+    expect(Object.values(MASTERS).filter(def => def.fields.some(field => field.key === 'companies')).map(def => def.kind).sort())
+      .toEqual(['customer', 'fg', 'location', 'rm', 'sfg', 'uom', 'vendor']);
+    const uom = cleanMasterData('uom', { name: 'Nos', description: 'Numbers', companies: ' Adhunik A , Adhunik B,Adhunik A,' });
+    expect(uom.data.companies).toEqual(['Adhunik A', 'Adhunik B']);
+    expect(cleanMasterData('uom', { name: 'Nos', description: 'Numbers', companies: [] }).data).not.toHaveProperty('companies');
+    const at = '2026-01-01T00:00:00.000Z';
+    const company: MasterRecord = { id: 'v', kind: 'vertical', code: null, status: 'active', data: { name: 'Adhunik B' }, createdAt: at, updatedAt: at, createdBy: null };
+    const unit: MasterRecord = { id: 'u', kind: 'uom', code: null, status: 'active', data: uom.data, createdAt: at, updatedAt: at, createdBy: null };
+    expect(masterUses(company, [company, unit]).map(record => record.id)).toEqual(['u']);
+    expect(matchesMasterFilters(MASTERS.uom, unit, { companies: { kind: 'values', values: ['Adhunik B'] } })).toBe(true);
+    expect(matchesMasterFilters(MASTERS.uom, unit, { companies: { kind: 'values', values: ['Other'] } })).toBe(false);
+    expect(masterChanges(MASTERS.uom, { ...unit, data: { ...unit.data, companies: ['Adhunik A'] } }, unit).find(change => change.key === 'companies'))
+      .toMatchObject({ from: 'Adhunik A', to: 'Adhunik A, Adhunik B' });
+  });
 });

@@ -4,7 +4,7 @@ export interface MasterHistoryEntry { id: string; action: string; at: string; ac
 export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
 import type { EngineeringSpec } from '@meltek/engine';
 import type { ProcessSettings, ReferenceData } from '@meltek/engine';
-import type { Permission, Role } from '@meltek/schema';
+import type { Permission, CustomRole, Role } from '@meltek/schema';
 
 export interface SettingRow {
   key: keyof ProcessSettings;
@@ -155,6 +155,10 @@ export interface AccountUser {
   isActive: boolean;
   /** The built-in administrator: cannot be deleted, demoted or disabled. */
   isProtected: boolean;
+  /** Own access ticks; null = the role's defaults. */
+  permissions?: Permission[] | null;
+  /** Id of a custom role, if they have one. */
+  customRole?: string | null;
   createdAt: string;
   updatedAt: string;
   lastSignInAt: string | null;
@@ -190,6 +194,15 @@ export const api = {
     request<AccountUser>(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
 
   deleteUser: (id: string) => requestVoid(`/users/${id}`, { method: 'DELETE' }),
+
+  roles: () => request<CustomRole[]>('/roles'),
+  createRole: (body: { name: string; description: string; permissions: Permission[] }) =>
+    request<CustomRole>('/roles', { method: 'POST', body: JSON.stringify(body) }),
+  updateRole: (id: string, body: { name: string; description: string; permissions: Permission[] }) =>
+    request<CustomRole>(`/roles/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteRole: (id: string) => requestVoid(`/roles/${id}`, { method: 'DELETE' }),
+
+  userHistory: (id: string) => request<{ entries: { id: string; action: string; at: string; actor: string; actorName: string | null; changes: { label: string; from: string; to: string }[] }[] }>(`/users/${id}/history`),
 
   reference: () => request<ReferenceResponse>('/reference'),
 

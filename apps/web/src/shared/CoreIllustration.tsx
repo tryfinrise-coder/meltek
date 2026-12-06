@@ -20,6 +20,6 @@ export function CoreIllustration() {
       {Array.from({ length: 13 }, (_, i) => <g key={i} transform={`rotate(${i * 4.4 + 2})`}><path d="M75 0 L134 0 Q142 2 142 13 L142 30 Q139 43 131 43 L77 43 Q69 40 69 30 L69 12 Q69 2 75 0" fill="none" stroke={`url(#${id}-copper)`} strokeWidth="7" /></g>)}
     </g>
     <g fill="none" stroke="#b4231b" strokeWidth="1" opacity=".5"><path d="M86 95H40v120h43 M365 208h65v-97h-28" /><circle cx="86" cy="95" r="3" /><circle cx="365" cy="208" r="3" /><path d="M137 298h206 M137 294v8 M343 294v8" strokeDasharray="3 3" /></g>
-    <g fill="currentColor" opacity=".6" fontFamily="Inter, sans-serif" fontSize="9" letterSpacing="1.8"><text x="33" y="239">STEEL + COPPER</text><text x="319" y="90">RING CONSTRUCTION</text><text x="177" y="322">CONCEPT ILLUSTRATION</text></g>
+    <g fill="currentColor" opacity=".6" fontFamily="Inter, sans-serif" fontSize="9" letterSpacing="1.8"><text x="14" y="24">STEEL + COPPER</text><text x="466" y="24" textAnchor="end">RING CONSTRUCTION</text><text x="177" y="322">CONCEPT ILLUSTRATION</text></g>
   </svg>;
 }

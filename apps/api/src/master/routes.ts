@@ -2,10 +2,41 @@ import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   MASTERS, MASTER_KINDS, MASTER_FILE_MAX_BYTES, masterChanges, MASTER_FILE_TYPES, cleanMasterData, isMasterKind, masterRefValue, masterUses,
-  nextMasterCode, type MasterKind, type MasterRecord,
+  nextMasterCode, type MasterKind, type MasterRecord, can, masterPermission, type MasterAction,
 } from '@meltek/schema';
-import { requirePermission } from '../auth/middleware.js';
+import type { NextFunction } from 'express';
 import { actorOf, audit, param, store_, wrap } from '../http.js';
+
+const deny = (res: Response) => res.status(403).json({ error: 'Your account does not have access to do this. Ask an administrator if you need it.', code: 'FORBIDDEN' });
+
+/** Gate on view/create/edit/delete of the master named in the URL; an unknown kind falls through to the route's 404. */
+const requireMaster = (...actions: MasterAction[]) => (req: Request, res: Response, next: NextFunction): void => {
+  const kind = String(req.params.kind ?? '');
+  if (!req.user) { res.status(401).json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }); return; }
+  if (isMasterKind(kind) && !actions.every(action => can(req.user, masterPermission(kind, action)))) { deny(res); return; }
+  next();
+};
+
+/**
+ * Reading a list is also allowed to anyone who may view a master whose form picks from it,
+ * so an RM clerk without UOM access still gets the UOM dropdown.
+ */
+const requireListView = (req: Request, res: Response, next: NextFunction): void => {
+  const kind = String(req.params.kind ?? '');
+  if (!req.user) { res.status(401).json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }); return; }
+  if (!isMasterKind(kind)) { next(); return; }
+  const usedBy = MASTER_KINDS.filter(other => [...MASTERS[other].fields, ...(MASTERS[other].groups ?? []).flatMap(group => group.fields)]
+    .some(field => field.ref?.includes(kind)));
+  if ([kind, ...usedBy].some(other => can(req.user, masterPermission(other, 'view')))) { next(); return; }
+  deny(res);
+};
+
+/** Any master, for attachments, which are not tied to one kind in the URL. */
+const requireAnyMaster = (...actions: MasterAction[]) => (req: Request, res: Response, next: NextFunction): void => {
+  if (!req.user) { res.status(401).json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }); return; }
+  if (MASTER_KINDS.some(kind => actions.some(action => can(req.user, masterPermission(kind, action))))) { next(); return; }
+  deny(res);
+};
 
 /** Material masters and their attachments. Mounted inside the authenticated router. */
 export function buildMasterRouter(): Router {
@@ -21,7 +52,7 @@ export function buildMasterRouter(): Router {
    */
   const FILE_KIND = 'file' as unknown as MasterKind;
 
-  r.post('/master-file', requirePermission('master.edit'),
+  r.post('/master-file', requireAnyMaster('create', 'edit'),
     express.raw({ type: 'application/octet-stream', limit: MASTER_FILE_MAX_BYTES }),
     wrap(async (req, res) => {
       const name = String(req.query.name ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 200);
@@ -38,7 +69,7 @@ export function buildMasterRouter(): Router {
       return res.status(201).json({ id, name, size: body.length, type });
     }));
 
-  r.get('/master-file/:id', requirePermission('master.view'), wrap(async (req, res) => {
+  r.get('/master-file/:id', requireAnyMaster('view'), wrap(async (req, res) => {
     const record = await store_(req).getMaster(param(req, 'id'));
     if (!record || record.kind !== FILE_KIND || typeof record.data.base64 !== 'string') return res.status(404).json({ error: 'No such file.' });
     const type = String(record.data.type);
@@ -65,13 +96,13 @@ export function buildMasterRouter(): Router {
     // A location is its store, rack and bin together; two bins in one store are different records.
     (kind === 'location' ? masterRefValue({ kind, code: null, data }) : String(data[MASTERS[kind].nameKey] ?? '')).trim().toLowerCase();
 
-  r.get('/master/:kind', requirePermission('master.view'), wrap(async (req, res) => {
+  r.get('/master/:kind', requireListView, wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     res.json(await store_(req).listMaster(kind));
   }));
 
-  r.post('/master/:kind', requirePermission('master.edit'), wrap(async (req, res) => {
+  r.post('/master/:kind', requireMaster('create'), wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     const store = store_(req);
@@ -91,7 +122,7 @@ export function buildMasterRouter(): Router {
     return res.status(201).json(record);
   }));
 
-  r.patch('/master/:kind/:id', requirePermission('master.edit'), wrap(async (req, res) => {
+  r.patch('/master/:kind/:id', requireMaster('edit'), wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     const store = store_(req);
@@ -118,7 +149,7 @@ export function buildMasterRouter(): Router {
     return res.json(updated);
   }));
 
-  r.delete('/master/:kind/:id', requirePermission('master.edit'), wrap(async (req, res) => {
+  r.delete('/master/:kind/:id', requireMaster('delete'), wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     const store = store_(req);
@@ -143,7 +174,7 @@ export function buildMasterRouter(): Router {
    * A row with a code that already exists updates that record; otherwise a row whose name
    * already exists updates that one; everything else is added. Nothing is saved if any row is invalid.
    */
-  r.post('/master/:kind/import', requirePermission('master.edit'), wrap(async (req, res) => {
+  r.post('/master/:kind/import', requireMaster('create', 'edit'), wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     const store = store_(req);
@@ -193,7 +224,7 @@ export function buildMasterRouter(): Router {
   }));
 
   /** Who changed what and when, newest first. Older entries hold whole records; only the differences are sent. */
-  r.get('/master/:kind/:id/history', requirePermission('master.view'), wrap(async (req, res) => {
+  r.get('/master/:kind/:id/history', requireMaster('view'), wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     const store = store_(req);

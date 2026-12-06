@@ -23,6 +23,8 @@ export interface MasterField {
   section?: string;
   /** A rupee amount. */
   money?: boolean;
+  /** For `ref`: several choices, stored as a list. */
+  multiple?: boolean;
 }
 
 export interface MasterGroup {
@@ -95,6 +97,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'stockQty', label: 'Stock Qty', type: 'number', list: true },
       { key: 'stockUom', label: 'Stock UOM', type: 'ref', ref: ['uom'], required: true, list: true },
       { key: 'attachment', label: 'Attachment', short: 'Files', type: 'file', list: true, section: 'Attachment' },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
   },
   uom: {
@@ -102,6 +105,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
     fields: [
       { key: 'name', label: 'Unit Name', type: 'text', required: true, list: true },
       { key: 'description', label: 'Unit Description', type: 'text', required: true, list: true },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
   },
   sfg: {
@@ -117,6 +121,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'gstPercent', label: 'GST %', type: 'number', required: true },
       { key: 'moq', label: 'MOQ', type: 'number', required: true },
       { key: 'uom', label: 'UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
     groups: [consumed],
   },
@@ -127,6 +132,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'storeNo', label: 'Store No', short: 'Store No.', type: 'text', required: true, list: true },
       { key: 'rackNo', label: 'Store Rack No', short: 'Store R. No.', type: 'text', required: true, list: true },
       { key: 'binNo', label: 'Bin No', short: 'Bin No.', type: 'text', required: true, list: true },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
   },
   fg: {
@@ -140,6 +146,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'location', label: 'Location', type: 'ref', ref: ['location'], required: true, section: 'Stock and pricing' },
       { key: 'gstPercent', label: 'GST %', type: 'number' },
       { key: 'uom', label: 'UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
     groups: [consumed],
   },
@@ -167,6 +174,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'ifsc', label: 'IFSC Code', type: 'text' },
       { key: 'priceTerms', label: 'Price Terms', type: 'text' },
       { key: 'paymentTerms', label: 'Payment Terms', type: 'text' },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
     groups: [
       { key: 'contacts', label: 'Contact Persons', addLabel: 'Add contact', fields: [...contact, { key: 'information', label: 'Information', type: 'text' }] },
@@ -204,6 +212,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'leadCompetitor', label: 'Lead Competitor', type: 'text' },
       { key: 'transportationTime', label: 'Transportation Time', type: 'text' },
       { key: 'madeToStock', label: 'Made to Stock', type: 'checkbox', list: true },
+      { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
     groups: [
       { key: 'contacts', label: 'Contact Persons', addLabel: 'Add contact', fields: contact },
@@ -271,6 +280,13 @@ function cleanFields(fields: readonly MasterField[], input: unknown, where: stri
       const n = typeof raw === 'number' ? raw : Number(String(raw).replace(/,/g, ''));
       if (!Number.isFinite(n) || n < 0) errors.push(`${where}${field.label} must be a number, zero or more.`);
       else out[field.key] = n;
+      continue;
+    }
+    if (field.multiple) {
+      // A list, or comma-separated text from Excel; repeats dropped.
+      const list = [...new Set((Array.isArray(raw) ? raw : String(raw).split(',')).map(item => String(item ?? '').trim().slice(0, MAX_TEXT)).filter(Boolean))].slice(0, MAX_ROWS);
+      if (list.length) out[field.key] = list;
+      else if (field.required) errors.push(`${where}${field.label} is required.`);
       continue;
     }
     const text = String(raw).trim().slice(0, MAX_TEXT);
@@ -342,9 +358,10 @@ export function masterRefValue(record: Pick<MasterRecord, 'kind' | 'code' | 'dat
 /** Other records whose dropdown fields point at `target`, so it is not deleted from under them. */
 export function masterUses(target: MasterRecord, records: readonly MasterRecord[]): MasterRecord[] {
   const value = masterRefValue(target);
+  const holds = (stored: unknown) => (Array.isArray(stored) ? stored.includes(value) : stored === value);
   const points = (fields: readonly MasterField[], row: unknown): boolean =>
     fields.some((field) => field.type === 'ref' && field.ref?.includes(target.kind) === true
-      && (row as MasterData | null | undefined)?.[field.key] === value);
+      && holds((row as MasterData | null | undefined)?.[field.key]));
   return records.filter((record) => record.id !== target.id && (points(MASTERS[record.kind].fields, record.data)
     || (MASTERS[record.kind].groups ?? []).some((group) => Array.isArray(record.data[group.key])
       && (record.data[group.key] as unknown[]).some((row) => points(group.fields, row)))));
@@ -368,7 +385,14 @@ export type MasterFilters = Record<string, MasterFilter>;
 export function filterValueOf(field: MasterField, value: unknown): string {
   if (field.type === 'checkbox') return value ? 'Yes' : 'No';
   if (field.type === 'file') return (Array.isArray(value) ? value.length : value) ? 'Has attachments' : 'No attachments';
+  if (Array.isArray(value)) return value.join(', ');
   return value === undefined || value === null ? '' : String(value).trim();
+}
+
+/** The filter panel's choices for one stored value: a list counts under each of its entries, an empty one as blank. */
+export function filterValuesOf(field: MasterField, value: unknown): string[] {
+  if (field.multiple && Array.isArray(value)) return value.length ? value.map(String) : [''];
+  return [filterValueOf(field, value)];
 }
 
 /** True when the record passes every column filter. */
@@ -377,7 +401,7 @@ export function matchesMasterFilters(def: MasterDef, record: MasterRecord, filte
     const field = def.fields.find(item => item.key === key);
     if (!field) return true;
     const raw = record.data[key];
-    if (filter.kind === 'values') return filter.values.includes(filterValueOf(field, raw));
+    if (filter.kind === 'values') return filterValuesOf(field, raw).some(item => filter.values.includes(item));
     if (filter.kind === 'text') return filterValueOf(field, raw).toLowerCase().includes(filter.text.trim().toLowerCase());
     // A range leaves blanks out: "MOQ from 5" should not list records with no MOQ.
     if (raw === undefined || raw === null || raw === '') return false;
@@ -394,6 +418,7 @@ const changeMoney = new Intl.NumberFormat('en-IN', { style: 'currency', currency
 function changeText(field: MasterField, value: unknown): string {
   if (field.type === 'checkbox') return value ? 'Yes' : 'No';
   if (value === undefined || value === null || value === '') return '';
+  if (field.multiple && Array.isArray(value)) return value.map(String).join(', ');
   if (field.type === 'file') return (Array.isArray(value) ? value : [value]).map(file => String((file as Partial<MasterFile>)?.name ?? '')).filter(Boolean).join(', ');
   if (field.type === 'number' && field.money && Number.isFinite(Number(value))) return changeMoney.format(Number(value));
   return String(value).trim();

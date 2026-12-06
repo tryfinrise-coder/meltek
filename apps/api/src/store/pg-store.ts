@@ -305,9 +305,9 @@ export class PgStore implements Store {
 
   async createUser(u: UserWithSecret): Promise<User> {
     const { rows } = await this.pool.query(
-      `INSERT INTO app_user (id, name, email, password_hash, role, is_active, is_protected)
-       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [u.id, u.name, u.email, u.passwordHash, u.role, u.isActive, u.isProtected],
+      `INSERT INTO app_user (id, name, email, password_hash, role, is_active, is_protected, permissions, custom_role)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [u.id, u.name, u.email, u.passwordHash, u.role, u.isActive, u.isProtected, u.permissions ? JSON.stringify(u.permissions) : null, u.customRole ?? null],
     );
     const { passwordHash: _passwordHash, ...user } = toUser(rows[0]);
     return user;
@@ -316,9 +316,9 @@ export class PgStore implements Store {
   async updateUser(u: UserWithSecret): Promise<User> {
     const { rows } = await this.pool.query(
       `UPDATE app_user SET name = $2, email = $3, password_hash = $4, role = $5,
-         is_active = $6, last_sign_in_at = $7, is_protected = $8, updated_at = now()
+         is_active = $6, last_sign_in_at = $7, is_protected = $8, permissions = $9, custom_role = $10, updated_at = now()
        WHERE id = $1 RETURNING *`,
-      [u.id, u.name, u.email, u.passwordHash, u.role, u.isActive, u.lastSignInAt, u.isProtected],
+      [u.id, u.name, u.email, u.passwordHash, u.role, u.isActive, u.lastSignInAt, u.isProtected, u.permissions ? JSON.stringify(u.permissions) : null, u.customRole ?? null],
     );
     const { passwordHash: _passwordHash, ...user } = toUser(rows[0]);
     return user;
@@ -651,6 +651,12 @@ export class PgStore implements Store {
   }
 }
 
+/** JSON column: drivers hand back parsed JSON or text, depending on version. */
+function permissionList(raw: unknown): UserWithSecret['permissions'] {
+  const value: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  return Array.isArray(value) ? value as UserWithSecret['permissions'] : null;
+}
+
 function toUser(r: Record<string, unknown>): UserWithSecret {
   return {
     id: r.id as string,
@@ -660,6 +666,8 @@ function toUser(r: Record<string, unknown>): UserWithSecret {
     role: r.role as UserWithSecret['role'],
     isActive: Boolean(r.is_active),
     isProtected: Boolean(r.is_protected),
+    permissions: permissionList(r.permissions),
+    customRole: (r.custom_role as string | null) ?? null,
     createdAt: new Date(r.created_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
     lastSignInAt: r.last_sign_in_at ? new Date(r.last_sign_in_at as string).toISOString() : null,

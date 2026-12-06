@@ -1,12 +1,14 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
-  changePasswordSchema, loginSchema, setupSchema, userCreateSchema, userUpdateSchema,
-  ROLE_PERMISSIONS,
+  changePasswordSchema, loginSchema, setupSchema, userCreateSchema, userUpdateSchema, customRoleSchema,
+  type CustomRole, type MasterKind, type MasterRecord, type Permission,
+  ROLE_PERMISSIONS, ROLES, ROLE_LABEL, permissionsOf,
 } from '@meltek/schema';
 import type { AuditEntry, Store, UserWithSecret } from '../store/index.js';
 import { hashPassword, verifyPassword } from './passwords.js';
 import { requireAuth, requirePermission } from './middleware.js';
+import { ROLE_KIND, findRole } from './roles.js';
 import {
   SESSION_TTL_MS, clearFailures, clearSessionCookie, hashToken, isThrottled,
   newSessionToken, recordFailure, setSessionCookie, throttleKey,
@@ -45,7 +47,7 @@ export function buildAuthRouter(): Router {
     res.json({
       needsSetup: userCount === 0,
       user: req.user ?? null,
-      permissions: req.user ? ROLE_PERMISSIONS[req.user.role] : [],
+      permissions: permissionsOf(req.user),
     });
   }));
 
@@ -71,6 +73,8 @@ export function buildAuthRouter(): Router {
       role: 'admin',
       isActive: true,
       isProtected: false,
+      permissions: null,
+      customRole: null,
       createdAt: now,
       updatedAt: now,
       lastSignInAt: now,
@@ -120,7 +124,7 @@ export function buildAuthRouter(): Router {
     await store.updateUser(account);
     await startSession(store, req, res, account);
 
-    return res.json({ user: publicUser(account), permissions: ROLE_PERMISSIONS[account.role] });
+    return res.json({ user: publicUser(account), permissions: permissionsOf(account) });
   }));
 
   r.post('/auth/logout', wrap(async (req, res) => {
@@ -167,6 +171,9 @@ export function buildAuthRouter(): Router {
     if (await store.getUserByEmail(body.email)) {
       return res.status(409).json({ error: `An account already exists for ${body.email}.` });
     }
+    if (body.customRole && !(await findRole(store, body.customRole))) {
+      return res.status(400).json({ error: 'That role no longer exists. Choose another.' });
+    }
 
     const now = new Date().toISOString();
     const user: UserWithSecret = {
@@ -177,12 +184,14 @@ export function buildAuthRouter(): Router {
       role: body.role,
       isActive: true,
       isProtected: false,
+      permissions: body.role === 'admin' ? null : body.permissions ?? null,
+      customRole: body.role === 'admin' ? null : body.customRole ?? null,
       createdAt: now,
       updatedAt: now,
       lastSignInAt: null,
     };
     const created = await store.createUser(user);
-    await audit(store, user.id, 'create user', req.user!.email, null, { email: user.email, role: user.role });
+    await audit(store, user.id, 'create user', req.user!.email, null, { email: user.email, role: user.role, permissions: user.permissions, customRole: user.customRole });
     return res.status(201).json(created);
   }));
 
@@ -230,6 +239,15 @@ export function buildAuthRouter(): Router {
     }
     if (body.name) account.name = body.name;
     if (body.role) account.role = body.role;
+    // Administrators hold everything, so their own ticks are dropped rather than kept for later.
+    if (body.permissions !== undefined) account.permissions = body.permissions;
+    if (body.customRole !== undefined) {
+      if (body.customRole && !(await findRole(store, body.customRole))) {
+        return res.status(400).json({ error: 'That role no longer exists. Choose another.' });
+      }
+      account.customRole = body.customRole;
+    }
+    if (account.role === 'admin') { account.permissions = null; account.customRole = null; }
     if (body.isActive !== undefined) account.isActive = body.isActive;
     if (body.password) account.passwordHash = await hashPassword(body.password);
     account.updatedAt = new Date().toISOString();
@@ -244,6 +262,61 @@ export function buildAuthRouter(): Router {
 
     await audit(store, account.id, 'update user', req.user!.email, before, publicUser(account));
     return res.json(updated);
+  }));
+
+  /* ─────────── roles an administrator makes ─────────── */
+
+  r.get('/roles', requirePermission('users.manage'), wrap(async (req, res) => {
+    const roles = (await store_(req).listMaster(ROLE_KIND)).map(toRole).sort((a, b) => a.name.localeCompare(b.name));
+    res.json(roles);
+  }));
+
+  r.post('/roles', requirePermission('users.manage'), wrap(async (req, res) => {
+    const store = store_(req);
+    const body = customRoleSchema.parse(req.body);
+    if (await roleNameTaken(store, body.name)) return res.status(409).json({ error: `A role called "${body.name}" already exists.` });
+    const now = new Date().toISOString();
+    const record: MasterRecord = { id: randomUUID(), kind: ROLE_KIND, code: null, status: 'active', data: { ...body }, createdAt: now, updatedAt: now, createdBy: req.user!.email };
+    await store.saveMaster([record]);
+    await roleAudit(store, record.id, 'create role', req.user!.email, null, body);
+    return res.status(201).json(toRole(record));
+  }));
+
+  r.patch('/roles/:id', requirePermission('users.manage'), wrap(async (req, res) => {
+    const store = store_(req);
+    const existing = await findRole(store, String((req.params as Record<string, unknown>).id ?? ''));
+    if (!existing) return res.status(404).json({ error: 'No such role.' });
+    const body = customRoleSchema.parse(req.body);
+    if (await roleNameTaken(store, body.name, existing.id)) return res.status(409).json({ error: `A role called "${body.name}" already exists.` });
+    const updated: MasterRecord = { ...existing, data: { ...body }, updatedAt: new Date().toISOString() };
+    await store.saveMaster([updated]);
+    await roleAudit(store, existing.id, 'update role', req.user!.email, existing.data, body);
+    return res.json(toRole(updated));
+  }));
+
+  r.delete('/roles/:id', requirePermission('users.manage'), wrap(async (req, res) => {
+    const store = store_(req);
+    const existing = await findRole(store, String((req.params as Record<string, unknown>).id ?? ''));
+    if (!existing) return res.status(404).json({ error: 'No such role.' });
+    const holders = (await store.listUsers()).filter((u) => u.customRole === existing.id);
+    if (holders.length) {
+      return res.status(409).json({ error: `${holders.length === 1 ? 'One person still has' : `${holders.length} people still have`} this role. Give them another role first.` });
+    }
+    await store.deleteMaster(existing.id);
+    await roleAudit(store, existing.id, 'delete role', req.user!.email, existing.data, null);
+    return res.status(204).end();
+  }));
+
+  /** What was changed on an account, by whom and when, newest first. */
+  r.get('/users/:id/history', requirePermission('users.manage'), wrap(async (req, res) => {
+    const store = store_(req);
+    const id = String((req.params as Record<string, unknown>).id ?? '');
+    const nameOf = new Map((await store.listUsers()).map((u) => [u.email.toLowerCase(), u.name]));
+    const entries = (await store.listAudit(id)).filter((e) => e.entity === 'user').reverse().map((e) => ({
+      id: e.id, action: e.action, at: e.at, actor: e.actor, actorName: nameOf.get(e.actor.toLowerCase()) ?? null,
+      changes: accountChanges(e.before, e.after),
+    }));
+    return res.json({ entries });
   }));
 
   r.delete('/users/:id', requirePermission('users.manage'), wrap(async (req, res) => {
@@ -353,6 +426,8 @@ export async function seedProtectedAdmin(
     role: 'admin',
     isActive: true,
     isProtected: true,
+    permissions: null,
+    customRole: null,
     createdAt: now,
     updatedAt: now,
     lastSignInAt: null,
@@ -370,3 +445,37 @@ export async function seedProtectedAdmin(
     );
   }
 }
+
+type AccountShape = { name?: string; email?: string; role?: string; isActive?: boolean; permissions?: string[] | null; customRole?: string | null } | null;
+
+/** The differences between two saved versions of an account, as people read them. */
+function accountChanges(rawBefore: unknown, rawAfter: unknown): { label: string; from: string; to: string }[] {
+  const before = rawBefore as AccountShape; const after = rawAfter as AccountShape;
+  if (!before || !after) return [];
+  const access = (u: NonNullable<AccountShape>) => (u.role === 'admin' ? 'Everything' : u.permissions ? `Custom (${u.permissions.length} rights)` : 'Role defaults');
+  const out: { label: string; from: string; to: string }[] = [];
+  const add = (label: string, from: string, to: string) => { if (from !== to) out.push({ label, from, to }); };
+  add('Name', before.name ?? '', after.name ?? '');
+  add('Email', before.email ?? '', after.email ?? '');
+  add('Role', before.role ?? '', after.role ?? '');
+  add('Custom role', before.customRole ? 'set' : 'none', after.customRole ? (before.customRole && before.customRole !== after.customRole ? 'changed' : 'set') : 'none');
+  add('Status', before.isActive === false ? 'Disabled' : 'Active', after.isActive === false ? 'Disabled' : 'Active');
+  const was = [...(before.permissions ?? [])].sort().join(); const now = [...(after.permissions ?? [])].sort().join();
+  if (was !== now || access(before) !== access(after)) out.push({ label: 'Access', from: access(before), to: access(after) });
+  return out;
+}
+
+const toRole = (record: MasterRecord): CustomRole => ({
+  id: record.id, name: String(record.data.name ?? ''), description: String(record.data.description ?? ''),
+  permissions: Array.isArray(record.data.permissions) ? record.data.permissions as Permission[] : [],
+  createdAt: record.createdAt, updatedAt: record.updatedAt,
+});
+
+async function roleNameTaken(store: Store, name: string, exceptId = ''): Promise<boolean> {
+  // Built-in names are reserved, so no custom role can pass itself off as the Administrator role.
+  if (ROLES.some((role) => role === name.toLowerCase() || ROLE_LABEL[role].toLowerCase() === name.toLowerCase())) return true;
+  return (await store.listMaster(ROLE_KIND)).some((role) => role.id !== exceptId && String(role.data.name ?? '').toLowerCase() === name.toLowerCase());
+}
+
+const roleAudit = (store: Store, entityId: string, action: string, actor: string, before: unknown, after: unknown): Promise<void> =>
+  store.audit({ id: randomUUID(), entity: 'role', entityId, action, actor, before, after, at: new Date().toISOString() });

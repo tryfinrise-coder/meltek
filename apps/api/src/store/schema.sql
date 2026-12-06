@@ -268,3 +268,8 @@ CREATE TABLE IF NOT EXISTS master_record (
   created_by text
 );
 CREATE INDEX IF NOT EXISTS master_record_kind_idx ON master_record (kind, code);
+
+-- Per-account access ticks (JSON list); NULL = the role's defaults.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS permissions jsonb;
+-- Custom role an administrator made (kept as a private master record); NULL = the built-in role alone.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS custom_role text;

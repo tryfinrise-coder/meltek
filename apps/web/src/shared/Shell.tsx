@@ -7,16 +7,19 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import {
   HiChevronDoubleLeft, HiChevronRight, HiLogout, HiOutlineCog, HiOutlineUser, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
   HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
-  HiX,
+  HiX, HiCheck, HiChevronDown, HiOutlineOfficeBuilding,
 } from 'react-icons/hi';
+import { useQuery } from '@tanstack/react-query';
+import { api } from './api';
+import { setCompany, useCompany } from './company';
 import { Avatar } from './Avatar';
 import type { IconType } from 'react-icons';
 import { MASTER_ICON } from '../master/icons';
 import { CalculatorStatusContext, type CalculatorStatus } from './CalculatorStatus';
-import { MASTERS, ROLE_LABEL, isMasterKind, type MasterKind } from '@meltek/schema';
+import { MASTERS, ROLE_LABEL, isMasterKind, masterPermission, type MasterKind, type Permission } from '@meltek/schema';
 
 import { duration, ease } from './motion';
-import { useCurrentUser, useSignOut } from '../auth/session';
+import { useCurrentUser, usePermission, useSession, useSignOut } from '../auth/session';
 import { useReference } from '../design/useCalculator';
 import { useNotifications } from './useNotifications';
 import { ChangePasswordDialog } from '../auth/ChangePasswordDialog';
@@ -34,15 +37,17 @@ interface NavItem {
   to: string; label: string; icon: IconType;
   params?: Record<string, string>; search?: Record<string, string>;
   match: (path: string, tab: unknown) => boolean;
+  /** Hidden from accounts without it. */
+  permission?: Permission;
 }
 const masterItem = (kind: MasterKind, label: string): NavItem =>
-  ({ to: '/master/$kind', params: { kind }, label, icon: MASTER_ICON[kind], match: p => p === `/master/${kind}` });
+  ({ to: '/master/$kind', params: { kind }, label, icon: MASTER_ICON[kind], match: p => p === `/master/${kind}`, permission: masterPermission(kind, 'view') });
 
 /** Master sits on top; the design calculator's own pages are grouped below it. */
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   { title: 'Master', items: [
     { to: '/master', label: 'Overview', icon: HiOutlineViewGrid, match: p => p === '/master' },
-    { to: '/admin', search: { tab: 'accounts' }, label: 'Users', icon: HiOutlineUsers, match: (p, tab) => p.startsWith('/admin') && tab === 'accounts' },
+    { to: '/users', label: 'Users', icon: HiOutlineUsers, match: p => p === '/users', permission: 'users.manage' },
     masterItem('rm', 'RM Master'),
     masterItem('uom', 'UOM Master'),
     masterItem('sfg', 'SFG Master'),
@@ -53,10 +58,10 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     masterItem('vertical', 'Vertical Master'),
   ] },
   { title: 'Designs', items: [
-    { to: '/', label: 'Dashboard', icon: HiOutlineHome, match: p => p === '/' },
-    { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new' },
-    { to: '/register', label: 'Designs', icon: HiOutlineCollection, match: p => p.startsWith('/register') || p.startsWith('/designs') },
-    { to: '/admin', label: 'Reference data', icon: HiOutlineDatabase, match: (p, tab) => p.startsWith('/admin') && tab !== 'accounts' },
+    { to: '/', label: 'Dashboard', icon: HiOutlineHome, match: p => p === '/', permission: 'designs.view' },
+    { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new', permission: 'designs.create' },
+    { to: '/register', label: 'Designs', icon: HiOutlineCollection, match: p => p.startsWith('/register') || p.startsWith('/designs'), permission: 'designs.view' },
+    { to: '/admin', label: 'Reference data', icon: HiOutlineDatabase, match: p => p.startsWith('/admin'), permission: 'reference.view' },
   ] },
 ];
 
@@ -103,6 +108,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const { isDrawer } = useViewport();
   const location = useRouterState({ select: s => s.location });
   const tab = (location.search as { tab?: unknown }).tab;
+  const permissions = useSession().data?.permissions ?? [];
   const isCalculatorRoute = path === '/calculator' || path === '/design/new';
   const [calculatorStatus, setCalculatorStatus] = useState<CalculatorStatus | null>(null);
 
@@ -213,7 +219,8 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2">
           <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
-            {NAV_GROUPS.map(group => (
+            {NAV_GROUPS.map(group => ({ ...group, items: group.items.filter(item => !item.permission || permissions.includes(item.permission)) }))
+              .filter(group => group.items.length > 0).map(group => (
               <div key={group.title} className="flex flex-col gap-0.5">
                 {expanded
                   ? <div className="mb-1 px-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--sidebar-text-2)' }}>{group.title}</div>
@@ -305,7 +312,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Header onOpenDrawer={() => setDrawerOpen(true)} isDrawer={isDrawer} calculatorStatus={calculatorStatus} />
 
         <a href="#workspace-content" className="skip-navigation">Skip to content</a>
-        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
+        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
           <motion.div
             key={path}
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
@@ -331,6 +338,7 @@ function BreadcrumbForPath({ path }: { path: string }) {
   else if (path.startsWith('/designs/')) { crumbs.push({ label: 'Designs', to: '/register' }); crumbs.push({ label: 'Design detail' }); }
   else if (path === '/register') crumbs.push({ label: 'Designs' });
   else if (path === '/admin') crumbs.push({ label: 'Reference data' });
+  else if (path === '/users') { crumbs.push({ label: 'Master' }); crumbs.push({ label: 'Users' }); }
   else if (path === '/master') { crumbs.push({ label: 'Master' }); crumbs.push({ label: 'Overview' }); }
   else if (path.startsWith('/master/')) { const kind = path.slice(8); crumbs.push({ label: 'Master' }); crumbs.push({ label: isMasterKind(kind) ? MASTERS[kind].title : 'Master' }); }
   return (
@@ -342,6 +350,40 @@ function BreadcrumbForPath({ path }: { path: string }) {
         </span>
       ))}
     </nav>
+  );
+}
+
+/** Which company the master lists show. Hidden until at least one company exists in Vertical Master. */
+function CompanySwitcher() {
+  const canView = usePermission('master.vertical.view');
+  const company = useCompany();
+  const verticals = useQuery({ queryKey: ['master', 'vertical'], queryFn: () => api.listMaster('vertical'), enabled: canView });
+  const names = (verticals.data ?? []).filter(record => record.status === 'active').map(record => String(record.data.name ?? '')).filter(Boolean);
+  // A company that was renamed, deactivated or deleted falls back to all companies.
+  useEffect(() => { if (verticals.data && company && !names.includes(company)) setCompany(''); }, [verticals.data, company, names]);
+  if (!names.length) return null;
+  return (
+    <Dropdown
+      arrowIcon={false} label="" className="acct-menu company-menu"
+      renderTrigger={() => (
+        <button type="button" className="bar-account bar-company" aria-label={`Company: ${company || 'All companies'}. Change company`}>
+          <span className="bar-account-icon"><HiOutlineOfficeBuilding aria-hidden="true" /></span>
+          <span className="bar-company-name">{company || 'All companies'}</span>
+          <HiChevronDown className="h-4 w-4 text-[var(--text-3)]" aria-hidden="true" />
+        </button>
+      )}
+    >
+      <DropdownHeader>
+        <span className="block text-[13px] font-semibold text-[var(--text)]">Working for</span>
+        <span className="block text-[12px] text-[var(--text-2)]">Master lists show records allowed for this company.</span>
+      </DropdownHeader>
+      {['', ...names].map(name => (
+        <DropdownItem key={name || '__all'} className="company-item" onClick={() => setCompany(name)}>
+          <span className="flex-1 text-left">{name || 'All companies'}</span>
+          {name === company && <HiCheck className="h-4 w-4 text-[var(--brand)]" aria-label="Chosen" />}
+        </DropdownItem>
+      ))}
+    </Dropdown>
   );
 }
 
@@ -369,7 +411,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
           </button>
         )}
         <BreadcrumbForPath path={path} />
-        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
+        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path === '/users' ? 'Users' : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
         {isDesignRoute && (
           <div className="workspace-ct-tabs hidden h-full sm:flex">
             <button type="button" className="font-semibold">LT CT</button>
@@ -387,6 +429,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
             <span className="text-[var(--text-3)]">{calculatorStatus?.mode ?? 'LT CT'}</span>
           </span>
         )}
+        <CompanySwitcher />
         <Tooltip content={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}>
           <button
             type="button" onClick={toggle}

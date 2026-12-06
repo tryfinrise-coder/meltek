@@ -3,7 +3,7 @@ import type { EngineeringSpec } from '@meltek/engine';
 import type {
   Die, ProcessSettings, RankedOption, ReferenceData, SteelGrade, WireGauge,
 } from '@meltek/engine';
-import type { Role } from '@meltek/schema';
+import type { Permission, Role } from '@meltek/schema';
 
 export interface User {
   id: string;
@@ -18,6 +18,12 @@ export interface User {
    * Its password can and should be changed.
    */
   isProtected: boolean;
+  /** Own access ticks; null = the role's defaults. */
+  permissions: Permission[] | null;
+  /** Id of a custom role (see /roles); null = the built-in role alone. */
+  customRole: string | null;
+  /** Filled in per request from the custom role; never stored. */
+  rolePermissions?: Permission[] | null;
   createdAt: string;
   updatedAt: string;
   lastSignInAt: string | null;

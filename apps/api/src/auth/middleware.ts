@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { can, type Permission } from '@meltek/schema';
 import type { Store, User } from '../store/index.js';
+import { findRole } from './roles.js';
 import {
   SESSION_COOKIE, SESSION_REFRESH_AFTER_MS, SESSION_TTL_MS, clearSessionCookie,
   hashToken, setSessionCookie,
@@ -58,6 +59,11 @@ export async function attachUser(req: Request, res: Response, next: NextFunction
     }
 
     const { passwordHash: _passwordHash, ...user } = account;
+    if (user.customRole && user.role !== 'admin') {
+      const role = await findRole(store, user.customRole);
+      // A deleted role falls back to the built-in role's defaults.
+      user.rolePermissions = Array.isArray(role?.data.permissions) ? role.data.permissions as User['permissions'] : null;
+    }
     req.user = user;
     req.sessionToken = token;
     return next();
@@ -86,10 +92,9 @@ export function requirePermission(permission: Permission) {
       res.status(401).json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' });
       return;
     }
-    if (!can(req.user.role, permission)) {
-      const article = /^[aeiou]/i.test(req.user.role) ? 'an' : 'a';
+    if (!can(req.user, permission)) {
       res.status(403).json({
-        error: `Your account is ${article} ${req.user.role} and cannot do this. Ask an administrator if you need the change.`,
+        error: 'Your account does not have access to do this. Ask an administrator if you need it.',
         code: 'FORBIDDEN',
         permission,
       });

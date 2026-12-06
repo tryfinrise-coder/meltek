@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { can, type Permission, type Role } from '@meltek/schema';
+import type { Permission, Role } from '@meltek/schema';
 import { api } from '../shared/api';
 
 export interface SessionUser {
@@ -9,6 +9,7 @@ export interface SessionUser {
   role: Role;
   isActive: boolean;
   isProtected: boolean;
+  permissions?: Permission[] | null;
   createdAt: string;
   updatedAt: string;
   lastSignInAt: string | null;
@@ -39,13 +40,14 @@ export function useSession() {
 /**
  * Permission check for the interface.
  *
- * Reads the same matrix the API enforces with, so a control that is hidden here is also
+ * Reads the list the API enforces with, so a control that is hidden here is also
  * refused there. This hides controls to keep the interface honest — it is not the
  * security boundary. The server is.
  */
 export function usePermission(permission: Permission): boolean {
   const session = useSession();
-  return can(session.data?.user?.role ?? null, permission);
+  // The server works the list out (role defaults or the account's own ticks), so there is one rule.
+  return session.data?.permissions.includes(permission) ?? false;
 }
 
 export function useCurrentUser(): SessionUser | null {

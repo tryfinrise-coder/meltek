@@ -14,7 +14,6 @@ import {
 import { TextField } from '../shared/fields';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { CustomerDialog, GaugeDialog, GradeDialog } from './dialogs';
-import { UsersPanel } from './UsersPanel';
 import { usePermission } from '../auth/session';
 import { ease, fadeUp } from '../shared/motion';
 
@@ -22,16 +21,13 @@ import { ease, fadeUp } from '../shared/motion';
 export function Admin() {
   const reduce = useReducedMotion();
   const reference = useReference();
-  const canManageUsers = usePermission('users.manage');
   const canEditReference = usePermission('reference.edit');
   const canEditCustomers = usePermission('customers.edit');
   const canDeleteCustomers = usePermission('customers.delete');
   const search = useSearch({ from: '/admin' });
   const navigate = useNavigate();
-  const requestedTab = parseAdminTab(search.tab);
-  const tab = requestedTab === 'accounts' && !canManageUsers ? 'settings' : requestedTab;
-  // Accounts is an administrator's tab; it is hidden rather than shown and refused.
-  const tabs = TABS.filter((t) => t !== 'accounts' || canManageUsers);
+  const tab = parseAdminTab(search.tab);
+  const tabs = TABS;
 
   if (reference.isLoading) {
     return <Card><div className="flex flex-col gap-3 p-5"><Skeleton className="h-8 w-48" /><Skeleton className="h-64" /></div></Card>;
@@ -102,7 +98,6 @@ export function Admin() {
         <fieldset disabled={!canEditCustomers} className="contents">
           {tab === 'customers' && <Customers canDelete={canDeleteCustomers} />}
         </fieldset>
-        {tab === 'accounts' && canManageUsers && <UsersPanel />}
       </motion.div>
     </div>
   );

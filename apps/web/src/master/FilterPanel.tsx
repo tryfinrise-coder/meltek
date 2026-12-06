@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { HiOutlineFilter, HiOutlineSearch, HiX } from 'react-icons/hi';
-import { filterValueOf, type MasterDef, type MasterFilters, type MasterRecord } from '@meltek/schema';
+import { filterValuesOf, type MasterDef, type MasterFilters, type MasterRecord } from '@meltek/schema';
 
 const BLANK = '(blank)';
 
@@ -64,7 +64,7 @@ function FieldFilter({ fieldKey, type, records, def, value, onChange }: {
   // The choices are the values actually present, with how many records hold each.
   const counts = useMemo(() => {
     const map = new Map<string, number>();
-    for (const record of records) { const key = filterValueOf(field, record.data[fieldKey]); map.set(key, (map.get(key) ?? 0) + 1); }
+    for (const record of records) for (const key of filterValuesOf(field, record.data[fieldKey])) map.set(key, (map.get(key) ?? 0) + 1);
     return [...map.entries()].sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : a[0].localeCompare(b[0], 'en', { numeric: true })));
   }, [records, field, fieldKey]);
 

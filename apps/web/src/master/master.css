@@ -1,8 +1,6 @@
 /* Material masters. Every colour comes from the theme tokens, so light and dark both work. */
 
 /* Lists use the whole screen; the 0,3,1 selector outranks the shell's 1280px cap. */
-.app-shell main.master-main:not(.reference-main) { max-width: none; padding: 6px 12px 28px 14px; }
-@media (max-width: 640px) { .app-shell main.master-main:not(.reference-main) { padding: 12px 12px 24px; } }
 
 .master-page { display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
 
@@ -598,3 +596,11 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .m-row-menu button:hover, .m-row-menu button:focus-visible { background: var(--surface-2); outline: none; }
 .m-row-menu button.danger, .m-row-menu button.danger svg { color: var(--danger, #d92d20); }
 .m-row-menu button.danger:hover, .m-row-menu button.danger:focus-visible { background: color-mix(in srgb, var(--danger, #d92d20) 9%, transparent); }
+
+/* Companies: tick-box chips in the form, chip list in the table and the detail panel. */
+.m-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.m-pick { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; cursor: pointer; background: var(--surface); }
+.m-pick:has(input:checked) { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--surface)); }
+.m-pick input { width: 15px; height: 15px; accent-color: var(--brand); }
+.m-picks-hint { flex-basis: 100%; font-size: 12px; color: var(--muted, #667085); }
+.m-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }

@@ -21,6 +21,7 @@ const Register = lazy(() => import('./auth/Register').then(module => ({ default:
 const DesignDetail = lazy(() => import('./design/DesignDetail').then(module => ({ default: module.DesignDetail })));
 const MasterHome = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterHome })));
 const MasterPage = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterPage })));
+const UsersPage = lazy(() => import('./admin/UsersPanel').then(module => ({ default: module.UsersPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
 
 /** Every page fades and rises in, under a thin bar that sweeps across the top. Keyed by path so it replays on each visit. */
@@ -47,6 +48,7 @@ const routes = [
   createRoute({ getParentRoute: () => rootRoute, path: '/designs/$id', component: DesignDetail }),
   createRoute({ getParentRoute: () => rootRoute, path: '/master', component: MasterHome }),
   createRoute({ getParentRoute: () => rootRoute, path: '/master/$kind', component: MasterPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/users', component: UsersPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/admin', validateSearch: validateAdminSearch, component: Admin }),
 ];
 

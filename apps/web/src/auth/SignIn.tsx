@@ -7,6 +7,13 @@ import { Button, Callout } from '../shared/primitives';
 import { CoreIllustration } from '../shared/CoreIllustration';
 import { Wordmark } from '../shared/Shell';
 import { fadeUp } from '../shared/motion';
+import { HiOutlineCube, HiOutlineLightningBolt, HiOutlineLockClosed, HiOutlineShieldCheck } from 'react-icons/hi';
+
+const FEATURES = [
+  { icon: HiOutlineCube, title: 'Material masters', text: 'RM, SFG, FG, vendors and customers for every company.' },
+  { icon: HiOutlineLightningBolt, title: 'CT core design', text: 'Size cores and windings, then compare the options.' },
+  { icon: HiOutlineShieldCheck, title: 'Controlled access', text: 'Each change is recorded against the person who made it.' },
+];
 
 /**
  * Sign in, and first-run setup.
@@ -45,11 +52,17 @@ export function SignIn({ needsSetup }: { needsSetup: boolean }) {
   return (
     <div className="auth-screen">
       <aside className="auth-brand-panel">
-        <div className="auth-brand"><img src="/meltek-logo.png" alt="" width={40} height={40} style={{ width: 40, height: 40, borderRadius: 10 }} /> MELTEK <small>DESIGN WORKSPACE</small></div>
-        <div className="auth-brand-copy"><span className="eyebrow">ENGINEERED FOR EVERY TURN</span><h2>Precision starts<br />with a better view.</h2><p>One connected workspace for core sizing, winding construction and informed material decisions.</p></div>
-        <CoreIllustration />
+        <div className="auth-brand"><img src="/meltek-logo.png" alt="" width={40} height={40} style={{ width: 40, height: 40, borderRadius: 10 }} /> MELTEK <small>MANAGEMENT SYSTEM</small></div>
+        <div className="auth-brand-copy"><span className="eyebrow">ENGINEERED FOR EVERY TURN</span><h2>Precision starts<br />with a better view.</h2><p>One connected workspace for material masters, core sizing, winding construction and informed material decisions.</p></div>
+        <div className="auth-art"><CoreIllustration /></div>
+        <ul className="auth-features">
+          {FEATURES.map(({ icon: Icon, title, text }) => (
+            <li key={title}><span className="auth-feature-icon"><Icon aria-hidden="true" /></span><b>{title}</b><span>{text}</span></li>
+          ))}
+        </ul>
         <div className="auth-brand-footer"><span>LT CURRENT TRANSFORMERS</span><span>DESIGN / COMPARE / BUILD</span></div>
       </aside>
+      <div className="auth-form-side">
       <motion.div
         className="auth-form-panel"
         variants={fadeUp(Boolean(reduce))}
@@ -59,7 +72,7 @@ export function SignIn({ needsSetup }: { needsSetup: boolean }) {
         <div className="auth-form-wordmark">
           <Wordmark size={30} />
           <p className="mt-2 text-[13px] text-[var(--text-2)]">
-            LT current transformer core design
+            Material management and LT CT core design
           </p>
         </div>
 
@@ -129,7 +142,10 @@ export function SignIn({ needsSetup }: { needsSetup: boolean }) {
             </p>
           )}
         </form>
+        <p className="auth-secure"><HiOutlineLockClosed aria-hidden="true" /> Private workspace. Access is set by your administrator.</p>
       </motion.div>
+      <footer className="auth-legal">© {new Date().getFullYear()} Adhunik Yantra Udyog · Meltek</footer>
+      </div>
     </div>
   );
 }

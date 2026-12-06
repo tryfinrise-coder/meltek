@@ -1,3 +1,4 @@
+import { allowedFor, useCompany } from '../shared/company';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,12 +8,12 @@ import {
   HiOutlineCheckCircle, HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlineFilter, HiOutlineLightningBolt, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
   HiOutlineTrash, HiOutlineUpload, HiOutlineViewBoards, HiSelector, HiX,
 } from 'react-icons/hi';
-import * as XLSX from 'xlsx';
+import { saveWorkbook, type SheetColumn, type SheetSpec } from '../shared/xlsxWriter';
 import {
-  MASTERS, MASTER_KINDS, isMasterKind, masterRefLabel, masterRefValue, matchesMasterFilters, matchesMasterSearch,
+  MASTERS, MASTER_KINDS, isMasterKind, masterPermission, masterRefLabel, masterRefValue, matchesMasterFilters, matchesMasterSearch,
   type MasterDef, type MasterFilters, type MasterField, type MasterKind, type MasterRecord,
 } from '@meltek/schema';
-import { usePermission } from '../auth/session';
+import { useCurrentUser, usePermission, useSession } from '../auth/session';
 import { api } from '../shared/api';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
@@ -27,7 +28,7 @@ import './master.css';
 
 type Row = Record<string, unknown>;
 type Refs = Record<string, MasterRecord[]>;
-const text = (value: unknown): string => (value === undefined || value === null ? '' : String(value));
+const text = (value: unknown): string => (value === undefined || value === null ? '' : Array.isArray(value) ? value.join(', ') : String(value));
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const plain = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -55,8 +56,11 @@ function show(field: MasterField, value: unknown, refs: Refs): string {
   if (value === undefined || value === null || value === '') return '—';
   if (field.type === 'number' && typeof value === 'number') return field.money ? rupees.format(value) : plain.format(value);
   if (field.type === 'ref') {
-    const hit = (field.ref ?? []).flatMap(kind => refs[kind] ?? []).find(record => masterRefValue(record) === value);
-    return hit ? masterRefLabel(hit) : String(value);
+    const label = (item: unknown) => {
+      const hit = (field.ref ?? []).flatMap(kind => refs[kind] ?? []).find(record => masterRefValue(record) === item);
+      return hit ? masterRefLabel(hit) : String(item);
+    };
+    return Array.isArray(value) ? value.map(label).join(', ') || '—' : label(value);
   }
   return String(value);
 }
@@ -70,6 +74,25 @@ function FieldInput({ field, value, onChange, refs, id, label }: {
   }
   if (field.type === 'textarea') {
     return <textarea id={id} aria-label={label} rows={2} className="m-input" value={text(value)} onChange={event => onChange(event.target.value)} />;
+  }
+  if (field.multiple) {
+    // Few companies: tick boxes beat a dropdown. Nothing ticked = allowed for all of them.
+    const picked = Array.isArray(value) ? value.map(String) : [];
+    const options = (field.ref ?? []).flatMap(kind => (refs[kind] ?? []).filter(record => record.status === 'active').map(masterRefValue));
+    const all = [...picked.filter(item => !options.includes(item)), ...options];
+    return (
+      <div id={id} role="group" aria-label={label ?? field.label} className="m-picks">
+        {all.map(item => (
+          <label key={item} className="m-pick">
+            <input type="checkbox" checked={picked.includes(item)}
+              onChange={event => onChange(event.target.checked ? [...picked, item] : picked.filter(other => other !== item))} />
+            {item}
+          </label>
+        ))}
+        {all.length === 0 && <span className="m-muted">Add companies in Vertical Master first.</span>}
+        <span className="m-picks-hint">{picked.length ? `Allowed for ${picked.length} of ${all.length}.` : 'None ticked = allowed for all companies.'}</span>
+      </div>
+    );
   }
   if (field.type === 'select' || field.type === 'ref') {
     const options = field.type === 'select'
@@ -90,7 +113,10 @@ function FieldInput({ field, value, onChange, refs, id, label }: {
 function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }: {
   def: MasterDef; existing: MasterRecord | null; copyOf?: MasterRecord | null; refs: Refs; onClose: () => void; onSaved: () => void; onAdded?: () => void;
 }) {
-  const [data, setData] = useState<Row>(() => structuredClone(existing?.data ?? (copyOf ? { ...copyOf.data, [def.nameKey]: `${text(copyOf.data[def.nameKey])} (copy)` } : {})));
+  const company = useCompany();
+  // A new record starts ticked for the company chosen in the top bar.
+  const fresh = (): Row => (company && def.fields.some(field => field.key === 'companies') ? { companies: [company] } : {});
+  const [data, setData] = useState<Row>(() => structuredClone(existing?.data ?? (copyOf ? { ...copyOf.data, [def.nameKey]: `${text(copyOf.data[def.nameKey])} (copy)` } : fresh())));
   const [status, setStatus] = useState<'active' | 'inactive'>(existing?.status ?? 'active');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -126,7 +152,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
       const record = existing ? await api.updateMaster(def.kind, existing.id, body) : await api.createMaster(def.kind, body);
       if (another) {
         // Keep the window open for the next one: clear the boxes, keep the status, say what was saved.
-        setSaved(`${record.code ?? text(record.data[def.nameKey])} saved.`); setData({}); setRound(count => count + 1); onAdded?.();
+        setSaved(`${record.code ?? text(record.data[def.nameKey])} saved.`); setData(fresh()); setRound(count => count + 1); onAdded?.();
       } else onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'That did not save.');
@@ -162,7 +188,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
               <h4 className="m-section-title">{section.title}</h4>
               <div className="m-form-grid">
                 {section.fields.map(field => (
-                  <div key={field.key} className={`m-field ${field.type === 'textarea' || field.type === 'file' ? 'wide' : ''}`} data-invalid={missing.includes(field.key) && text(data[field.key]).trim() === ''}>
+                  <div key={field.key} className={`m-field ${field.type === 'textarea' || field.type === 'file' || field.multiple ? 'wide' : ''}`} data-invalid={missing.includes(field.key) && text(data[field.key]).trim() === ''}>
                     <label htmlFor={`f-${field.key}`}>{field.label}{field.money && ' (₹)'}{field.required && <span className="req"> *</span>}</label>
                     <FieldInput id={`f-${field.key}`} field={field} value={data[field.key]} refs={refs}
                       onChange={value => setData(previous => ({ ...previous, [field.key]: value }))} />
@@ -287,8 +313,8 @@ const HIGHLIGHTS: { key: string; label?: string; unit?: string; suffix?: string 
   { key: 'basePrice' }, { key: 'stockQty', label: 'In stock', unit: 'stockUom' }, { key: 'moq', label: 'MOQ', unit: 'purchaseUom' }, { key: 'gstPercent', label: 'GST', suffix: '%' },
 ];
 
-function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onBom, onFile, onStep, position }: {
-  def: MasterDef; record: MasterRecord; refs: Refs; canEdit: boolean; onClose: () => void; onFile: (gallery: Gallery) => void;
+function RecordDrawer({ def, record, refs, canEdit, canCreate, onClose, onEdit, onCopy, onBom, onFile, onStep, position }: {
+  def: MasterDef; record: MasterRecord; refs: Refs; canEdit: boolean; canCreate: boolean; onClose: () => void; onFile: (gallery: Gallery) => void;
   onEdit: () => void; onCopy?: () => void; onBom?: () => void; onStep: (by: -1 | 1) => void; position: { at: number; of: number };
 }) {
   const reduce = useReducedMotion();
@@ -298,14 +324,14 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
       // Keys belong to whatever sits on top: a field being typed in, or the file preview.
       if ((event.target as HTMLElement | null)?.closest('input, textarea, select') || document.querySelector('.m-preview')) return;
       if (event.key === 'Escape') onClose();
-      else if (modKey(event) && event.key.toLowerCase() === 'd') { event.preventDefault(); if (canEdit) onCopy?.(); }
+      else if (modKey(event) && event.key.toLowerCase() === 'd') { event.preventDefault(); if (canCreate) onCopy?.(); }
       else if (event.key.toLowerCase() === 'e' && !event.ctrlKey && !event.metaKey && !event.altKey && canEdit) { event.preventDefault(); onEdit(); }
       else if (event.key === 'ArrowDown' || event.key === 'ArrowRight') { event.preventDefault(); onStep(1); }
       else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') { event.preventDefault(); onStep(-1); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, onStep, onEdit, onCopy, canEdit]);
+  }, [onClose, onStep, onEdit, onCopy, canEdit, canCreate]);
 
   const fieldOf = (key: string) => def.fields.find(field => field.key === key);
   const stats = HIGHLIGHTS.flatMap(item => {
@@ -374,7 +400,8 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
                         <dt>{field.label}</dt>
                         <dd className={field.type === 'number' ? 'num' : ''}>
                           {files.length ? <FileList files={files} onOpen={onFile} />
-                            : shownValue === '—' ? <span className="m-unset">{field.type === 'file' ? 'No files attached' : 'Not set'}</span>
+                            : shownValue === '—' ? <span className="m-unset">{field.type === 'file' ? 'No files attached' : field.multiple ? 'All companies' : 'Not set'}</span>
+                              : field.multiple ? <span className="m-chips">{shownValue.split(', ').map(item => <span key={item} className="m-chip">{item}</span>)}</span>
                               : field.ref?.includes('uom') ? <UnitChip unit={shownValue} />
                               : field.type === 'ref' || field.type === 'select' ? <span className="m-chip">{shownValue}</span>
                                 : shownValue}
@@ -413,7 +440,7 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
           <button type="button" className="m-btn quiet" onClick={onClose}>Close</button>
           <span className="spacer" />
           {onBom && <button type="button" className="m-btn" onClick={onBom}><HiOutlineClipboardList aria-hidden="true" />Download BOM</button>}
-          {canEdit && onCopy && <button type="button" className="m-btn" onClick={onCopy} title={`${MOD}+D`}><HiOutlineDuplicate aria-hidden="true" />Copy</button>}
+          {canCreate && onCopy && <button type="button" className="m-btn" onClick={onCopy} title={`${MOD}+D`}><HiOutlineDuplicate aria-hidden="true" />Copy</button>}
           {canEdit && <button type="button" className="m-btn primary" onClick={onEdit} title="E"><HiOutlinePencil aria-hidden="true" />Edit {def.singular}</button>}
         </footer>
       </motion.aside>
@@ -422,12 +449,34 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
 }
 
 /** Excel columns: the code, every main field, then status. Sub-lists are not in the sheet. */
-function sheetColumns(def: MasterDef): { header: string; key: string }[] {
+function sheetColumns(def: MasterDef): (SheetColumn & { key: string; field?: MasterField })[] {
   return [
-    ...(def.code ? [{ header: def.code.label, key: '__code' }] : []),
-    ...def.fields.filter(field => field.type !== 'file').map(field => ({ header: field.label, key: field.key })),
-    ...(def.hasStatus ? [{ header: 'Status', key: '__status' }] : []),
+    ...(def.code ? [{ header: def.code.label, key: '__code', kind: 'text' as const }] : []),
+    ...def.fields.filter(field => field.type !== 'file').map(field => ({
+      header: field.label, key: field.key, field,
+      kind: field.type !== 'number' ? 'text' as const : field.money ? 'money' as const : field.key === 'gstPercent' ? 'percent' as const : 'number' as const,
+      ...(field.type === 'select' && field.options ? { choices: field.options } : field.type === 'checkbox' ? { choices: ['Yes', 'No'] } : {}),
+    })),
+    ...(def.hasStatus ? [{ header: 'Status', key: '__status', kind: 'status' as const }] : []),
   ];
+}
+
+const stamp = () => new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** Second sheet of every export: what the file holds, and what each column accepts when it comes back in. */
+function aboutSheet(def: MasterDef, lines: string[]): SheetSpec {
+  return {
+    name: 'About this file', intro: [`${def.title} — Meltek`, ...lines],
+    columns: [{ header: 'Column', width: 26 }, { header: 'Required', width: 11 }, { header: 'What to enter', width: 70 }],
+    rows: sheetColumns(def).map(col => [col.header, col.field?.required ? 'Yes' : 'No',
+      col.key === '__code' ? 'Leave blank for new records; it is numbered automatically. Keep it to update an existing record.'
+        : col.key === '__status' ? 'Active or Inactive (blank = Active).'
+          : col.choices ? `One of: ${col.choices.join(', ')}`
+            : col.field?.multiple ? `Names from ${col.field.ref?.map(kind => MASTERS[kind].title).join(' or ')}, separated by commas. Blank = all.`
+            : col.field?.type === 'ref' ? `The name used in ${col.field.ref?.map(kind => MASTERS[kind].title).join(' or ')}.`
+              : col.kind === 'money' ? 'Amount in rupees, numbers only.' : col.kind === 'percent' ? 'Percentage as a number, e.g. 18.'
+                : col.kind === 'number' ? 'A number, zero or more.' : 'Text.']),
+  };
 }
 
 export function MasterPage() {
@@ -440,18 +489,20 @@ export function MasterPage() {
 
 /** One card per master with its record count: the way in to the whole section. */
 export function MasterHome() {
-  const queries = useQueries({ queries: MASTER_KINDS.map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind) })) });
+  const permissions = useSession().data?.permissions ?? [];
+  const kinds = MASTER_KINDS.filter(kind => permissions.includes(masterPermission(kind, 'view')));
+  const queries = useQueries({ queries: kinds.map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind) })) });
   const total = queries.reduce((sum, query) => sum + (query.data?.length ?? 0), 0);
   return (
     <div className="master-page">
       <div className="master-head">
         <div>
           <h1>Master data</h1>
-          <p>{plain.format(total)} records across {MASTER_KINDS.length} masters. Everything else in material management is built from these.</p>
+          <p>{plain.format(total)} records across {kinds.length} masters. Everything else in material management is built from these.</p>
         </div>
       </div>
       <div className="master-grid">
-        {MASTER_KINDS.map((kind, index) => {
+        {kinds.map((kind, index) => {
           const def = MASTERS[kind];
           const Icon = MASTER_ICON[kind];
           const query = queries[index]!;
@@ -479,12 +530,18 @@ export function MasterHome() {
 function MasterList({ kind }: { kind: MasterKind }) {
   const def = MASTERS[kind];
   const Icon = MASTER_ICON[kind];
-  const canEdit = usePermission('master.edit');
+  const canCreate = usePermission(masterPermission(kind, 'create'));
+  const canEdit = usePermission(masterPermission(kind, 'edit'));
+  const canDelete = usePermission(masterPermission(kind, 'delete'));
+  const canImport = canCreate && canEdit;
+  const user = useCurrentUser();
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind) });
   const kinds = refKinds(def);
   const refQueries = useQueries({ queries: kinds.map(k => ({ queryKey: ['master', k], queryFn: () => api.listMaster(k) })) });
-  const refs: Refs = Object.fromEntries(kinds.map((k, i) => [k, refQueries[i]?.data ?? []]));
+  const company = useCompany();
+  // With a company chosen in the top bar, lists and dropdowns only offer what that company may use.
+  const refs: Refs = Object.fromEntries(kinds.map((k, i) => [k, (refQueries[i]?.data ?? []).filter(record => allowedFor(record, company))]));
 
   const [search, setSearch] = useState('');
   const [searchIn, setSearchIn] = useState('');
@@ -509,7 +566,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const filterCount = Object.keys(filters).length;
   const hasBom = Boolean(def.groups?.some(group => group.key === 'components'));
 
-  const records = list.data ?? [];
+  const records = useMemo(() => (list.data ?? []).filter(record => allowedFor(record, company)), [list.data, company]);
   // Which columns are hidden is remembered per master on this computer.
   const [hidden, setHidden] = useState<string[]>(() => {
     try { const saved: unknown = JSON.parse(localStorage.getItem(`meltek-master-cols-${kind}`) ?? '[]'); return Array.isArray(saved) ? saved.map(String) : []; } catch { return []; }
@@ -593,34 +650,37 @@ function MasterList({ kind }: { kind: MasterKind }) {
     finally { setBusy(false); }
   };
 
-  const download = (rows: MasterRecord[], name: string) => {
+  // Row 1 holds the headings so the file imports straight back; the details go on a second sheet.
+  const download = (rows: MasterRecord[], name: string, template = false) => {
     const cols = sheetColumns(def);
-    const sheet = XLSX.utils.aoa_to_sheet([
-      cols.map(col => col.header),
-      ...rows.map(record => cols.map(col => (col.key === '__code' ? text(record.code) : col.key === '__status' ? record.status
-        : typeof record.data[col.key] === 'boolean' ? (record.data[col.key] ? 'Yes' : 'No') : (record.data[col.key] as string | number | undefined) ?? ''))),
+    const shown = [
+      template ? 'Import template: fill one row per record, then use Import on this page.'
+        : `${plain.format(rows.length)} ${rows.length === 1 ? 'record' : 'records'}${rows.length < records.length ? ` of ${plain.format(records.length)} (as filtered on screen)` : ''}.`,
+      `Made ${stamp()}${user ? ` by ${user.name}` : ''}.`,
+    ];
+    saveWorkbook(name, [
+      {
+        name: def.title, columns: cols, freezeColumns: def.code ? 2 : 1, listRows: template ? 500 : 0,
+        rows: rows.map(record => cols.map(col => (col.key === '__code' ? text(record.code) : col.key === '__status' ? record.status
+          : typeof record.data[col.key] === 'boolean' ? (record.data[col.key] ? 'Yes' : 'No') : Array.isArray(record.data[col.key]) ? text(record.data[col.key]) : (record.data[col.key] as string | number | undefined) ?? ''))),
+      },
+      aboutSheet(def, shown),
     ]);
-    sheet['!cols'] = cols.map(() => ({ wch: 22 }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, def.title.slice(0, 30).replace(/[\\/?*[\]:]/g, ' '));
-    XLSX.writeFile(book, name);
   };
 
   const downloadBom = (record: MasterRecord) => {
     const items = [...(refs.rm ?? []), ...(refs.sfg ?? [])];
     const lines = Array.isArray(record.data.components) ? record.data.components as Row[] : [];
-    const sheet = XLSX.utils.aoa_to_sheet([
-      [`${record.code ?? ''} — ${text(record.data[def.nameKey])}`], [],
-      ['#', 'Item Code', 'Item Name', 'UOM', 'Quantity'],
-      ...lines.map((line, index) => {
+    saveWorkbook(`BOM_${text(record.code).replace(/[^a-zA-Z0-9-]+/g, '_')}.xlsx`, [{
+      name: 'BOM',
+      intro: [`Bill of materials — ${record.code ?? ''} ${text(record.data[def.nameKey])}`.trim(),
+        `${def.singular} · ${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · made ${stamp()}${user ? ` by ${user.name}` : ''}`],
+      columns: [{ header: '#', kind: 'number', width: 6 }, { header: 'Item Code', width: 14 }, { header: 'Item Name', width: 50 }, { header: 'UOM', width: 10 }, { header: 'Quantity', kind: 'number', width: 12 }],
+      rows: lines.map((line, index) => {
         const item = items.find(candidate => candidate.code === line.item);
         return [index + 1, text(line.item), text(item?.data.itemName), text(item?.data.stockUom ?? item?.data.uom), line.quantity as number];
       }),
-    ]);
-    sheet['!cols'] = [{ wch: 5 }, { wch: 14 }, { wch: 50 }, { wch: 10 }, { wch: 12 }];
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, 'BOM');
-    XLSX.writeFile(book, `BOM_${text(record.code).replace(/[^a-zA-Z0-9-]+/g, '_')}.xlsx`);
+    }]);
   };
 
   const heading = (id: string, label: string, right = false, kind = '') => (
@@ -650,14 +710,14 @@ function MasterList({ kind }: { kind: MasterKind }) {
     if (modKey(event) && key === 'd') {
       const id = (document.activeElement as HTMLElement | null)?.closest('tr[data-id]')?.getAttribute('data-id');
       const record = id ? records.find(item => item.id === id) : undefined;
-      return take(() => { if (record && canEdit) setCopying(record); });
+      return take(() => { if (record && canCreate) setCopying(record); });
     }
     if (!event.altKey || event.ctrlKey || event.metaKey) return;
     // event.code, not event.key: on a Mac, ⌥ turns letters into symbols.
     const pages = Math.max(1, Math.ceil(filtered.length / size));
-    if (event.code === 'KeyN' && canEdit) take(() => setEditing('new'));
+    if (event.code === 'KeyN' && canCreate) take(() => setEditing('new'));
     else if (event.code === 'KeyF') take(() => setFiltering(true));
-    else if (event.code === 'KeyI' && canEdit) take(() => setImporting(true));
+    else if (event.code === 'KeyI' && canImport) take(() => setImporting(true));
     else if (event.code === 'KeyE' && records.length) take(() => download(filtered, `${fileName(def.title)}.xlsx`));
     else if (event.code === 'KeyR') take(resetAll);
     else if (event.key === 'ArrowRight') take(() => setPage(at => Math.min(pages - 1, at + 1)));
@@ -711,7 +771,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
               onClick={() => setFiltering(true)}><HiOutlineFilter aria-hidden="true" />{filterCount > 0 && <span className="m-badge">{filterCount}</span>}</button>
             <button type="button" className="m-tool" disabled={!records.length} title={`Export the rows shown to Excel (${ALT}+E)`} aria-label="Export to Excel"
               onClick={() => download(filtered, `${fileName(def.title)}.xlsx`)}><HiOutlineDownload aria-hidden="true" /></button>
-            {canEdit && <button type="button" className="m-tool" title={`Import from Excel (${ALT}+I)`} aria-label="Import from Excel"
+            {canImport && <button type="button" className="m-tool" title={`Import from Excel (${ALT}+I)`} aria-label="Import from Excel"
               onClick={() => setImporting(true)}><HiOutlineUpload aria-hidden="true" /></button>}
             {listable.length > 2 && (
               <details className="m-menu">
@@ -723,7 +783,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
                 </div>
               </details>
             )}
-            {canEdit && <button type="button" className="m-btn primary" title={`${ALT}+N`} onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
+            {canCreate && <button type="button" className="m-btn primary" title={`${ALT}+N`} onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
             <button type="button" className="m-tool" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelping(true)}><HiOutlineLightningBolt aria-hidden="true" /></button>
           </div>
         </div>
@@ -734,9 +794,9 @@ function MasterList({ kind }: { kind: MasterKind }) {
           <div className="master-empty">
             <span className="master-icon"><Icon aria-hidden="true" /></span>
             <strong>{records.length ? 'Nothing matches these filters' : `No ${def.title.toLowerCase()} yet`}</strong>
-            <span>{records.length ? 'Clear the search and filters to see every record.' : canEdit ? 'Add the first one, or import an Excel sheet.' : 'An approver or administrator can add records.'}</span>
+            <span>{records.length ? 'Clear the search and filters to see every record.' : canCreate ? 'Add the first one, or import an Excel sheet.' : 'Ask an administrator for access to add records.'}</span>
             {records.length > 0 && <button type="button" className="m-btn" onClick={() => { setSearch(''); setFilters({}); pickStatus('all'); }}>Clear filters</button>}
-            {records.length === 0 && canEdit && <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
+            {records.length === 0 && canCreate && <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
           </div>
         )}
         {filtered.length > 0 && (
@@ -763,7 +823,8 @@ function MasterList({ kind }: { kind: MasterKind }) {
                           {index === 0 ? (
                             <button type="button" className="m-row-main" title={`${shown} — open details`} onClick={() => setViewing(record.id)}>{shown}</button>
                           ) : field.type === 'file' && !blank ? <FileIcons files={filesOf(record.data[field.key])} max={2} onOpen={setPreview} />
-                            : blank ? <span className="m-muted">—</span>
+                            : blank ? <span className="m-muted">{field.multiple ? 'All' : '—'}</span>
+                            : field.multiple ? <span className="m-chips">{shown.split(', ').map(item => <span key={item} className="m-chip">{item}</span>)}</span>
                             : field.key === 'location' ? <span className="m-loc">{shown.replace(/\s*-\s*/g, '-')}</span>
                             : field.ref?.includes('uom') ? <UnitChip unit={shown} />
                             : field.type === 'ref' || field.type === 'select' || field.type === 'checkbox' ? <span className="m-chip">{text(record.data[field.key]) === '' || field.type === 'checkbox' ? shown : text(record.data[field.key])}</span>
@@ -792,15 +853,13 @@ function MasterList({ kind }: { kind: MasterKind }) {
                       <div className="m-row-actions">
                         <button type="button" className="m-icon-btn" title="View details" aria-label={`View ${name}`} onClick={() => setViewing(record.id)}><HiOutlineEye aria-hidden="true" /></button>
                         {hasBom && <button type="button" className="m-icon-btn" title="Download BOM (Excel)" aria-label={`Download BOM of ${name}`} onClick={() => downloadBom(record)}><HiOutlineClipboardList aria-hidden="true" /></button>}
-                        {canEdit && hasBom && <RowMenu label={`More actions for ${name}`} items={[
-                          { label: 'Copy to new', icon: <HiOutlineDuplicate aria-hidden="true" />, hint: `${MOD}+D`, onClick: () => setCopying(record) },
-                          { label: 'Edit', icon: <HiOutlinePencil aria-hidden="true" />, onClick: () => setEditing(record) },
-                          { label: 'Delete', icon: <HiOutlineTrash aria-hidden="true" />, danger: true, onClick: () => setDeleting(record) },
+                        {hasBom && (canCreate || canEdit || canDelete) && <RowMenu label={`More actions for ${name}`} items={[
+                          ...(canCreate ? [{ label: 'Copy to new', icon: <HiOutlineDuplicate aria-hidden="true" />, hint: `${MOD}+D`, onClick: () => setCopying(record) }] : []),
+                          ...(canEdit ? [{ label: 'Edit', icon: <HiOutlinePencil aria-hidden="true" />, onClick: () => setEditing(record) }] : []),
+                          ...(canDelete ? [{ label: 'Delete', icon: <HiOutlineTrash aria-hidden="true" />, danger: true, onClick: () => setDeleting(record) }] : []),
                         ]} />}
-                        {canEdit && !hasBom && <>
-                          <button type="button" className="m-icon-btn" title="Edit" aria-label={`Edit ${name}`} onClick={() => setEditing(record)}><HiOutlinePencil aria-hidden="true" /></button>
-                          <button type="button" className="m-icon-btn danger" title="Delete" aria-label={`Delete ${name}`} onClick={() => setDeleting(record)}><HiOutlineTrash aria-hidden="true" /></button>
-                        </>}
+                        {!hasBom && canEdit && <button type="button" className="m-icon-btn" title="Edit" aria-label={`Edit ${name}`} onClick={() => setEditing(record)}><HiOutlinePencil aria-hidden="true" /></button>}
+                        {!hasBom && canDelete && <button type="button" className="m-icon-btn danger" title="Delete" aria-label={`Delete ${name}`} onClick={() => setDeleting(record)}><HiOutlineTrash aria-hidden="true" /></button>}
                       </div>
                     </td>
                   </tr>
@@ -833,7 +892,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
 
       <AnimatePresence>
         {viewed && !editing && !copying && (
-          <RecordDrawer key="detail" def={def} record={viewed} refs={refs} canEdit={canEdit} onClose={closeDetail} onFile={setPreview}
+          <RecordDrawer key="detail" def={def} record={viewed} refs={refs} canEdit={canEdit} canCreate={canCreate} onClose={closeDetail} onFile={setPreview}
             onEdit={() => setEditing(viewed)} onStep={step} position={{ at: Math.max(0, viewedAt), of: filtered.length }}
             onCopy={() => { setViewing(null); setCopying(viewed); }} {...(hasBom ? { onBom: () => downloadBom(viewed) } : {})} />
         )}
@@ -850,7 +909,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />
       <ShortcutHelp open={helping} onClose={() => setHelping(false)} />
       <ImportDialog def={def} open={importing} onClose={() => setImporting(false)} onImported={() => void refresh()}
-        onFormat={() => download([], `${fileName(def.singular)}_format.xlsx`)} />
+        onFormat={() => download([], `${fileName(def.singular)}_import_template.xlsx`, true)} />
       <ConfirmDialog open={Boolean(deleting)} onClose={() => setDeleting(null)} busy={busy}
         title={`Delete this ${def.singular}?`}
         onConfirm={() => { const target = deleting; setDeleting(null); if (target) void run(async () => { await api.deleteMaster(kind, target.id); }); }}>

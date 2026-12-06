@@ -18,7 +18,8 @@ const CHUNK = 500;
 /** Reads the first sheet and maps its headings onto this master's fields. Sub-lists are not in the sheet. */
 async function parseSheet(def: MasterDef, file: File): Promise<Parsed> {
   const book = XLSX.read(await file.arrayBuffer());
-  const first = book.SheetNames[0];
+  // A workbook with one sheet per master: use the sheet named after this one ("RM", "Raw Materials"), else the first.
+  const first = book.SheetNames.find(name => [def.kind, def.singular, def.title].some(label => norm(label) === norm(name))) ?? book.SheetNames[0];
   const raw = first ? XLSX.utils.sheet_to_json<Row>(book.Sheets[first]!, { defval: '' }) : [];
   // Headings are matched loosely so the previous system's sheets ("Pur. Uom", "Cust. Name") load as they are.
   const lookup = new Map<string, string>();

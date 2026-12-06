@@ -275,11 +275,13 @@ function cleanFields(fields: readonly MasterField[], input: unknown, where: stri
     }
     const text = String(raw).trim().slice(0, MAX_TEXT);
     if (!text) { if (field.required) errors.push(`${where}${field.label} is required.`); continue; }
-    if (field.type === 'select' && field.options && !field.options.includes(text)) {
-      errors.push(`${where}${field.label} must be one of: ${field.options.join(', ')}.`);
+    // Choices match regardless of case ("Service Provider" = "SERVICE PROVIDER") and are stored as defined.
+    const choice = field.type === 'select' && field.options ? field.options.find(option => option.toLowerCase() === text.toLowerCase()) : text;
+    if (choice === undefined) {
+      errors.push(`${where}${field.label} must be one of: ${field.options!.join(', ')}.`);
       continue;
     }
-    out[field.key] = text;
+    out[field.key] = choice;
   }
   return out;
 }

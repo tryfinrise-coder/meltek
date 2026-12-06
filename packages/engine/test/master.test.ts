@@ -15,6 +15,7 @@ describe('material masters', () => {
     expect(bad.errors).toContain('Item Name is required.');
     expect(bad.errors).toContain('MOQ must be a number, zero or more.');
     expect(bad.errors.some(e => e.startsWith('Quality Inspection must be one of'))).toBe(true);
+    expect(cleanMasterData('vendor', { name: 'A', natureOfBusiness: 'Service Provider' }).data.natureOfBusiness).toBe('SERVICE PROVIDER');
   });
   it('refers to locations and units by their visible name and to items by code', () => {
     expect(masterRefValue({ kind: 'location', code: 'LOC-001', data: { storeNo: 'CS', rackNo: 'ROW-1', binNo: 1 } })).toBe('CS - ROW-1 - 1');

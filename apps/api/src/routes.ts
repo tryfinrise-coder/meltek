@@ -9,25 +9,17 @@ import {
   approveSchema, calculateRequestSchema, createDesignSchema, customerUpdateSchema,
   dieUpsertSchema, gaugeUpsertSchema, gradeUpsertSchema, manufacturedResultSchema,
   patchDesignSchema, ratesSchema, selectOptionSchema, slitWidthsSchema,
-  MASTERS, MASTER_KINDS, cleanMasterData, isMasterKind, masterRefValue, masterUses, nextMasterCode, type MasterKind, type MasterRecord,
 } from '@meltek/schema';
 import type {
-  AuditEntry, Customer, Design, DesignFilter, Store, StoredDesignInputs, StoredOption,
+  Customer, Design, DesignFilter, Store, StoredDesignInputs, StoredOption,
 } from './store/index.js';
 import { requireAuth, requirePermission } from './auth/middleware.js';
+import { actorOf, audit, param, store_, wrap } from './http.js';
+import { buildMasterRouter } from './master/routes.js';
 import { findSimilar } from './similar.js';
 import { buildBom, bomToCsv } from './bom.js';
 import { renderCalculationSheet } from './sheet.js';
 import { PdfUnavailable, renderPdf } from './pdf.js';
-
-/**
- * Who did it, for the audit log.
- *
- * This reads the authenticated session, never a client-supplied header. An earlier build
- * trusted `x-meltek-user`, which meant the audit trail recorded whatever the caller
- * claimed. Every route below requires a session, so `req.user` is always present.
- */
-const actorOf = (req: Request): string => req.user?.email ?? 'unknown';
 
 const asInputs = (i: StoredDesignInputs | DesignInputs): DesignInputs => ({
   engineering: i.engineering ?? null,
@@ -44,11 +36,6 @@ const asInputs = (i: StoredDesignInputs | DesignInputs): DesignInputs => ({
   windingPackingFactor: i.windingPackingFactor ?? null,
 });
 
-const store_ = (req: Request): Store => (req.app.locals.store as Store);
-
-/** Express 5 types a route param as string | string[]; we only ever declare single params. */
-const param = (req: Request, key: string): string => String((req.params as Record<string, unknown>)[key] ?? '');
-
 /** A design uses its frozen snapshot once approved, live reference data before that (§3.3). */
 async function contextFor(store: Store, design: Design): Promise<{ ref: ReferenceData; settings: ProcessSettings }> {
   if (design.settingsSnapshot && design.referenceSnapshot) {
@@ -57,23 +44,11 @@ async function contextFor(store: Store, design: Design): Promise<{ ref: Referenc
   return { ref: await store.getReference(), settings: await store.getSettings() };
 }
 
-const audit = (
-  store: Store, entity: string, entityId: string, action: string,
-  actor: string, before: unknown, after: unknown,
-): Promise<void> => {
-  const entry: AuditEntry = {
-    id: randomUUID(), entity, entityId, action, actor, before, after, at: new Date().toISOString(),
-  };
-  return store.audit(entry);
-};
-
 export function buildRouter(): Router {
   const r = Router();
 
   // Nothing in here is public. Each route then narrows further by permission.
   r.use(requireAuth);
-  const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) =>
-    (req: Request, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
 
   /* ─────────── calculate (persists nothing) ─────────── */
 
@@ -440,140 +415,7 @@ export function buildRouter(): Router {
     return res.status(201).json(copy);
   }));
 
-  /* ─────────── material masters ─────────── */
-
-  const masterKind = (req: Request, res: Response): MasterKind | null => {
-    const kind = param(req, 'kind');
-    if (isMasterKind(kind)) return kind;
-    res.status(404).json({ error: 'No master with that name.' });
-    return null;
-  };
-  const masterStatus = (value: unknown): 'active' | 'inactive' =>
-    String(value ?? '').toLowerCase() === 'inactive' ? 'inactive' : 'active';
-  const nameOf = (kind: MasterKind, data: Record<string, unknown>): string =>
-    // A location is its store, rack and bin together; two bins in one store are different records.
-    (kind === 'location' ? masterRefValue({ kind, code: null, data }) : String(data[MASTERS[kind].nameKey] ?? '')).trim().toLowerCase();
-
-  r.get('/master/:kind', requirePermission('master.view'), wrap(async (req, res) => {
-    const kind = masterKind(req, res);
-    if (!kind) return;
-    res.json(await store_(req).listMaster(kind));
-  }));
-
-  r.post('/master/:kind', requirePermission('master.edit'), wrap(async (req, res) => {
-    const kind = masterKind(req, res);
-    if (!kind) return;
-    const store = store_(req);
-    const { data, errors } = cleanMasterData(kind, req.body?.data);
-    if (errors.length) return res.status(400).json({ error: errors.join(' ') });
-    const existing = await store.listMaster(kind);
-    if (existing.some((record) => nameOf(kind, record.data) === nameOf(kind, data))) {
-      return res.status(409).json({ error: `Another ${MASTERS[kind].singular} already has that name.` });
-    }
-    const now = new Date().toISOString();
-    const record: MasterRecord = {
-      id: randomUUID(), kind, code: nextMasterCode(kind, existing.map((e) => e.code ?? '')),
-      status: masterStatus(req.body?.status), data, createdAt: now, updatedAt: now, createdBy: actorOf(req),
-    };
-    await store.saveMaster([record]);
-    await audit(store, `master.${kind}`, record.id, 'create', actorOf(req), null, record);
-    return res.status(201).json(record);
-  }));
-
-  r.patch('/master/:kind/:id', requirePermission('master.edit'), wrap(async (req, res) => {
-    const kind = masterKind(req, res);
-    if (!kind) return;
-    const store = store_(req);
-    const existing = await store.getMaster(param(req, 'id'));
-    if (!existing || existing.kind !== kind) return res.status(404).json({ error: `No ${MASTERS[kind].singular} with that id.` });
-    // A status-only change (the Active/Inactive switch in the list) sends no data.
-    let data = existing.data;
-    if (req.body?.data !== undefined) {
-      const cleaned = cleanMasterData(kind, req.body.data);
-      if (cleaned.errors.length) return res.status(400).json({ error: cleaned.errors.join(' ') });
-      data = cleaned.data;
-      const others = (await store.listMaster(kind)).filter((record) => record.id !== existing.id);
-      if (others.some((record) => nameOf(kind, record.data) === nameOf(kind, data))) {
-        return res.status(409).json({ error: `Another ${MASTERS[kind].singular} already has that name.` });
-      }
-    }
-    const updated: MasterRecord = {
-      ...existing, data,
-      status: req.body?.status === undefined ? existing.status : masterStatus(req.body.status),
-      updatedAt: new Date().toISOString(),
-    };
-    await store.saveMaster([updated]);
-    await audit(store, `master.${kind}`, updated.id, 'update', actorOf(req), existing, updated);
-    return res.json(updated);
-  }));
-
-  r.delete('/master/:kind/:id', requirePermission('master.edit'), wrap(async (req, res) => {
-    const kind = masterKind(req, res);
-    if (!kind) return;
-    const store = store_(req);
-    const existing = await store.getMaster(param(req, 'id'));
-    if (!existing || existing.kind !== kind) return res.status(404).json({ error: `No ${MASTERS[kind].singular} with that id.` });
-    const everything = (await Promise.all(MASTER_KINDS.map((k) => store.listMaster(k)))).flat();
-    const uses = masterUses(existing, everything);
-    if (uses.length) {
-      const names = uses.slice(0, 5).map((u) => u.code ?? String(u.data[MASTERS[u.kind].nameKey] ?? '')).join(', ');
-      return res.status(409).json({
-        error: `This ${MASTERS[kind].singular} is used by ${uses.length} other record${uses.length === 1 ? '' : 's'} (${names}${uses.length > 5 ? ', …' : ''}). `
-          + `Change ${uses.length === 1 ? 'that record' : 'those records'} first${MASTERS[kind].hasStatus ? ', or set this one to Inactive instead' : ''}.`,
-      });
-    }
-    await store.deleteMaster(existing.id);
-    await audit(store, `master.${kind}`, existing.id, 'delete', actorOf(req), existing, null);
-    return res.status(204).end();
-  }));
-
-  /**
-   * Bulk import, used for Excel uploads and for bringing records over from the previous system.
-   * A row with a code that already exists updates that record; otherwise a row whose name
-   * already exists updates that one; everything else is added. Nothing is saved if any row is invalid.
-   */
-  r.post('/master/:kind/import', requirePermission('master.edit'), wrap(async (req, res) => {
-    const kind = masterKind(req, res);
-    if (!kind) return;
-    const store = store_(req);
-    const rows: unknown[] = Array.isArray(req.body?.rows) ? req.body.rows.slice(0, 2000) : [];
-    if (!rows.length) return res.status(400).json({ error: 'The file has no rows to import.' });
-    const existing = await store.listMaster(kind);
-    const byCode = new Map(existing.filter((e) => e.code).map((e) => [e.code!.toUpperCase(), e]));
-    const byName = new Map(existing.map((e) => [nameOf(kind, e.data), e]));
-    const codes = existing.map((e) => e.code ?? '');
-    const now = new Date().toISOString();
-    const problems: string[] = [];
-    const toSave: MasterRecord[] = [];
-    let added = 0;
-    rows.forEach((raw, index) => {
-      const row = (raw && typeof raw === 'object' ? raw : {}) as { code?: unknown; status?: unknown; data?: unknown };
-      const { data, errors } = cleanMasterData(kind, row.data);
-      if (errors.length) { problems.push(`Row ${index + 1}: ${errors.join(' ')}`); return; }
-      const code = typeof row.code === 'string' && row.code.trim() ? row.code.trim().slice(0, 40) : null;
-      const match = (code ? byCode.get(code.toUpperCase()) : undefined) ?? byName.get(nameOf(kind, data));
-      if (match) {
-        toSave.push({ ...match, data, status: row.status === undefined ? match.status : masterStatus(row.status), updatedAt: now });
-        return;
-      }
-      const assigned = MASTERS[kind].code ? code ?? nextMasterCode(kind, codes) : null;
-      if (assigned) codes.push(assigned);
-      const record: MasterRecord = {
-        id: randomUUID(), kind, code: assigned, status: masterStatus(row.status), data,
-        createdAt: now, updatedAt: now, createdBy: actorOf(req),
-      };
-      if (assigned) byCode.set(assigned.toUpperCase(), record);
-      byName.set(nameOf(kind, data), record);
-      toSave.push(record);
-      added += 1;
-    });
-    if (problems.length) {
-      return res.status(400).json({ error: `Nothing was imported. ${problems.slice(0, 5).join(' ')}${problems.length > 5 ? ` …and ${problems.length - 5} more rows.` : ''}` });
-    }
-    await store.saveMaster(toSave);
-    await audit(store, `master.${kind}`, kind, 'import', actorOf(req), null, { added, updated: toSave.length - added });
-    return res.json({ added, updated: toSave.length - added });
-  }));
+  r.use(buildMasterRouter());
 
   /* ─────────── customers ─────────── */
 
@@ -812,7 +654,7 @@ export function buildRouter(): Router {
 /**
  * Error shape (§16): say what failed and what to do. Never "Something went wrong."
  */
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof z.ZodError) {
     res.status(400).json({
       error: 'Some fields need attention before this can be calculated.',
@@ -824,6 +666,13 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(422).json({ error: err.message, code: err.code, detail: err.detail ?? null });
     return;
   }
-  const message = err instanceof Error ? err.message : 'The request could not be completed.';
-  res.status(500).json({ error: message });
+  // Body-parser and similar raise errors that carry their own 4xx status (too large, bad JSON).
+  const status = Number((err as { status?: unknown } | null)?.status);
+  if (status >= 400 && status < 500) {
+    res.status(status).json({ error: status === 413 ? 'That is too large to upload.' : 'The request could not be read.' });
+    return;
+  }
+  // The detail goes to the server log only: it can hold SQL or file paths.
+  req.log?.error({ err }, 'request failed');
+  res.status(500).json({ error: 'The server could not complete that. Try again; if it keeps happening, tell the administrator.' });
 }

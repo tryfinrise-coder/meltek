@@ -36,3 +36,17 @@ describe('masterUses', () => {
     expect(masterUses(sfg, [nos, rm, sfg])).toEqual([]);
   });
 });
+
+describe('attachments', () => {
+  const base = { itemName: 'Core', qualityInspection: 'Required', location: 'A - 1 - 1', moq: 1, purchaseUom: 'Kg', basePrice: 1, gstPercent: 18, stockUom: 'Kg' };
+  it('keeps a stored file reference and refuses anything else', () => {
+    const file = { id: '3f2b1c9e-0000-4000-8000-1234567890ab', name: 'drawing.pdf', size: 1200, type: 'application/pdf', extra: 'dropped' };
+    const kept = { id: file.id, name: 'drawing.pdf', size: 1200, type: 'application/pdf' };
+    expect(cleanMasterData('rm', { ...base, attachment: file }).data.attachment).toEqual([kept]);
+    expect(cleanMasterData('rm', { ...base, attachment: [file, file] }).data.attachment).toEqual([kept, kept]);
+    expect(cleanMasterData('rm', { ...base, attachment: [file, 'x'] }).errors).toEqual(['Attachment is not a stored file.']);
+    expect(cleanMasterData('rm', { ...base, attachment: Array(21).fill(file) }).errors).toEqual(['Attachment holds at most 20 files.']);
+    expect(cleanMasterData('rm', { ...base, attachment: 'C:/secret.txt' }).errors).toEqual(['Attachment is not a stored file.']);
+    expect(cleanMasterData('rm', base).errors).toEqual([]);
+  });
+});

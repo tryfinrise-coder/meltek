@@ -1,19 +1,19 @@
 /* LT CT reference design. Plus Jakarta Sans interface; Inter numeric values. */
 .reference-shell,
 .calculator-page.workspace-redesign {
-  --bg: #f8f5f4; --surface-1: #fff; --surface-2: #faf5f4; --surface-3: #f4ecea;
-  --line: #eadcd9; --line-strong: #d9c5c1;
-  --text: #1f1515; --text-2: #5b4644; --text-3: #8c7774;
-  --brand: #b4231b; --brand-hover: #7f1712; --brand-press: #6c130f; --brand-ink: #fff;
-  --brand-wash: #fbecea; --brand-glow: #f6d9d5;
+  --bg: #f4f5f7; --surface-1: #fff; --surface-2: #f8f9fb; --surface-3: #eef0f3;
+  --line: #e3e6ea; --line-strong: #cfd4da;
+  --text: #16181d; --text-2: #4a5059; --text-3: #6b727d;
+  --brand: #e30613; --brand-hover: #c10510; --brand-press: #a0040d; --brand-ink: #fff;
+  --brand-wash: #fdebec; --brand-glow: #f9cdd0;
   --provisional: var(--brand);
   --studio-accent: var(--brand); --studio-accent-wash: var(--brand-wash);
-  --sidebar-bg: #1f1515; --sidebar-text: #f3e6e4; --sidebar-text-2: #b39c99; --sidebar-line: #3a2827; --sidebar-active: #b4231b;
+  --sidebar-bg: #fff; --sidebar-text: #1f2329; --sidebar-text-2: #6b727d; --sidebar-line: #e3e6ea; --sidebar-active: #e30613;
   --font-body: 'Plus Jakarta Sans','Inter',system-ui,sans-serif; --font-display: var(--font-body); --font-mono: 'Inter',sans-serif;
   --chain-geometry: var(--brand); --chain-geometry-bg: var(--brand-wash);
   --chain-electrical: var(--brand); --chain-electrical-bg: var(--brand-wash);
   --chain-costing: var(--brand); --chain-costing-bg: var(--brand-wash);
-  --option-selected-background: #fdf6f5;
+  --option-selected-background: #fff6f6;
   color: var(--text); font-family: var(--font-body); background: var(--bg);
 }
 :root[data-theme='dark'] .reference-shell,
@@ -22,6 +22,7 @@
   --line: #473332; --line-strong: #654946; --text: #f6eae7; --text-2: #d1bcb8; --text-3: #bba19c;
   --brand: #ed8176; --brand-hover: #ffab9f; --brand-press: #c45c53; --brand-ink: #241010;
   --brand-wash: #ed817613; --brand-glow: #ed817630; --option-selected-background: #ed81760c;
+  --sidebar-bg:#1f1515;--sidebar-text:#f3e6e4;--sidebar-text-2:#b39c99;--sidebar-line:#3a2827;--sidebar-active:#b4231b;
 }
 .reference-shell .reference-main { max-width: 1280px; padding: 36px 32px 128px; }
 .reference-shell .glossy-bar { height: 64px; background: var(--surface-1); border-bottom: 1px solid var(--line); padding-inline: 32px; }

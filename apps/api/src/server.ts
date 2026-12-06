@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store/index.js';
 import { buildRouter, errorHandler } from './routes.js';
+import { security } from './security.js';
 import { attachUser } from './auth/middleware.js';
 import { buildAuthRouter, seedProtectedAdmin } from './auth/routes.js';
 
@@ -42,6 +43,8 @@ export async function createServer() {
     redact: ['req.headers.cookie', 'res.headers["set-cookie"]', 'req.body.password',
       'req.body.newPassword', 'req.body.currentPassword'],
   }));
+  app.disable('x-powered-by');
+  app.use(security);
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
   app.use(attachUser);

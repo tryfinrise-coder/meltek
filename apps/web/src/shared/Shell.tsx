@@ -1,14 +1,13 @@
 import { Link, useNavigate, useRouterState } from '@tanstack/react-router';
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import {
-  Avatar, Dropdown, DropdownDivider, DropdownHeader, DropdownItem, Tooltip,
+  Dropdown, DropdownDivider, DropdownHeader, DropdownItem, Tooltip,
 } from 'flowbite-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  HiBell, HiChevronDoubleLeft, HiCog, HiKey, HiLogout, HiMenu, HiMoon,
+  HiChevronDoubleLeft, HiCog, HiKey, HiLogout, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun, HiUser,
   HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
-  HiRefresh, HiSun, HiX,
+  HiX,
 } from 'react-icons/hi';
 import type { IconType } from 'react-icons';
 import { MASTER_ICON } from '../master/icons';
@@ -189,7 +188,7 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         <div className="flex h-[56px] shrink-0 items-center justify-between gap-2 px-3">
           <Link to="/" className="flex items-center gap-2.5 overflow-hidden">
-            <span className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[7px] text-[15px] font-semibold" style={{ background: 'var(--brand)', color: '#fff', fontFamily: "'Inter', sans-serif" }}>M</span>
+            <img src="/meltek-logo.png" alt="" width={34} height={34} className="h-[34px] w-[34px] shrink-0 rounded-[9px]" />
             {expanded && (
               <span className="flex flex-col leading-tight">
                 <span className="text-[13px] font-semibold tracking-wide" style={{ color: 'var(--sidebar-text)' }}>MELTEK</span>
@@ -216,7 +215,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <div key={group.title} className="flex flex-col gap-0.5">
                 {expanded
                   ? <div className="mb-1 px-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--sidebar-text-2)' }}>{group.title}</div>
-                  : <div className="mx-2 my-2 border-t border-white/10" aria-hidden="true" />}
+                  : <div className="mx-2 my-2" style={{ borderTop: '1px solid var(--sidebar-line)' }} aria-hidden="true" />}
                 {group.items.map(item => {
                   const active = item.match(path, tab);
                   const inner = (
@@ -232,6 +231,7 @@ export function Shell({ children }: { children: ReactNode }) {
                         color: active ? '#fff' : 'var(--sidebar-text)',
                       }}
                       aria-current={active ? 'page' : undefined}
+                      data-nav-current={active ? '' : undefined}
                     >
                       <item.icon className={`h-[18px] w-[18px] flex-none ${expanded ? '' : 'mx-auto'}`} aria-hidden="true" />
                       {expanded && <span>{item.label}</span>}
@@ -276,7 +276,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="shrink-0 px-3 py-3" style={{ borderTop: '1px solid var(--sidebar-line)' }}>
           {expanded ? (
             <div className="flex items-center gap-2.5">
-              <span className="grid h-[28px] w-[28px] shrink-0 place-items-center rounded-full text-[11px] font-medium" style={{ background: 'var(--sidebar-active)', color: 'var(--sidebar-text)' }}>
+              <span className="rail-avatar shrink-0">
                 {initialsOf(currentUser?.name ?? '?')}
               </span>
               <span className="flex min-w-0 flex-col leading-tight">
@@ -286,14 +286,11 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           ) : (
             <Tooltip content={`${currentUser?.name ?? 'Engineer'} · ${currentUser ? ROLE_LABEL[currentUser.role] : ''}`} placement="right">
-              <span className="mx-auto grid h-[28px] w-[28px] place-items-center rounded-full text-[11px] font-medium" style={{ background: 'var(--sidebar-active)', color: 'var(--sidebar-text)' }}>
+              <span className="rail-avatar mx-auto">
                 {initialsOf(currentUser?.name ?? '?')}
               </span>
             </Tooltip>
           )}
-          <div className="mt-2 text-center">
-            <span className="inline-grid h-[22px] w-[22px] place-items-center rounded-[5px] text-[10px] font-semibold" style={{ background: 'var(--sidebar-active)', color: 'var(--sidebar-text-2)', fontFamily: "'Inter', sans-serif" }}>EN</span>
-          </div>
         </div>
       </motion.aside>
 
@@ -347,9 +344,6 @@ function BreadcrumbForPath({ path }: { path: string }) {
 }
 
 function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: () => void; isDrawer: boolean; calculatorStatus: CalculatorStatus | null }) {
-  const qc = useQueryClient();
-  const reduce = useReducedMotion();
-  const fetching = useIsFetching();
   const reference = useReference();
   const notifications = useNotifications(reference.data);
   const user = useCurrentUser();
@@ -359,8 +353,6 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
   const isDesignRoute = path === '/calculator' || path === '/design/new';
-
-  const refresh = () => { void qc.invalidateQueries(); };
 
   return (
     <header className="glossy-bar sticky top-0 z-20 flex h-[56px] items-center justify-between gap-3 px-4 md:px-6 no-print">
@@ -384,7 +376,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
         )}
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-2">
         {isDesignRoute && (
           <span className="mr-2 hidden items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-3 py-1.5 text-[11px] text-[var(--text-2)] lg:flex">
             <span className="h-1.5 w-1.5 rounded-full" style={{ background: calculatorStatus?.ready ? '#2F7D4F' : 'var(--brand)' }} />
@@ -392,30 +384,13 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
             <span className="text-[var(--text-3)]">{calculatorStatus?.mode ?? 'LT CT'}</span>
           </span>
         )}
-        <Tooltip content={fetching ? 'Refreshing…' : 'Refresh reference data and designs'}>
-          <button
-            type="button" onClick={refresh} aria-label="Refresh"
-            className="rounded-[8px] p-2 text-[var(--text-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-          >
-            <motion.span
-              className="block"
-              animate={fetching && !reduce ? { rotate: 360 } : { rotate: 0 }}
-              transition={fetching && !reduce
-                ? { repeat: Infinity, duration: 0.9, ease: 'linear' }
-                : { duration: duration.micro }}
-            >
-              <HiRefresh className="h-5 w-5" />
-            </motion.span>
-          </button>
-        </Tooltip>
-
         <Tooltip content={theme === 'dark' ? 'Switch to light' : 'Switch to dark'}>
           <button
             type="button" onClick={toggle}
             aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            className="rounded-[8px] p-2 text-[var(--text-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+            className="bar-icon"
           >
-            {theme === 'dark' ? <HiSun className="h-5 w-5" /> : <HiMoon className="h-5 w-5" />}
+            {theme === 'dark' ? <HiOutlineSun className="h-[18px] w-[18px]" /> : <HiOutlineMoon className="h-[18px] w-[18px]" />}
           </button>
         </Tooltip>
 
@@ -427,12 +402,12 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
             <button
               type="button"
               aria-label={`Notifications, ${notifications.length} open items`}
-              className="relative rounded-[8px] p-2 text-[var(--text-2)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+              className="bar-icon relative"
             >
-              <HiBell className="h-5 w-5" />
+              <HiOutlineBell className="h-[18px] w-[18px]" />
               {notifications.length > 0 && (
                 <span
-                  className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold num text-white"
+                  className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold num text-white"
                   style={{ background: 'var(--brand)' }}
                 >
                   {notifications.length}
@@ -481,12 +456,12 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
           renderTrigger={() => (
             <button
               type="button"
-              className="ml-1 flex items-center gap-2 rounded-full border border-[var(--line)] bg-[var(--surface-2)] py-1 pl-1 pr-3 transition-colors hover:border-[var(--line-strong)]"
+              className="bar-account"
               aria-label="Account"
             >
-              <Avatar placeholderInitials={initialsOf(user?.name ?? '?')} rounded size="xs" />
-              <span className="hidden text-[13px] text-[var(--text-2)] md:block">
-                {user?.name ?? 'Account'}
+              <span className="bar-account-icon"><HiUser className="h-4 w-4" aria-hidden="true" /></span>
+              <span className="hidden text-[13px] font-semibold md:block">
+                {user?.name.trim().split(/\s+/)[0] || 'Account'}
               </span>
             </button>
           )}

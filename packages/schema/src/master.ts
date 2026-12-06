@@ -9,7 +9,7 @@ export type MasterKind = (typeof MASTER_KINDS)[number];
 export interface MasterField {
   key: string;
   label: string;
-  type: 'text' | 'textarea' | 'number' | 'select' | 'checkbox' | 'ref';
+  type: 'text' | 'textarea' | 'number' | 'select' | 'checkbox' | 'ref' | 'file';
   required?: boolean;
   /** Fixed choices for `select`. */
   options?: readonly string[];
@@ -47,6 +47,17 @@ export interface MasterDef {
   groups?: readonly MasterGroup[];
 }
 
+/** An uploaded file as a record remembers it. The bytes are stored apart and fetched by id. */
+export interface MasterFile { id: string; name: string; size: number; type: string }
+
+/** Extensions that may be attached (images, PDF, Excel), with the content type each is served as. No HTML or SVG: those could run script. */
+export const MASTER_FILE_TYPES: Record<string, string> = {
+  pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', csv: 'text/csv',
+};
+export const MASTER_FILE_MAX_COUNT = 20;
+export const MASTER_FILE_MAX_BYTES = 3 * 1024 * 1024;
+
 const QI = ['Required', 'Not-required'] as const;
 const NOB = ['JOB WORK', 'TRANSPORT', 'MANUFACTURER', 'SUPPLIER', 'EQUIPMENT SUPPLIER', 'SERVICE PROVIDER', 'DEPARTMENT', 'OTHERS'] as const;
 
@@ -83,6 +94,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'gstPercent', label: 'GST %', type: 'number', required: true },
       { key: 'stockQty', label: 'Stock Qty', type: 'number', list: true },
       { key: 'stockUom', label: 'Stock UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+      { key: 'attachment', label: 'Attachment', type: 'file', list: true, section: 'Attachment' },
     ],
   },
   uom: {
@@ -243,6 +255,16 @@ function cleanFields(fields: readonly MasterField[], input: unknown, where: stri
     if (field.type === 'checkbox') { out[field.key] = raw === true || raw === 'true' || raw === 'Yes' || raw === 1; continue; }
     if (empty) {
       if (field.required) errors.push(`${where}${field.label} is required.`);
+      continue;
+    }
+    if (field.type === 'file') {
+      // A list of stored files; a single one (records saved before several were allowed) counts as a list of one.
+      const list = (Array.isArray(raw) ? raw : [raw]) as Partial<MasterFile>[];
+      const files = list.filter(file => file && typeof file.id === 'string' && typeof file.name === 'string' && /^[0-9a-f-]{36}$/i.test(file.id))
+        .map(file => ({ id: file.id!, name: file.name!.slice(0, 200), size: Number(file.size) || 0, type: String(file.type ?? '').slice(0, 120) }));
+      if (files.length !== list.length) errors.push(`${where}${field.label} is not a stored file.`);
+      else if (files.length > MASTER_FILE_MAX_COUNT) errors.push(`${where}${field.label} holds at most ${MASTER_FILE_MAX_COUNT} files.`);
+      else if (files.length) out[field.key] = files;
       continue;
     }
     if (field.type === 'number') {

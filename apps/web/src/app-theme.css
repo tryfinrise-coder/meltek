@@ -1,11 +1,16 @@
 /* Shared visual system for the complete React workspace. */
 :root[data-theme='light'] {
-  --bg:#f8f5f4;--surface-1:#fff;--surface-2:#faf5f4;--surface-3:#f4ecea;
-  --line:#eadcd9;--line-strong:#d9c5c1;--text:#1f1515;--text-2:#5b4644;--text-3:#806b68;
-  --brand:#b4231b;--brand-hover:#921b15;--brand-press:#701510;--brand-ink:#fff;
-  --brand-wash:#fbecea;--brand-glow:#f6d9d5;--sidebar-bg:#1f1515;--sidebar-text:#f3e6e4;--sidebar-text-2:#b39c99;--sidebar-line:#3a2827;--sidebar-active:#b4231b;
+  --bg:#f4f5f7;--surface-1:#fff;--surface-2:#f8f9fb;--surface-3:#eef0f3;
+  --line:#e3e6ea;--line-strong:#cfd4da;--text:#16181d;--text-2:#4a5059;--text-3:#6b727d;
+  --brand:#e30613;--brand-hover:#c10510;--brand-press:#a0040d;--brand-ink:#fff;
+  --brand-wash:#fdebec;--brand-glow:#f9cdd0;--sidebar-bg:#fff;--sidebar-text:#1f2329;--sidebar-text-2:#6b727d;--sidebar-line:#e3e6ea;--sidebar-active:#e30613;
 }
-:root[data-theme='dark'] {--bg:#191414;--surface-1:#241c1c;--surface-2:#2a2020;--surface-3:#382929;--line:#473332;--line-strong:#654946;--text:#f6eae7;--text-2:#d1bcb8;--text-3:#bba19c;--brand:#ed8176;--brand-hover:#ffab9f;--brand-press:#c45c53;--brand-ink:#241010;--brand-wash:#ed817613;--brand-glow:#ed817630;--sidebar-bg:#1f1515;--sidebar-active:#b4231b;}
+/* Light theme: the top bar is solid brand red, as in the previous system. Its own controls read the tokens below. */
+:root[data-theme='light'] .reference-shell .glossy-bar {background:var(--brand);border-bottom-color:var(--brand);color:#fff;--text:#fff;--text-2:#ffffffe6;--text-3:#ffffffbf;--surface-2:#ffffff26;--line:#ffffff4d;--line-strong:#ffffff80;}
+/* Menus opened from the bar, and the avatar, sit on white again. */
+:root[data-theme='light'] .reference-shell .glossy-bar [role='menu'] {color:#16181d;--text:#16181d;--text-2:#4a5059;--text-3:#6b727d;--surface-2:#f8f9fb;--line:#e3e6ea;--line-strong:#cfd4da;}
+:root[data-theme='light'] .reference-shell .glossy-bar button[aria-label^='Notifications'] > span {background:#fff !important;color:var(--brand);}
+:root[data-theme='dark'] {--bg:#191414;--surface-1:#241c1c;--surface-2:#2a2020;--surface-3:#382929;--line:#473332;--line-strong:#654946;--text:#f6eae7;--text-2:#d1bcb8;--text-3:#bba19c;--brand:#ed8176;--brand-hover:#ffab9f;--brand-press:#c45c53;--brand-ink:#241010;--brand-wash:#ed817613;--brand-glow:#ed817630;--sidebar-bg:#1f1515;--sidebar-text:#f3e6e4;--sidebar-text-2:#b39c99;--sidebar-line:#3a2827;--sidebar-active:#b4231b;}
 :root {--font-body:'Plus Jakarta Sans','Inter',system-ui,sans-serif;--font-display:'Plus Jakarta Sans','Inter',system-ui,sans-serif;--font-mono:'Inter',sans-serif;--surface:var(--surface-1);}
 body {font-family:var(--font-body);font-size:14px;line-height:1.5;background:var(--bg);color:var(--text);}
 h1,h2,h3 {font-family:var(--font-display);font-weight:600;letter-spacing:-.025em;}
@@ -145,3 +150,64 @@ button,a,input,select,summary { -webkit-tap-highlight-color:transparent; }
 }
 @media(prefers-reduced-motion:reduce) {.home-tool-card,.action-link {transition:none;}.home-tool-card:hover {transform:none;}}
 @media print {.home-hero-art,.home-action-grid,.home-footer,.skip-navigation {display:none;}.home-hero,.home-metrics {border-color:#ccc;}}
+
+/* ── Glass chrome: the side menu and top bar are frosted panels floating over a soft ambient glow. ── */
+.app-shell.reference-shell {
+  --glass-edge:#ffffffb3;--glass-shadow:0 18px 44px -18px #10182840,0 2px 6px -2px #1018281a;
+  background:
+    radial-gradient(520px 420px at 0% 100%,color-mix(in srgb,var(--brand) 26%,transparent),transparent 70%),
+    radial-gradient(620px 460px at 4% 8%,color-mix(in srgb,#4f8cff 16%,transparent),transparent 70%),
+    radial-gradient(900px 520px at 100% 0%,color-mix(in srgb,var(--brand) 9%,transparent),transparent 70%),
+    var(--bg);
+  background-attachment:fixed;
+}
+:root[data-theme='dark'] .app-shell.reference-shell {--glass-edge:#ffffff24;--glass-shadow:0 18px 44px -18px #000000b3,0 2px 6px -2px #00000066;}
+.app-shell.reference-shell .glossy-rail {
+  background:color-mix(in srgb,var(--sidebar-bg) 58%,transparent);
+  -webkit-backdrop-filter:blur(26px) saturate(180%);backdrop-filter:blur(26px) saturate(180%);
+  border:1px solid var(--glass-edge);
+  box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-edge);
+}
+.app-shell.reference-shell .glossy-rail > div:first-child {border-bottom-color:color-mix(in srgb,var(--sidebar-text) 9%,transparent);}
+.app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a {min-height:36px;border-radius:12px;transition:background .18s ease,box-shadow .18s ease,transform .12s ease;}
+.app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a:not([data-nav-current]):hover {background:color-mix(in srgb,var(--sidebar-text) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sidebar-text) 7%,transparent);}
+.app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a:active {transform:scale(.98);}
+/* The current page is a lit glass pill: brand colour, a bright top edge and a soft glow underneath. */
+.app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a[data-nav-current] {
+  background:linear-gradient(180deg,color-mix(in srgb,var(--sidebar-active) 78%,#fff),var(--sidebar-active)) !important;
+  box-shadow:inset 0 1px 0 #ffffff80,inset 0 0 0 1px #ffffff2e,0 8px 18px -8px var(--sidebar-active);
+}
+.app-shell.reference-shell .glossy-bar {
+  -webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);
+  background:color-mix(in srgb,var(--surface-1) 62%,transparent);
+  border:1px solid var(--glass-edge);box-shadow:var(--glass-shadow),inset 0 1px 0 var(--glass-edge);
+}
+:root[data-theme='light'] .app-shell.reference-shell .glossy-bar {
+  background:color-mix(in srgb,var(--brand) 94%,transparent);
+  border-color:#ffffff33;box-shadow:0 1px 2px #1018281f,0 6px 14px -8px #10182840,inset 0 1px 0 #ffffff38;
+}
+@media (min-width:900px) {
+  .app-shell.reference-shell .glossy-rail {top:8px;bottom:8px;left:8px;border-radius:22px;overflow:hidden;}
+  .app-shell.reference-shell .glossy-bar {top:8px;margin:0 12px 0 14px;border-radius:16px;height:50px;padding-inline:16px;}
+  /* Padding, not a top margin on the bar: a margin escapes the shell, leaving a bare strip above it and 8px of page scroll. */
+  .app-shell.reference-shell :has(> .glossy-bar) {padding-top:8px;}
+}
+@media (prefers-reduced-transparency:reduce) {
+  .app-shell.reference-shell .glossy-rail {background:var(--sidebar-bg);-webkit-backdrop-filter:none;backdrop-filter:none;}
+  .app-shell.reference-shell .glossy-bar {-webkit-backdrop-filter:none;backdrop-filter:none;}
+  :root[data-theme='light'] .app-shell.reference-shell .glossy-bar {background:var(--brand);}
+  :root[data-theme='dark'] .app-shell.reference-shell .glossy-bar {background:var(--surface-1);}
+}
+
+/* Top-bar controls: round glass buttons and the account pill. */
+.bar-icon,.bar-account {display:inline-flex;align-items:center;justify-content:center;height:34px;border-radius:999px;color:var(--text);cursor:pointer;
+  background:var(--surface-2);border:1px solid var(--line);box-shadow:inset 0 1px 0 #ffffff33;transition:background .15s ease,border-color .15s ease,transform .12s ease;}
+.bar-icon {width:34px;}
+.bar-account {gap:8px;padding:0 12px 0 3px;}
+:is(.bar-icon,.bar-account):hover {border-color:var(--line-strong);background:color-mix(in srgb,var(--surface-2) 70%,var(--text) 12%);}
+:is(.bar-icon,.bar-account):active {transform:scale(.96);}
+.bar-account-icon {display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--brand);color:var(--brand-ink);}
+:root[data-theme='light'] .glossy-bar .bar-account-icon {background:#fff;color:var(--brand);}
+.rail-avatar {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;color:#fff;font:700 12px/1 'Inter',sans-serif;letter-spacing:.03em;
+  background:linear-gradient(160deg,color-mix(in srgb,var(--sidebar-active) 72%,#fff),var(--sidebar-active));
+  box-shadow:inset 0 1px 0 #ffffff73,0 0 0 2px color-mix(in srgb,var(--sidebar-bg) 80%,transparent),0 0 0 3px color-mix(in srgb,var(--sidebar-active) 45%,transparent),0 6px 14px -6px var(--sidebar-active);}

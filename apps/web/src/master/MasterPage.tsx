@@ -1,10 +1,10 @@
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'flowbite-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import {
-  HiChevronDown, HiChevronLeft, HiChevronRight, HiChevronUp, HiOutlineClipboardList, HiOutlineDocumentText,
-  HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch,
+  HiChevronDown, HiChevronLeft, HiChevronRight, HiChevronUp, HiOutlineClipboardList,
+  HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
   HiOutlineTrash, HiOutlineUpload, HiOutlineViewBoards, HiSelector, HiX,
 } from 'react-icons/hi';
 import * as XLSX from 'xlsx';
@@ -17,6 +17,8 @@ import { api } from '../shared/api';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
 import { MASTER_BLURB, MASTER_ICON } from './icons';
+import { ImportDialog } from './ImportDialog';
+import { AttachmentPreview, FileField, FileIcons, filesOf, type Gallery } from './Attachment';
 import './master.css';
 
 type Row = Record<string, unknown>;
@@ -25,7 +27,6 @@ const text = (value: unknown): string => (value === undefined || value === null 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const plain = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const WEEK = 7 * 24 * 3600 * 1000;
 
 /** Every master a definition points at, so its dropdowns can be filled. */
 function refKinds(def: MasterDef): MasterKind[] {
@@ -46,6 +47,7 @@ function sectionsOf(def: MasterDef): { title: string; fields: MasterField[] }[] 
 /** A stored value as the user should read it. */
 function show(field: MasterField, value: unknown, refs: Refs): string {
   if (field.type === 'checkbox') return value ? 'Yes' : 'No';
+  if (field.type === 'file') return filesOf(value).map(file => file.name).join(', ') || '—';
   if (value === undefined || value === null || value === '') return '—';
   if (field.type === 'number' && typeof value === 'number') return field.money ? rupees.format(value) : plain.format(value);
   if (field.type === 'ref') {
@@ -58,6 +60,7 @@ function show(field: MasterField, value: unknown, refs: Refs): string {
 function FieldInput({ field, value, onChange, refs, id, label }: {
   field: MasterField; value: unknown; onChange: (value: unknown) => void; refs: Refs; id?: string; label?: string;
 }) {
+  if (field.type === 'file') return <FileField id={id} value={value} onChange={onChange} />;
   if (field.type === 'checkbox') {
     return <span className="m-check"><input id={id} aria-label={label} type="checkbox" checked={value === true} onChange={event => onChange(event.target.checked)} /> Yes</span>;
   }
@@ -178,8 +181,8 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved }: {
 }
 
 /** Read-only view of one record: every field, its sub-lists and who created it. */
-function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onBom }: {
-  def: MasterDef; record: MasterRecord; refs: Refs; canEdit: boolean; onClose: () => void;
+function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onBom, onFile }: {
+  def: MasterDef; record: MasterRecord; refs: Refs; canEdit: boolean; onClose: () => void; onFile: (gallery: Gallery) => void;
   onEdit: () => void; onCopy?: () => void; onBom?: () => void;
 }) {
   useEffect(() => {
@@ -210,7 +213,9 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
                 {section.fields.map(field => (
                   <div key={field.key}>
                     <dt>{field.label}</dt>
-                    <dd className={field.type === 'number' ? 'num' : ''}>{show(field, record.data[field.key], refs)}</dd>
+                    <dd className={field.type === 'number' ? 'num' : ''}>
+                      {field.type === 'file' && filesOf(record.data[field.key]).length ? <FileIcons files={filesOf(record.data[field.key])} max={8} onOpen={onFile} /> : show(field, record.data[field.key], refs)}
+                    </dd>
                   </div>
                 ))}
               </dl>
@@ -257,12 +262,10 @@ function RecordDrawer({ def, record, refs, canEdit, onClose, onEdit, onCopy, onB
 function sheetColumns(def: MasterDef): { header: string; key: string }[] {
   return [
     ...(def.code ? [{ header: def.code.label, key: '__code' }] : []),
-    ...def.fields.map(field => ({ header: field.label, key: field.key })),
+    ...def.fields.filter(field => field.type !== 'file').map(field => ({ header: field.label, key: field.key })),
     ...(def.hasStatus ? [{ header: 'Status', key: '__status' }] : []),
   ];
 }
-
-const norm = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 export function MasterPage() {
   const { kind: rawKind } = useParams({ strict: false }) as { kind?: string };
@@ -331,7 +334,8 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const [deleting, setDeleting] = useState<MasterRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [preview, setPreview] = useState<Gallery | null>(null);
   const hasBom = Boolean(def.groups?.some(group => group.key === 'components'));
 
   const records = list.data ?? [];
@@ -346,17 +350,13 @@ function MasterList({ kind }: { kind: MasterKind }) {
   });
   const listable = def.fields.filter(field => field.list);
   const columns = listable.filter((field, index) => index === 0 || !hidden.includes(field.key));
-  const counts = useMemo(() => ({
-    active: records.filter(record => record.status === 'active').length,
-    recent: records.filter(record => Date.now() - new Date(record.updatedAt).getTime() < WEEK).length,
-    noBom: records.filter(record => !Array.isArray(record.data.components) || record.data.components.length === 0).length,
-  }), [records]);
+  const active = useMemo(() => records.filter(record => record.status === 'active').length, [records]);
 
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const rows = records.filter(record => (status === 'all' || record.status === status)
       && (!needle || text(record.code).toLowerCase().includes(needle)
-        || def.fields.some(field => text(record.data[field.key]).toLowerCase().includes(needle))));
+        || def.fields.some(field => (field.type === 'file' ? show(field, record.data[field.key], {}) : text(record.data[field.key])).toLowerCase().includes(needle))));
     if (!sort.key) return rows;
     const valueOf = (record: MasterRecord): unknown => (sort.key === '__code' ? record.code : sort.key === '__status' ? record.status
       : sort.key === '__updated' ? record.updatedAt : sort.key === '__created' ? record.createdAt : record.data[sort.key]);
@@ -412,39 +412,6 @@ function MasterList({ kind }: { kind: MasterKind }) {
     XLSX.writeFile(book, `BOM_${text(record.code).replace(/[^a-zA-Z0-9-]+/g, '_')}.xlsx`);
   };
 
-  const importFile = (file: File) => run(async () => {
-    const book = XLSX.read(await file.arrayBuffer());
-    const first = book.SheetNames[0];
-    const raw = first ? XLSX.utils.sheet_to_json<Row>(book.Sheets[first]!, { defval: '' }) : [];
-    // Headers are matched loosely so the previous system's sheets ("Pur. Uom", "Cust. Name") load as they are.
-    const lookup = new Map<string, string>();
-    if (def.code) for (const alias of [def.code.label, 'Code', 'SKU', 'SKU Code']) lookup.set(norm(alias), '__code');
-    lookup.set('status', '__status');
-    for (const field of def.fields) for (const alias of [field.label, field.short ?? field.label, field.key]) lookup.set(norm(alias), field.key);
-    // Headings the previous system used that no longer match a label here.
-    for (const [alias, key] of [['BP', 'basePrice'], ['Cust. Name', 'name'], ['Qual. Insp.', 'qualityInspection']] as const) {
-      if (def.fields.some(field => field.key === key) && !lookup.has(norm(alias))) lookup.set(norm(alias), key);
-    }
-    const rows = raw.map(source => {
-      const row: { code?: string; status?: string; data: Row } = { data: {} };
-      for (const [header, value] of Object.entries(source)) {
-        const key = lookup.get(norm(header));
-        if (!key || value === '' || value === '-') continue;
-        if (key === '__code') row.code = text(value).trim();
-        else if (key === '__status') row.status = text(value).trim();
-        else row.data[key] = value;
-      }
-      return row;
-    }).filter(row => Object.keys(row.data).length > 0);
-    if (!rows.length) throw new Error('No rows with recognised column headings were found. Download the format and use its headings.');
-    let added = 0; let updated = 0;
-    for (let start = 0; start < rows.length; start += 500) {
-      const result = await api.importMaster(kind, rows.slice(start, start + 500));
-      added += result.added; updated += result.updated;
-    }
-    return `Imported ${file.name}: ${added} added, ${updated} updated.`;
-  });
-
   const heading = (id: string, label: string, right = false) => (
     <th key={id} className={right ? 'right' : ''} aria-sort={sort.key === id ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
       <button type="button" className="m-th-btn" data-sorted={sort.key === id}
@@ -458,97 +425,52 @@ function MasterList({ kind }: { kind: MasterKind }) {
 
   return (
     <div className="master-page">
-      <div className="master-head">
-        <div className="master-head-title">
-          <span className="master-icon"><Icon aria-hidden="true" /></span>
-          <div>
-            <h1>{def.title}</h1>
-            <p>{MASTER_BLURB[kind]}</p>
-          </div>
-        </div>
-        <div className="master-actions">
-          <button type="button" className="m-btn" disabled={!records.length} title="Download the rows shown below as an Excel file"
-            onClick={() => download(filtered, `${fileName(def.title)}.xlsx`)}><HiOutlineDownload aria-hidden="true" />Export</button>
-          {canEdit && <>
-            <button type="button" className="m-btn" title="Download an empty Excel sheet with the right column headings"
-              onClick={() => download([], `${fileName(def.singular)}_format.xlsx`)}><HiOutlineDocumentText aria-hidden="true" />Format</button>
-            <button type="button" className="m-btn" disabled={busy} onClick={() => fileRef.current?.click()}><HiOutlineUpload aria-hidden="true" />Import Excel</button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" hidden
-              onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importFile(file); }} />
-            <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>
-          </>}
-        </div>
-      </div>
-
-      <div className="master-stats">
-        <div className="m-stat" style={{ '--tone': 'var(--brand)' } as React.CSSProperties}>
-          <span className="m-stat-label">Total</span>
-          <span className="m-stat-value">{plain.format(records.length)}</span>
-          <span className="m-stat-note">records in this master</span>
-        </div>
-        {def.hasStatus && <>
-          <button type="button" className="m-stat" aria-pressed={status === 'active'} style={{ '--tone': 'var(--ok)' } as React.CSSProperties}
-            onClick={() => pickStatus(status === 'active' ? 'all' : 'active')}>
-            <span className="m-stat-label">Active</span>
-            <span className="m-stat-value">{plain.format(counts.active)}</span>
-            <span className="m-stat-note">available to use</span>
-          </button>
-          <button type="button" className="m-stat" aria-pressed={status === 'inactive'} style={{ '--tone': 'var(--text-3)' } as React.CSSProperties}
-            onClick={() => pickStatus(status === 'inactive' ? 'all' : 'inactive')}>
-            <span className="m-stat-label">Inactive</span>
-            <span className="m-stat-value">{plain.format(records.length - counts.active)}</span>
-            <span className="m-stat-note">kept but not offered</span>
-          </button>
-        </>}
-        {hasBom && (
-          <div className="m-stat" style={{ '--tone': 'var(--warn)' } as React.CSSProperties}>
-            <span className="m-stat-label">Without components</span>
-            <span className="m-stat-value">{plain.format(counts.noBom)}</span>
-            <span className="m-stat-note">bill of materials still empty</span>
-          </div>
-        )}
-        <div className="m-stat" style={{ '--tone': 'var(--info)' } as React.CSSProperties}>
-          <span className="m-stat-label">Changed this week</span>
-          <span className="m-stat-value">{plain.format(counts.recent)}</span>
-          <span className="m-stat-note">added or edited in 7 days</span>
-        </div>
-      </div>
-
       {notice && <Callout tone={notice.tone === 'ok' ? 'info' : 'warn'} title={notice.tone === 'ok' ? 'Done' : 'That did not work'}>{notice.text}</Callout>}
 
       <div className="master-card">
-        <div className="master-toolbar">
+        {/* One line: what this is, find, filter, then the actions. */}
+        <div className="master-bar">
+          <div className="master-bar-title">
+            <span className="master-icon"><Icon aria-hidden="true" /></span>
+            <h1>{def.title}</h1>
+            <span className="m-count" title="Total records">{plain.format(records.length)}</span>
+          </div>
           <div className="m-search">
             <HiOutlineSearch aria-hidden="true" />
-            <input type="search" placeholder={`Search ${def.title.toLowerCase()} by code, name or any field`} aria-label={`Search ${def.title}`}
+            <input type="search" placeholder={`Search ${def.title.toLowerCase()}…`} aria-label={`Search ${def.title}`}
               value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} />
           </div>
-          {def.hasStatus && (
-            <div className="m-seg" role="group" aria-label="Filter by status">
-              {(['all', 'active', 'inactive'] as const).map(option => (
-                <button key={option} type="button" aria-pressed={status === option} onClick={() => pickStatus(option)}>
-                  {option[0]!.toUpperCase() + option.slice(1)}
-                  <span className="n">{option === 'all' ? records.length : option === 'active' ? counts.active : records.length - counts.active}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="m-tabs" role="group" aria-label="Filter by status">
+            {def.hasStatus && (['active', 'inactive'] as const).map(option => (
+              <button key={option} type="button" className="m-tab" data-tone={option} aria-pressed={status === option}
+                onClick={() => pickStatus(status === option ? 'all' : option)}>
+                {option === 'active' ? 'Active' : 'Inactive'}
+                <span className="m-count">{option === 'active' ? active : records.length - active}</span>
+              </button>
+            ))}
+            <button type="button" className="m-tab reset" disabled={!search && status === 'all' && !sort.key} title="Clear the search, filter and sorting"
+              onClick={() => { setSearch(''); setSort({ key: '', dir: 1 }); pickStatus('all'); }}>
+              <HiOutlineRefresh aria-hidden="true" />Reset
+            </button>
+          </div>
           <span className="spacer" />
-          {listable.length > 2 && (
-            <details className="m-menu">
-              <summary className="m-btn"><HiOutlineViewBoards aria-hidden="true" />Columns{hidden.length > 0 && <span className="n">{listable.length - hidden.filter(key => listable.some(f => f.key === key)).length}/{listable.length}</span>}</summary>
-              <div className="m-menu-panel">
-                {listable.slice(1).map(field => (
-                  <label key={field.key} className="m-check"><input type="checkbox" checked={!hidden.includes(field.key)} onChange={() => toggleColumn(field.key)} />{field.label}</label>
-                ))}
-              </div>
-            </details>
-          )}
-          <label className="flex items-center gap-2 text-[12.5px] text-[var(--text-2)]">Rows
-            <select className="m-select" value={size} onChange={event => { setSize(Number(event.target.value)); setPage(0); }}>
-              {[25, 50, 100].map(option => <option key={option} value={option}>{option}</option>)}
-            </select>
-          </label>
+          <div className="master-actions">
+            <button type="button" className="m-tool" disabled={!records.length} title="Export the rows shown to Excel" aria-label="Export to Excel"
+              onClick={() => download(filtered, `${fileName(def.title)}.xlsx`)}><HiOutlineDownload aria-hidden="true" /></button>
+            {canEdit && <button type="button" className="m-tool" title="Import from Excel" aria-label="Import from Excel"
+              onClick={() => setImporting(true)}><HiOutlineUpload aria-hidden="true" /></button>}
+            {listable.length > 2 && (
+              <details className="m-menu">
+                <summary className="m-tool" title="Choose columns" aria-label="Choose columns"><HiOutlineViewBoards aria-hidden="true" />{hidden.length > 0 && <span className="dot" />}</summary>
+                <div className="m-menu-panel">
+                  {listable.slice(1).map(field => (
+                    <label key={field.key} className="m-check"><input type="checkbox" checked={!hidden.includes(field.key)} onChange={() => toggleColumn(field.key)} />{field.label}</label>
+                  ))}
+                </div>
+              </details>
+            )}
+            {canEdit && <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Add {def.singular}</button>}
+          </div>
         </div>
 
         {list.isLoading && <div className="flex flex-col gap-3 p-5" role="status" aria-label="Loading"><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-full" /><Skeleton className="h-6 w-2/3" /></div>}
@@ -585,7 +507,8 @@ function MasterList({ kind }: { kind: MasterKind }) {
                         <td key={field.key} className={field.type === 'number' ? 'right num' : ''}>
                           {index === 0 ? (
                             <button type="button" className="m-row-main" title={`${shown} — open details`} onClick={() => setViewing(record.id)}>{shown}</button>
-                          ) : blank ? <span className="m-muted">—</span>
+                          ) : field.type === 'file' && !blank ? <FileIcons files={filesOf(record.data[field.key])} onOpen={setPreview} />
+                            : blank ? <span className="m-muted">—</span>
                             : field.type === 'ref' || field.type === 'select' || field.type === 'checkbox' ? <span className="m-chip">{text(record.data[field.key]) === '' || field.type === 'checkbox' ? shown : text(record.data[field.key])}</span>
                               : field.type === 'number' ? shown
                                 : <span className="m-clip" title={shown}>{shown}</span>}
@@ -629,6 +552,11 @@ function MasterList({ kind }: { kind: MasterKind }) {
           <div className="master-foot">
             <span>Showing <strong className="num">{current * size + 1}–{Math.min(filtered.length, current * size + size)}</strong> of <strong className="num">{filtered.length}</strong>{filtered.length !== records.length && ` (filtered from ${records.length})`}</span>
             <span className="pager">
+              <label className="flex items-center gap-1.5">Rows
+                <select className="m-select" value={size} onChange={event => { setSize(Number(event.target.value)); setPage(0); }}>
+                  {[25, 50, 100].map(option => <option key={option} value={option}>{option}</option>)}
+                </select>
+              </label>
               <button type="button" className="m-icon-btn" aria-label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}><HiChevronLeft aria-hidden="true" /></button>
               <span className="num">Page {current + 1} of {pages}</span>
               <button type="button" className="m-icon-btn" aria-label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><HiChevronRight aria-hidden="true" /></button>
@@ -638,7 +566,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
       </div>
 
       {viewed && !editing && !copying && (
-        <RecordDrawer def={def} record={viewed} refs={refs} canEdit={canEdit} onClose={() => setViewing(null)}
+        <RecordDrawer def={def} record={viewed} refs={refs} canEdit={canEdit} onClose={() => setViewing(null)} onFile={setPreview}
           onEdit={() => setEditing(viewed)}
           {...(hasBom ? { onCopy: () => { setViewing(null); setCopying(viewed); }, onBom: () => downloadBom(viewed) } : {})} />
       )}
@@ -646,6 +574,9 @@ function MasterList({ kind }: { kind: MasterKind }) {
         onClose={() => setCopying(null)} onSaved={() => { setCopying(null); void refresh(); }} />}
       {editing && <RecordDialog def={def} existing={editing === 'new' ? null : editing} refs={refs}
         onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />
+      <ImportDialog def={def} open={importing} onClose={() => setImporting(false)} onImported={() => void refresh()}
+        onFormat={() => download([], `${fileName(def.singular)}_format.xlsx`)} />
       <ConfirmDialog open={Boolean(deleting)} onClose={() => setDeleting(null)} busy={busy}
         title={`Delete this ${def.singular}?`}
         onConfirm={() => { const target = deleting; setDeleting(null); if (target) void run(async () => { await api.deleteMaster(kind, target.id); }); }}>

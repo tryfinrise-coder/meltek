@@ -1,4 +1,4 @@
-import type { MasterKind, MasterRecord } from '@meltek/schema';
+import type { MasterFile, MasterKind, MasterRecord } from '@meltek/schema';
 import type { EngineeringSpec } from '@meltek/engine';
 import type { ProcessSettings, ReferenceData } from '@meltek/engine';
 import type { Permission, Role } from '@meltek/schema';
@@ -217,6 +217,10 @@ export const api = {
   updateMaster: (kind: MasterKind, id: string, body: { data?: unknown; status?: string }) =>
     request<MasterRecord>(`/master/${kind}/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteMaster: (kind: MasterKind, id: string) => requestVoid(`/master/${kind}/${id}`, { method: 'DELETE' }),
+  uploadMasterFile: (file: File) =>
+    request<MasterFile>(`/master-file?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' },
+    }),
   importMaster: (kind: MasterKind, rows: unknown[]) =>
     request<{ added: number; updated: number }>(`/master/${kind}/import`, { method: 'POST', body: JSON.stringify({ rows }) }),
 

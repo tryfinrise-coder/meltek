@@ -1,10 +1,10 @@
-import { Modal, ModalBody, ModalFooter, ModalHeader } from 'flowbite-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import {
   HiChevronDown, HiChevronLeft, HiChevronRight, HiChevronUp, HiOutlineClipboardList,
-  HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
+  HiOutlineCheckCircle, HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
   HiOutlineTrash, HiOutlineUpload, HiOutlineViewBoards, HiSelector, HiX,
 } from 'react-icons/hi';
 import * as XLSX from 'xlsx';
@@ -17,7 +17,7 @@ import { api } from '../shared/api';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
 import { MASTER_BLURB, MASTER_ICON } from './icons';
-import { ImportDialog } from './ImportDialog';
+import { ImportDialog, Rise } from './ImportDialog';
 import { AttachmentPreview, FileField, FileIcons, filesOf, type Gallery } from './Attachment';
 import './master.css';
 
@@ -88,52 +88,81 @@ function FieldInput({ field, value, onChange, refs, id, label }: {
   );
 }
 
-function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved }: {
-  def: MasterDef; existing: MasterRecord | null; copyOf?: MasterRecord | null; refs: Refs; onClose: () => void; onSaved: () => void;
+function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }: {
+  def: MasterDef; existing: MasterRecord | null; copyOf?: MasterRecord | null; refs: Refs; onClose: () => void; onSaved: () => void; onAdded?: () => void;
 }) {
   const [data, setData] = useState<Row>(() => structuredClone(existing?.data ?? (copyOf ? { ...copyOf.data, [def.nameKey]: `${text(copyOf.data[def.nameKey])} (copy)` } : {})));
+  const [status, setStatus] = useState<'active' | 'inactive'>(existing?.status ?? 'active');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<string[]>([]);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [round, setRound] = useState(0);
+  const reduce = useReducedMotion();
+  const Icon = MASTER_ICON[def.kind];
+  const title = existing ? `Edit ${def.singular}` : copyOf ? `Copy ${def.singular}` : `Add ${def.singular}`;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
   const rowsOf = (key: string): Row[] => (Array.isArray(data[key]) ? data[key] as Row[] : []);
   const setRows = (key: string, rows: Row[]) => setData(previous => ({ ...previous, [key]: rows }));
 
-  const submit = async () => {
+  const submit = async (another = false) => {
+    // Point at the empty required boxes here; the server checks everything again on save.
+    const empty = def.fields.filter(field => field.required && field.type !== 'checkbox' && text(data[field.key]).trim() === '');
+    setMissing(empty.map(field => field.key)); setSaved(null);
+    if (empty.length) { setError(`Fill in: ${empty.map(field => field.label).join(', ')}.`); return; }
     setBusy(true); setError(null);
     try {
-      if (existing) await api.updateMaster(def.kind, existing.id, { data });
-      else await api.createMaster(def.kind, { data });
-      onSaved();
+      const body = def.hasStatus ? { data, status } : { data };
+      const record = existing ? await api.updateMaster(def.kind, existing.id, body) : await api.createMaster(def.kind, body);
+      if (another) {
+        // Keep the window open for the next one: clear the boxes, keep the status, say what was saved.
+        setSaved(`${record.code ?? text(record.data[def.nameKey])} saved.`); setData({}); setRound(count => count + 1); onAdded?.();
+      } else onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'That did not save.');
     } finally { setBusy(false); }
   };
 
   return (
-    <Modal show onClose={onClose} size="6xl">
-      <ModalHeader className="border-[var(--line)] [&>h3]:text-[16px] [&>h3]:font-semibold">
-        {existing ? `Edit ${def.singular}` : copyOf ? `Copy ${def.singular}` : `Add ${def.singular}`}
-      </ModalHeader>
-      <ModalBody className="bg-[var(--surface-2)]">
-        <form className="m-form" onSubmit={event => { event.preventDefault(); void submit(); }}>
-          {def.code && (
-            <p className="m-readonly">
-              {def.code.label}
-              {existing?.code ? <span className="m-code">{existing.code}</span> : <span>is assigned automatically when you save.</span>}
-            </p>
+    <motion.div className="m-import-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+      onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      <motion.div className="m-record" role="dialog" aria-modal="true" aria-label={title}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 26 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 14 }} transition={{ type: 'spring', stiffness: 320, damping: 28 }}>
+        <header>
+          <span className="master-icon"><Icon aria-hidden="true" /></span>
+          <div className="m-record-title">
+            <h2><Rise by="letter" text={title} /></h2>
+            {def.code && <p>{existing?.code ? <><span>{def.code.label}</span><span className="m-code">{existing.code}</span></> : `${def.code.label} is assigned automatically when you save.`}</p>}
+          </div>
+          {def.hasStatus && (
+            <button type="button" role="switch" aria-checked={status === 'active'} className="m-switch" title="Active records can be chosen in other forms; inactive ones are kept but hidden from choices."
+              onClick={() => setStatus(status === 'active' ? 'inactive' : 'active')}>
+              <span className="m-switch-track"><motion.span layout className="m-switch-knob" transition={{ type: 'spring', stiffness: 500, damping: 32 }} /></span>
+              {status === 'active' ? 'Active' : 'Inactive'}
+            </button>
           )}
-          {sectionsOf(def).map(section => (
-            <section key={section.title} className="m-form-section">
+          <button type="button" className="m-icon-btn" aria-label="Close" disabled={busy} onClick={onClose}><HiX aria-hidden="true" /></button>
+        </header>
+        <form key={round} className="m-form m-record-body" noValidate onSubmit={event => { event.preventDefault(); void submit(); }}>
+          {sectionsOf(def).map((section, at) => (
+            <motion.section key={section.title} className="m-form-section" initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.08 + at * 0.06, duration: 0.3, ease: 'easeOut' }}>
               <h4 className="m-section-title">{section.title}</h4>
               <div className="m-form-grid">
                 {section.fields.map(field => (
-                  <div key={field.key} className={`m-field ${field.type === 'textarea' ? 'wide' : ''}`}>
+                  <div key={field.key} className={`m-field ${field.type === 'textarea' || field.type === 'file' ? 'wide' : ''}`} data-invalid={missing.includes(field.key) && text(data[field.key]).trim() === ''}>
                     <label htmlFor={`f-${field.key}`}>{field.label}{field.money && ' (₹)'}{field.required && <span className="req"> *</span>}</label>
                     <FieldInput id={`f-${field.key}`} field={field} value={data[field.key]} refs={refs}
                       onChange={value => setData(previous => ({ ...previous, [field.key]: value }))} />
                   </div>
                 ))}
               </div>
-            </section>
+            </motion.section>
           ))}
           {(def.groups ?? []).map(group => (
             <section key={group.key} className="m-form-section">
@@ -171,12 +200,16 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved }: {
           {error && <Callout tone="warn" title="That did not save">{error}</Callout>}
           <button type="submit" hidden />
         </form>
-      </ModalBody>
-      <ModalFooter className="justify-end border-[var(--line)] bg-[var(--surface-1)]">
-        <button type="button" className="m-btn quiet" onClick={onClose}>Cancel</button>
-        <button type="button" className="m-btn primary" onClick={() => void submit()} disabled={busy}>{busy ? 'Saving…' : existing ? 'Save changes' : `Save ${def.singular}`}</button>
-      </ModalFooter>
-    </Modal>
+        <footer>
+          <AnimatePresence>
+            {saved && <motion.span key={saved} className="m-saved" role="status" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}><HiOutlineCheckCircle aria-hidden="true" />{saved} Add the next one.</motion.span>}
+          </AnimatePresence>
+          <button type="button" className="m-btn quiet" disabled={busy} onClick={onClose}>{saved ? 'Close' : 'Cancel'}</button>
+          {!existing && onAdded && <button type="button" className="m-btn" disabled={busy} onClick={() => void submit(true)}>Save and add another</button>}
+          <button type="button" className="m-btn primary" onClick={() => void submit()} disabled={busy}>{busy ? 'Saving…' : existing ? 'Save changes' : `Save ${def.singular}`}</button>
+        </footer>
+      </motion.div>
+    </motion.div>
   );
 }
 
@@ -570,10 +603,13 @@ function MasterList({ kind }: { kind: MasterKind }) {
           onEdit={() => setEditing(viewed)}
           {...(hasBom ? { onCopy: () => { setViewing(null); setCopying(viewed); }, onBom: () => downloadBom(viewed) } : {})} />
       )}
-      {copying && <RecordDialog def={def} existing={null} copyOf={copying} refs={refs}
-        onClose={() => setCopying(null)} onSaved={() => { setCopying(null); void refresh(); }} />}
-      {editing && <RecordDialog def={def} existing={editing === 'new' ? null : editing} refs={refs}
-        onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }} />}
+      <AnimatePresence>
+        {copying && <RecordDialog key="copy" def={def} existing={null} copyOf={copying} refs={refs}
+          onClose={() => setCopying(null)} onSaved={() => { setCopying(null); void refresh(); }} />}
+        {editing && <RecordDialog key="edit" def={def} existing={editing === 'new' ? null : editing} refs={refs}
+          onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }}
+          {...(editing === 'new' ? { onAdded: () => void refresh() } : {})} />}
+      </AnimatePresence>
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />
       <ImportDialog def={def} open={importing} onClose={() => setImporting(false)} onImported={() => void refresh()}
         onFormat={() => download([], `${fileName(def.singular)}_format.xlsx`)} />

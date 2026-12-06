@@ -48,7 +48,7 @@ async function parseSheet(def: MasterDef, file: File): Promise<Parsed> {
 }
 
 /** Text that rises in piece by piece. Screen readers get the plain sentence. */
-function Rise({ text, by = 'word', delay = 0 }: { text: string; by?: 'word' | 'letter'; delay?: number }) {
+export function Rise({ text, by = 'word', delay = 0 }: { text: string; by?: 'word' | 'letter'; delay?: number }) {
   const reduce = useReducedMotion();
   if (reduce) return <>{text}</>;
   const parts = by === 'letter' ? [...text] : text.split(/(?<= )/);

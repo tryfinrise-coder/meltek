@@ -1,4 +1,4 @@
-/* LT CT reference design. IBM Plex Sans interface; Inter numeric values. */
+/* LT CT reference design. Plus Jakarta Sans interface; Inter numeric values. */
 .reference-shell,
 .calculator-page.workspace-redesign {
   --bg: #f8f5f4; --surface-1: #fff; --surface-2: #faf5f4; --surface-3: #f4ecea;
@@ -9,7 +9,7 @@
   --provisional: var(--brand);
   --studio-accent: var(--brand); --studio-accent-wash: var(--brand-wash);
   --sidebar-bg: #1f1515; --sidebar-text: #f3e6e4; --sidebar-text-2: #b39c99; --sidebar-line: #3a2827; --sidebar-active: #b4231b;
-  --font-body: 'IBM Plex Sans',sans-serif; --font-display: var(--font-body); --font-mono: 'Inter',sans-serif;
+  --font-body: 'Plus Jakarta Sans','Inter',system-ui,sans-serif; --font-display: var(--font-body); --font-mono: 'Inter',sans-serif;
   --chain-geometry: var(--brand); --chain-geometry-bg: var(--brand-wash);
   --chain-electrical: var(--brand); --chain-electrical-bg: var(--brand-wash);
   --chain-costing: var(--brand); --chain-costing-bg: var(--brand-wash);

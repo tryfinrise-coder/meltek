@@ -255,3 +255,16 @@ ON CONFLICT (code) DO NOTHING;
 -- Per-wire layer defaults and per-design winding overrides. Nullable for older snapshots.
 ALTER TABLE wire_gauge ADD COLUMN IF NOT EXISTS layer_pitch_mm numeric;
 ALTER TABLE design ADD COLUMN IF NOT EXISTS winding_configuration jsonb;
+
+-- Material management masters (RM, UOM, SFG, FG, location, vendor, customer, vertical).
+CREATE TABLE IF NOT EXISTS master_record (
+  id         uuid PRIMARY KEY,
+  kind       text NOT NULL,
+  code       text,
+  status     text NOT NULL DEFAULT 'active',
+  data       jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  created_by text
+);
+CREATE INDEX IF NOT EXISTS master_record_kind_idx ON master_record (kind, code);

@@ -43,11 +43,13 @@ export const PERMISSIONS = [
   'customers.edit',
   'customers.delete',
   'users.manage',
+  'master.view',
+  'master.edit',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
 
-const VIEWER: Permission[] = ['designs.view', 'reference.view'];
+const VIEWER: Permission[] = ['designs.view', 'reference.view', 'master.view'];
 
 const ENGINEER: Permission[] = [
   ...VIEWER,
@@ -69,6 +71,7 @@ const APPROVER: Permission[] = [
   // Reference data changes every future calculation, so it sits above the engineer role.
   'reference.edit',
   'customers.delete',
+  'master.edit',
 ];
 
 const ADMIN: Permission[] = [...APPROVER, 'users.manage'];

@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
   type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
+import type { MasterKind, MasterRecord } from '@meltek/schema';
 import type {
   AuditEntry, BomLine, Customer, Design, DesignFilter, ManufacturedResult,
   Session, SettingRow, StoredOption, Store, User, UserWithSecret,
@@ -21,6 +22,7 @@ interface Db {
   audit: AuditEntry[];
   users: UserWithSecret[];
   sessions: Session[];
+  master: MasterRecord[];
 }
 
 /**
@@ -54,12 +56,13 @@ export class JsonStore implements Store {
       // Files written before accounts existed have neither collection.
       this.db.users ??= [];
       this.db.sessions ??= [];
+      this.db.master ??= [];
     } catch {
       this.db = {
         reference: seedReferenceData(),
         settings: defaultSettingRows(),
         customers: [], designs: [], options: [], bom: [], results: [], audit: [],
-        users: [], sessions: [],
+        users: [], sessions: [], master: [],
       };
       await mkdir(dirname(this.file), { recursive: true });
       await this.flush();
@@ -229,6 +232,31 @@ export class JsonStore implements Store {
     return this.write(() => {
       this.db.sessions = this.db.sessions.filter((s) => s.expiresAt > now);
     });
+  }
+
+  /* ── material masters ── */
+
+  async listMaster(kind: MasterKind): Promise<MasterRecord[]> {
+    return this.clone(this.db.master.filter((r) => r.kind === kind));
+  }
+
+  async getMaster(id: string): Promise<MasterRecord | null> {
+    return this.clone(this.db.master.find((r) => r.id === id) ?? null);
+  }
+
+  async saveMaster(records: MasterRecord[]): Promise<void> {
+    return this.write(() => {
+      const index = new Map(this.db.master.map((r, i) => [r.id, i]));
+      for (const record of records) {
+        const at = index.get(record.id);
+        if (at === undefined) { index.set(record.id, this.db.master.length); this.db.master.push(record); }
+        else this.db.master[at] = record;
+      }
+    });
+  }
+
+  async deleteMaster(id: string): Promise<void> {
+    return this.write(() => { this.db.master = this.db.master.filter((r) => r.id !== id); });
   }
 
   /* ── customers ── */

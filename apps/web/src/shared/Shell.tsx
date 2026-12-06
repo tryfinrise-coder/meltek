@@ -7,10 +7,13 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   HiBell, HiChevronDoubleLeft, HiCog, HiKey, HiLogout, HiMenu, HiMoon,
+  HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
   HiRefresh, HiSun, HiX,
 } from 'react-icons/hi';
+import type { IconType } from 'react-icons';
+import { MASTER_ICON } from '../master/icons';
 import { CalculatorStatusContext, type CalculatorStatus } from './CalculatorStatus';
-import { ROLE_LABEL } from '@meltek/schema';
+import { MASTERS, ROLE_LABEL, isMasterKind, type MasterKind } from '@meltek/schema';
 
 import { duration, ease } from './motion';
 import { useCurrentUser, useSignOut } from '../auth/session';
@@ -25,6 +28,36 @@ function initialsOf(name: string): string {
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
   return (parts[0]![0]! + parts[parts.length - 1]![0]!).toUpperCase();
 }
+
+interface NavItem {
+  to: string; label: string; icon: IconType;
+  params?: Record<string, string>; search?: Record<string, string>;
+  match: (path: string, tab: unknown) => boolean;
+}
+const masterItem = (kind: MasterKind, label: string): NavItem =>
+  ({ to: '/master/$kind', params: { kind }, label, icon: MASTER_ICON[kind], match: p => p === `/master/${kind}` });
+
+/** Master sits on top; the design calculator's own pages are grouped below it. */
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  { title: 'Master', items: [
+    { to: '/master', label: 'Overview', icon: HiOutlineViewGrid, match: p => p === '/master' },
+    { to: '/admin', search: { tab: 'accounts' }, label: 'Users', icon: HiOutlineUsers, match: (p, tab) => p.startsWith('/admin') && tab === 'accounts' },
+    masterItem('rm', 'RM Master'),
+    masterItem('uom', 'UOM Master'),
+    masterItem('sfg', 'SFG Master'),
+    masterItem('location', 'Location Master'),
+    masterItem('fg', 'FG Master'),
+    masterItem('vendor', 'Vendor Master'),
+    masterItem('customer', 'Customer Master'),
+    masterItem('vertical', 'Vertical Master'),
+  ] },
+  { title: 'Designs', items: [
+    { to: '/', label: 'Dashboard', icon: HiOutlineHome, match: p => p === '/' },
+    { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new' },
+    { to: '/register', label: 'Designs', icon: HiOutlineCollection, match: p => p.startsWith('/register') || p.startsWith('/designs') },
+    { to: '/admin', label: 'Reference data', icon: HiOutlineDatabase, match: (p, tab) => p.startsWith('/admin') && tab !== 'accounts' },
+  ] },
+];
 
 const EXPANDED = 248;
 const COLLAPSED = 64;
@@ -68,6 +101,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser();
   const { isDrawer } = useViewport();
   const location = useRouterState({ select: s => s.location });
+  const tab = (location.search as { tab?: unknown }).tab;
   const isCalculatorRoute = path === '/calculator' || path === '/design/new';
   const [calculatorStatus, setCalculatorStatus] = useState<CalculatorStatus | null>(null);
 
@@ -177,36 +211,36 @@ export function Shell({ children }: { children: ReactNode }) {
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-2">
-          {expanded && <div className="mb-1 px-2 pt-3 text-[10px] font-medium uppercase tracking-[0.12em]" style={{ color: 'var(--sidebar-text-2)' }}>Menu</div>}
           <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
-            {([
-              { to: '/', label: 'Dashboard', abbr: 'DB', match: (p: string) => p === '/' },
-              { to: '/design/new', label: 'New design', abbr: 'ND', match: (p: string) => p === '/design/new' },
-              { to: '/register', label: 'Designs', abbr: 'DS', match: (p: string) => p.startsWith('/register') || p.startsWith('/designs') },
-              { to: '/admin', label: 'Reference data', abbr: 'RD', match: (p: string) => p.startsWith('/admin') },
-            ] as const).map(item => {
-              const active = item.match(path);
-              const inner = (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  aria-label={item.label}
-                  className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition-colors"
-                  style={{
-                    background: active ? 'var(--sidebar-active)' : undefined,
-                    color: active ? '#fff' : 'var(--sidebar-text)',
-                  }}
-                  aria-current={active ? 'page' : undefined}
-                >
-                  {expanded ? (
-                    <span>{item.label}</span>
-                  ) : (
-                    <span className="mx-auto text-[12px] font-medium" style={{ fontFamily: "'Inter', sans-serif" }}>{item.abbr}</span>
-                  )}
-                </Link>
-              );
-              return expanded ? inner : <Tooltip key={item.to} content={item.label} placement="right">{inner}</Tooltip>;
-            })}
+            {NAV_GROUPS.map(group => (
+              <div key={group.title} className="flex flex-col gap-0.5">
+                {expanded
+                  ? <div className="mb-1 px-2 pt-4 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--sidebar-text-2)' }}>{group.title}</div>
+                  : <div className="mx-2 my-2 border-t border-white/10" aria-hidden="true" />}
+                {group.items.map(item => {
+                  const active = item.match(path, tab);
+                  const inner = (
+                    <Link
+                      key={item.label}
+                      to={item.to}
+                      {...(item.params ? { params: item.params } : {})}
+                      {...(item.search ? { search: item.search } : {})}
+                      aria-label={item.label}
+                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors"
+                      style={{
+                        background: active ? 'var(--sidebar-active)' : undefined,
+                        color: active ? '#fff' : 'var(--sidebar-text)',
+                      }}
+                      aria-current={active ? 'page' : undefined}
+                    >
+                      <item.icon className={`h-[18px] w-[18px] flex-none ${expanded ? '' : 'mx-auto'}`} aria-hidden="true" />
+                      {expanded && <span>{item.label}</span>}
+                    </Link>
+                  );
+                  return expanded ? inner : <Tooltip key={item.label} content={item.label} placement="right">{inner}</Tooltip>;
+                })}
+              </div>
+            ))}
           </nav>
 
           {isCalculatorRoute && (
@@ -298,6 +332,8 @@ function BreadcrumbForPath({ path }: { path: string }) {
   else if (path.startsWith('/designs/')) { crumbs.push({ label: 'Designs', to: '/register' }); crumbs.push({ label: 'Design detail' }); }
   else if (path === '/register') crumbs.push({ label: 'Designs' });
   else if (path === '/admin') crumbs.push({ label: 'Reference data' });
+  else if (path === '/master') { crumbs.push({ label: 'Master' }); crumbs.push({ label: 'Overview' }); }
+  else if (path.startsWith('/master/')) { const kind = path.slice(8); crumbs.push({ label: 'Master' }); crumbs.push({ label: isMasterKind(kind) ? MASTERS[kind].title : 'Master' }); }
   return (
     <nav className="flex items-center gap-1.5 text-[13px]" aria-label="Breadcrumb">
       {crumbs.map((c, i) => (
@@ -338,7 +374,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
           </button>
         )}
         <BreadcrumbForPath path={path} />
-        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : 'Design details'}</span>}
+        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
         {isDesignRoute && (
           <div className="workspace-ct-tabs hidden h-full sm:flex">
             <button type="button" className="font-semibold">LT CT</button>

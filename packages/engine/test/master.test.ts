@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { cleanMasterData, masterRefValue, masterUses, nextMasterCode, type MasterRecord } from '@meltek/schema';
+
+describe('material masters', () => {
+  it('numbers the next code after the highest existing one', () => {
+    expect(nextMasterCode('rm', ['RM-1583', 'rm-0002', 'RM-abc', ''])).toBe('RM-1584');
+    expect(nextMasterCode('vendor', [])).toBe('VEND0001');
+    expect(nextMasterCode('uom', ['x'])).toBeNull();
+  });
+  it('keeps only defined fields, converts numbers and reports every problem', () => {
+    const ok = cleanMasterData('sfg', { itemName: ' Core ', hsn: '8504', qualityInspection: 'Required', location: 'CS - 1 - 1', basePrice: '1,250.5', gstPercent: 18, moq: 1, uom: 'Nos', hack: 1, components: [{ item: 'RM-0001', quantity: '2' }] });
+    expect(ok.errors).toEqual([]);
+    expect(ok.data).toEqual({ itemName: 'Core', hsn: '8504', qualityInspection: 'Required', location: 'CS - 1 - 1', basePrice: 1250.5, gstPercent: 18, moq: 1, uom: 'Nos', components: [{ item: 'RM-0001', quantity: 2 }] });
+    const bad = cleanMasterData('rm', { itemName: '', moq: -1, qualityInspection: 'Maybe' });
+    expect(bad.errors).toContain('Item Name is required.');
+    expect(bad.errors).toContain('MOQ must be a number, zero or more.');
+    expect(bad.errors.some(e => e.startsWith('Quality Inspection must be one of'))).toBe(true);
+  });
+  it('refers to locations and units by their visible name and to items by code', () => {
+    expect(masterRefValue({ kind: 'location', code: 'LOC-001', data: { storeNo: 'CS', rackNo: 'ROW-1', binNo: 1 } })).toBe('CS - ROW-1 - 1');
+    expect(masterRefValue({ kind: 'uom', code: null, data: { name: 'NUMBERS', description: 'Nos' } })).toBe('Nos');
+    expect(masterRefValue({ kind: 'rm', code: 'RM-0001', data: { itemName: 'Core' } })).toBe('RM-0001');
+  });
+});
+
+describe('masterUses', () => {
+  const rec = (kind: MasterRecord['kind'], code: string | null, data: Record<string, unknown>): MasterRecord =>
+    ({ id: `${kind}-${code ?? data.name}`, kind, code, status: 'active', data, createdAt: '', updatedAt: '', createdBy: null });
+  const nos = rec('uom', null, { name: 'NOS', description: 'Nos' });
+  const rm = rec('rm', 'RM-0001', { itemName: 'Core', stockUom: 'Nos', purchaseUom: 'Kg' });
+  const sfg = rec('sfg', 'SFG-001', { itemName: 'Wound core', uom: 'Kg', components: [{ item: 'RM-0001', quantity: 1 }] });
+
+  it('finds a record used in a main field and in a sub-list, and nothing for an unused one', () => {
+    expect(masterUses(nos, [nos, rm, sfg]).map((r) => r.code)).toEqual(['RM-0001']);
+    expect(masterUses(rm, [nos, rm, sfg]).map((r) => r.code)).toEqual(['SFG-001']);
+    expect(masterUses(sfg, [nos, rm, sfg])).toEqual([]);
+  });
+});

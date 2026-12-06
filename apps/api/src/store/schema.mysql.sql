@@ -263,3 +263,16 @@ ALTER TABLE design ADD COLUMN winding_configuration JSON;
 -- Preserve evaluated low-flux points without rounding them outside curve coverage.
 ALTER TABLE bh_point MODIFY COLUMN flux_density_t DECIMAL(30,20) NOT NULL;
 ALTER TABLE bh_point MODIFY COLUMN magnetising_at_cm DECIMAL(30,20);
+
+-- Material management masters (RM, UOM, SFG, FG, location, vendor, customer, vertical).
+CREATE TABLE IF NOT EXISTS master_record (
+  id         CHAR(36) PRIMARY KEY,
+  kind       VARCHAR(20) NOT NULL,
+  code       VARCHAR(40),
+  status     VARCHAR(10) NOT NULL DEFAULT 'active',
+  data       JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_by VARCHAR(320),
+  INDEX master_record_kind_idx (kind, code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

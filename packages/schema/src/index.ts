@@ -3,6 +3,7 @@ import { engineeringSpecSchema } from './engineering.js';
 export * from './engineering.js';
 
 export * from './auth.js';
+export * from './master.js';
 
 /**
  * @meltek/schema - zod schemas shared across the client/server boundary.

@@ -1,0 +1,334 @@
+/**
+ * Material management masters. One definition per master drives the list columns, the
+ * form, the Excel import/export and the server-side validation, so they cannot drift apart.
+ */
+
+export const MASTER_KINDS = ['rm', 'uom', 'sfg', 'location', 'fg', 'vendor', 'customer', 'vertical'] as const;
+export type MasterKind = (typeof MASTER_KINDS)[number];
+
+export interface MasterField {
+  key: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'select' | 'checkbox' | 'ref';
+  required?: boolean;
+  /** Fixed choices for `select`. */
+  options?: readonly string[];
+  /** For `ref`: the master whose records are offered. Several kinds = any of them. */
+  ref?: readonly MasterKind[];
+  /** Shown as a column in the list. */
+  list?: boolean;
+  /** Short column heading when it differs from the form label. */
+  short?: string;
+  /** Starts a new block in the form and the detail panel; later fields join it until the next one. */
+  section?: string;
+  /** A rupee amount. */
+  money?: boolean;
+}
+
+export interface MasterGroup {
+  key: string;
+  label: string;
+  addLabel: string;
+  fields: readonly MasterField[];
+}
+
+export interface MasterDef {
+  kind: MasterKind;
+  title: string;
+  singular: string;
+  /** Automatic code: prefix + zero-padded running number. Absent = no code. */
+  code?: { label: string; prefix: string; pad: number };
+  /** The field that names the record in dropdowns and search. */
+  nameKey: string;
+  hasStatus: boolean;
+  /** Show Created At / Updated At / Created By in the list. */
+  showAudit?: boolean;
+  fields: readonly MasterField[];
+  groups?: readonly MasterGroup[];
+}
+
+const QI = ['Required', 'Not-required'] as const;
+const NOB = ['JOB WORK', 'TRANSPORT', 'MANUFACTURER', 'SUPPLIER', 'EQUIPMENT SUPPLIER', 'SERVICE PROVIDER', 'DEPARTMENT', 'OTHERS'] as const;
+
+const contact: readonly MasterField[] = [
+  { key: 'person', label: 'Contact Person', type: 'text' },
+  { key: 'designation', label: 'Designation', type: 'text' },
+  { key: 'phone', label: 'Phone', type: 'text' },
+  { key: 'email', label: 'Email', type: 'text' },
+];
+
+const consumed: MasterGroup = {
+  key: 'components', label: 'List of Consumed Components', addLabel: 'Add component',
+  fields: [
+    { key: 'item', label: 'Consumed Item', type: 'ref', ref: ['rm', 'sfg'], required: true },
+    { key: 'quantity', label: 'Quantity', type: 'number', required: true },
+  ],
+};
+
+export const MASTERS: Record<MasterKind, MasterDef> = {
+  rm: {
+    kind: 'rm', title: 'Raw Materials', singular: 'Raw Material', nameKey: 'itemName', hasStatus: true,
+    code: { label: 'SKU Code', prefix: 'RM-', pad: 4 },
+    fields: [
+      { key: 'itemName', label: 'Item Name', type: 'text', required: true, list: true, section: 'Item' },
+      { key: 'description', label: 'Description', type: 'text', list: true },
+      { key: 'hsn', label: 'HSN/SAC', type: 'text', list: true },
+      { key: 'qualityInspection', label: 'Quality Inspection', short: 'Qual. Insp.', type: 'select', options: QI, required: true },
+      { key: 'location', label: 'Location', type: 'ref', ref: ['location'], required: true, list: true, section: 'Stock and pricing' },
+      { key: 'baseQty', label: 'Base Qty', type: 'number', list: true },
+      { key: 'pkgQty', label: 'Pkg Qty', type: 'number', list: true },
+      { key: 'moq', label: 'MOQ', type: 'number', required: true, list: true },
+      { key: 'purchaseUom', label: 'Purchase UOM', short: 'Pur. UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+      { key: 'basePrice', label: 'Base Price', type: 'number', required: true, list: true, money: true },
+      { key: 'gstPercent', label: 'GST %', type: 'number', required: true },
+      { key: 'stockQty', label: 'Stock Qty', type: 'number', list: true },
+      { key: 'stockUom', label: 'Stock UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+    ],
+  },
+  uom: {
+    kind: 'uom', title: 'Units of Measure', singular: 'UOM', nameKey: 'description', hasStatus: false, showAudit: true,
+    fields: [
+      { key: 'name', label: 'Unit Name', type: 'text', required: true, list: true },
+      { key: 'description', label: 'Unit Description', type: 'text', required: true, list: true },
+    ],
+  },
+  sfg: {
+    kind: 'sfg', title: 'Semi Finished Goods (SFG)', singular: 'SFG', nameKey: 'itemName', hasStatus: true,
+    code: { label: 'SKU Code', prefix: 'SFG-', pad: 3 },
+    fields: [
+      { key: 'itemName', label: 'Item Name', type: 'text', required: true, list: true, section: 'Item' },
+      { key: 'description', label: 'Description', type: 'textarea', list: true },
+      { key: 'hsn', label: 'HSN/SAC', type: 'text', required: true },
+      { key: 'qualityInspection', label: 'Quality Inspection', type: 'select', options: QI, required: true },
+      { key: 'location', label: 'Location', type: 'ref', ref: ['location'], required: true, section: 'Stock and pricing' },
+      { key: 'basePrice', label: 'Base Price', short: 'Base Price', type: 'number', required: true, list: true, money: true },
+      { key: 'gstPercent', label: 'GST %', type: 'number', required: true },
+      { key: 'moq', label: 'MOQ', type: 'number', required: true },
+      { key: 'uom', label: 'UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+    ],
+    groups: [consumed],
+  },
+  location: {
+    kind: 'location', title: 'Locations', singular: 'Location', nameKey: 'storeNo', hasStatus: false, showAudit: true,
+    code: { label: 'Location Id', prefix: 'LOC-', pad: 3 },
+    fields: [
+      { key: 'storeNo', label: 'Store No', short: 'Store No.', type: 'text', required: true, list: true },
+      { key: 'rackNo', label: 'Store Rack No', short: 'Store R. No.', type: 'text', required: true, list: true },
+      { key: 'binNo', label: 'Bin No', short: 'Bin No.', type: 'text', required: true, list: true },
+    ],
+  },
+  fg: {
+    kind: 'fg', title: 'Finished Goods (FG)', singular: 'FG', nameKey: 'itemName', hasStatus: true,
+    code: { label: 'SKU Code', prefix: 'FG-', pad: 3 },
+    fields: [
+      { key: 'itemName', label: 'Item Name', type: 'text', required: true, list: true, section: 'Item' },
+      { key: 'description', label: 'Description', type: 'textarea', list: true },
+      { key: 'hsn', label: 'HSN/SAC', type: 'text' },
+      { key: 'qualityInspection', label: 'Quality Inspection', type: 'select', options: QI },
+      { key: 'location', label: 'Location', type: 'ref', ref: ['location'], required: true, section: 'Stock and pricing' },
+      { key: 'gstPercent', label: 'GST %', type: 'number' },
+      { key: 'uom', label: 'UOM', type: 'ref', ref: ['uom'], required: true, list: true },
+    ],
+    groups: [consumed],
+  },
+  vendor: {
+    kind: 'vendor', title: 'Vendors', singular: 'Vendor', nameKey: 'name', hasStatus: true,
+    code: { label: 'Vendor Code', prefix: 'VEND', pad: 4 },
+    fields: [
+      { key: 'name', label: 'Vendor Name', type: 'text', required: true, list: true, section: 'Vendor details' },
+      { key: 'email', label: 'Vendor Email (optional)', type: 'text' },
+      { key: 'natureOfBusiness', label: 'Nature of Business', type: 'select', options: NOB, list: true },
+      { key: 'address', label: 'Address', type: 'text', section: 'Registered address' },
+      { key: 'country', label: 'Country', type: 'text' },
+      { key: 'state', label: 'State', type: 'text' },
+      { key: 'city', label: 'City', type: 'text', list: true },
+      { key: 'postalCode', label: 'Postal Code', type: 'text' },
+      { key: 'gstin', label: 'GSTIN', type: 'text', list: true },
+      { key: 'factoryAddress', label: 'Factory/Store Address', type: 'text', section: 'Factory / store address' },
+      { key: 'factoryCountry', label: 'Factory Country', type: 'text' },
+      { key: 'factoryState', label: 'Factory State', type: 'text' },
+      { key: 'factoryCity', label: 'Factory City', type: 'text' },
+      { key: 'factoryPostalCode', label: 'Factory Postal Code', type: 'text' },
+      { key: 'bankName', label: 'Bank Name', type: 'text', section: 'Bank and commercial terms' },
+      { key: 'branch', label: 'Branch', type: 'text' },
+      { key: 'accountNo', label: 'Account No.', type: 'text' },
+      { key: 'ifsc', label: 'IFSC Code', type: 'text' },
+      { key: 'priceTerms', label: 'Price Terms', type: 'text' },
+      { key: 'paymentTerms', label: 'Payment Terms', type: 'text' },
+    ],
+    groups: [
+      { key: 'contacts', label: 'Contact Persons', addLabel: 'Add contact', fields: [...contact, { key: 'information', label: 'Information', type: 'text' }] },
+      {
+        key: 'materials', label: 'Raw Materials Supplied', addLabel: 'Add raw material',
+        fields: [
+          { key: 'item', label: 'Raw Material', type: 'ref', ref: ['rm'], required: true },
+          { key: 'leadTimeDays', label: 'Lead Time (days)', type: 'number' },
+          { key: 'moqQty', label: 'MOQ Qty', type: 'number' },
+          { key: 'moqUom', label: 'MOQ UOM', type: 'ref', ref: ['uom'] },
+          { key: 'rate', label: 'Rate', type: 'number', money: true },
+          { key: 'preferenceIndex', label: 'Preference Index', type: 'text' },
+        ],
+      },
+    ],
+  },
+  customer: {
+    kind: 'customer', title: 'Customers', singular: 'Customer', nameKey: 'name', hasStatus: true,
+    code: { label: 'Cust. Code', prefix: 'CUST', pad: 4 },
+    fields: [
+      { key: 'name', label: 'Customer Name', short: 'Customer', type: 'text', required: true, list: true, section: 'Customer details' },
+      { key: 'alias', label: 'Alias Name', short: 'Alias', type: 'text', list: true },
+      { key: 'natureOfBusiness', label: 'Nature of Business', short: 'NOB', type: 'text', list: true },
+      { key: 'address', label: 'Address', type: 'text', section: 'Registered address' },
+      { key: 'country', label: 'Country', type: 'text' },
+      { key: 'state', label: 'State', type: 'text' },
+      { key: 'city', label: 'City', type: 'text', list: true },
+      { key: 'postalCode', label: 'Postal Code', type: 'text' },
+      { key: 'gstin', label: 'GSTIN', type: 'text', list: true },
+      { key: 'bankName', label: 'Bank Name', type: 'text', section: 'Bank and commercial terms' },
+      { key: 'branch', label: 'Branch', type: 'text' },
+      { key: 'ifsc', label: 'IFSC Code', type: 'text' },
+      { key: 'agentName', label: 'Agent Name', type: 'text' },
+      { key: 'paymentTerms', label: 'Payment Terms', type: 'text' },
+      { key: 'leadCompetitor', label: 'Lead Competitor', type: 'text' },
+      { key: 'transportationTime', label: 'Transportation Time', type: 'text' },
+      { key: 'madeToStock', label: 'Made to Stock', type: 'checkbox', list: true },
+    ],
+    groups: [
+      { key: 'contacts', label: 'Contact Persons', addLabel: 'Add contact', fields: contact },
+      {
+        key: 'deliveryLocations', label: 'Delivery Locations', addLabel: 'Add delivery location',
+        fields: [
+          { key: 'consigneeName', label: 'Consignee Name', type: 'text' },
+          { key: 'consigneeAddress', label: 'Consignee Address', type: 'text' },
+          { key: 'country', label: 'Country', type: 'text' },
+          { key: 'state', label: 'State', type: 'text' },
+          { key: 'city', label: 'City', type: 'text' },
+          { key: 'pinCode', label: 'Pin Code', type: 'text' },
+          { key: 'gstin', label: 'GSTIN of Consignee', type: 'text' },
+          { key: 'storeIncharge', label: 'Store Incharge', type: 'text' },
+          { key: 'contactNo', label: 'Contact No', type: 'text' },
+          { key: 'email', label: 'Email', type: 'text' },
+        ],
+      },
+      { key: 'items', label: 'Items Mapping', addLabel: 'Add item', fields: [{ key: 'item', label: 'Item', type: 'ref', ref: ['fg', 'sfg'], required: true }] },
+    ],
+  },
+  vertical: {
+    kind: 'vertical', title: 'Vertical Master', singular: 'Vertical', nameKey: 'name', hasStatus: true,
+    fields: [
+      { key: 'name', label: 'Vertical Name', type: 'text', required: true, list: true },
+      { key: 'gstNumber', label: 'GST Number', type: 'text', required: true, list: true },
+      { key: 'address', label: 'Address', type: 'textarea', required: true, list: true },
+      { key: 'poSeriesPrefix', label: 'PO Series Prefix', short: 'PO Series', type: 'text', list: true },
+      { key: 'grnSeriesPrefix', label: 'GRN Series Prefix', short: 'GRN Series', type: 'text', list: true },
+    ],
+  },
+};
+
+export function isMasterKind(value: unknown): value is MasterKind {
+  return MASTER_KINDS.includes(value as MasterKind);
+}
+
+export type MasterData = Record<string, unknown>;
+
+const MAX_TEXT = 2000;
+const MAX_ROWS = 500;
+
+function cleanFields(fields: readonly MasterField[], input: unknown, where: string, errors: string[]): MasterData {
+  const source = (input && typeof input === 'object' ? input : {}) as MasterData;
+  const out: MasterData = {};
+  for (const field of fields) {
+    const raw = source[field.key];
+    const empty = raw === undefined || raw === null || raw === '';
+    if (field.type === 'checkbox') { out[field.key] = raw === true || raw === 'true' || raw === 'Yes' || raw === 1; continue; }
+    if (empty) {
+      if (field.required) errors.push(`${where}${field.label} is required.`);
+      continue;
+    }
+    if (field.type === 'number') {
+      const n = typeof raw === 'number' ? raw : Number(String(raw).replace(/,/g, ''));
+      if (!Number.isFinite(n) || n < 0) errors.push(`${where}${field.label} must be a number, zero or more.`);
+      else out[field.key] = n;
+      continue;
+    }
+    const text = String(raw).trim().slice(0, MAX_TEXT);
+    if (!text) { if (field.required) errors.push(`${where}${field.label} is required.`); continue; }
+    if (field.type === 'select' && field.options && !field.options.includes(text)) {
+      errors.push(`${where}${field.label} must be one of: ${field.options.join(', ')}.`);
+      continue;
+    }
+    out[field.key] = text;
+  }
+  return out;
+}
+
+/**
+ * Keeps only the fields the master defines, with the right types. Unknown keys are dropped.
+ * Returns the cleaned data and every problem found, in the user's words.
+ */
+export function cleanMasterData(kind: MasterKind, input: unknown): { data: MasterData; errors: string[] } {
+  const def = MASTERS[kind];
+  const errors: string[] = [];
+  const data = cleanFields(def.fields, input, '', errors);
+  const source = (input && typeof input === 'object' ? input : {}) as MasterData;
+  for (const group of def.groups ?? []) {
+    const rows = Array.isArray(source[group.key]) ? (source[group.key] as unknown[]).slice(0, MAX_ROWS) : [];
+    data[group.key] = rows.map((row, index) => cleanFields(group.fields, row, `${group.label}, row ${index + 1}: `, errors));
+  }
+  return { data, errors };
+}
+
+/** RM-0007 after RM-0006; ignores codes that do not follow the pattern. */
+export function nextMasterCode(kind: MasterKind, existingCodes: readonly string[]): string | null {
+  const code = MASTERS[kind].code;
+  if (!code) return null;
+  let max = 0;
+  for (const existing of existingCodes) {
+    if (!existing.toUpperCase().startsWith(code.prefix.toUpperCase())) continue;
+    const n = Number(existing.slice(code.prefix.length));
+    if (Number.isInteger(n) && n > max) max = n;
+  }
+  return code.prefix + String(max + 1).padStart(code.pad, '0');
+}
+
+export interface MasterRecord {
+  id: string;
+  kind: MasterKind;
+  code: string | null;
+  status: 'active' | 'inactive';
+  data: MasterData;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string | null;
+}
+
+const text = (value: unknown): string => (value === undefined || value === null ? '' : String(value));
+
+/**
+ * What a `ref` field stores for this record.
+ * shortcut: UOMs and locations are stored by their visible name so Excel imports match as typed;
+ * renaming one does not update records that already use it. Switch to ids if renames become common.
+ */
+export function masterRefValue(record: Pick<MasterRecord, 'kind' | 'code' | 'data'>): string {
+  if (record.kind === 'uom') return text(record.data.description);
+  if (record.kind === 'location') return [record.data.storeNo, record.data.rackNo, record.data.binNo].map(text).join(' - ');
+  return record.code ?? text(record.data[MASTERS[record.kind].nameKey]);
+}
+
+/** Other records whose dropdown fields point at `target`, so it is not deleted from under them. */
+export function masterUses(target: MasterRecord, records: readonly MasterRecord[]): MasterRecord[] {
+  const value = masterRefValue(target);
+  const points = (fields: readonly MasterField[], row: unknown): boolean =>
+    fields.some((field) => field.type === 'ref' && field.ref?.includes(target.kind) === true
+      && (row as MasterData | null | undefined)?.[field.key] === value);
+  return records.filter((record) => record.id !== target.id && (points(MASTERS[record.kind].fields, record.data)
+    || (MASTERS[record.kind].groups ?? []).some((group) => Array.isArray(record.data[group.key])
+      && (record.data[group.key] as unknown[]).some((row) => points(group.fields, row)))));
+}
+
+/** What the user sees for that choice in a dropdown. */
+export function masterRefLabel(record: Pick<MasterRecord, 'kind' | 'code' | 'data'>): string {
+  if (record.kind === 'uom' || record.kind === 'location') return masterRefValue(record);
+  const name = text(record.data[MASTERS[record.kind].nameKey]);
+  return record.code ? `${record.code} — ${name}` : name;
+}

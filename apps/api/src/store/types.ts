@@ -1,3 +1,4 @@
+import type { MasterKind, MasterRecord } from '@meltek/schema';
 import type { EngineeringSpec } from '@meltek/engine';
 import type {
   Die, ProcessSettings, RankedOption, ReferenceData, SteelGrade, WireGauge,
@@ -231,6 +232,13 @@ export interface Store {
   listResults(designId: string): Promise<ManufacturedResult[]>;
   addResult(result: ManufacturedResult): Promise<void>;
   deleteResult(id: string): Promise<void>;
+
+  /** Material management masters: one generic record per row, shaped by `MASTERS` in @meltek/schema. */
+  listMaster(kind: MasterKind): Promise<MasterRecord[]>;
+  getMaster(id: string): Promise<MasterRecord | null>;
+  /** Inserts new ids and replaces existing ones. */
+  saveMaster(records: MasterRecord[]): Promise<void>;
+  deleteMaster(id: string): Promise<void>;
 
   audit(entry: AuditEntry): Promise<void>;
   listAudit(entityId: string): Promise<AuditEntry[]>;

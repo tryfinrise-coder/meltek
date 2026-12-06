@@ -1,3 +1,4 @@
+import type { MasterKind, MasterRecord } from '@meltek/schema';
 import type { EngineeringSpec } from '@meltek/engine';
 import type { ProcessSettings, ReferenceData } from '@meltek/engine';
 import type { Permission, Role } from '@meltek/schema';
@@ -207,6 +208,17 @@ export const api = {
     ),
 
   createDesign: (body: unknown) => request<Design>('/designs', { method: 'POST', body: JSON.stringify(body) }),
+
+  /* ── material masters ── */
+
+  listMaster: (kind: MasterKind) => request<MasterRecord[]>(`/master/${kind}`),
+  createMaster: (kind: MasterKind, body: { data: unknown; status?: string }) =>
+    request<MasterRecord>(`/master/${kind}`, { method: 'POST', body: JSON.stringify(body) }),
+  updateMaster: (kind: MasterKind, id: string, body: { data?: unknown; status?: string }) =>
+    request<MasterRecord>(`/master/${kind}/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteMaster: (kind: MasterKind, id: string) => requestVoid(`/master/${kind}/${id}`, { method: 'DELETE' }),
+  importMaster: (kind: MasterKind, rows: unknown[]) =>
+    request<{ added: number; updated: number }>(`/master/${kind}/import`, { method: 'POST', body: JSON.stringify({ rows }) }),
 
   patchDesign: (id: string, body: unknown) =>
     request<Design>(`/designs/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),

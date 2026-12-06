@@ -19,6 +19,8 @@ import { validateAdminSearch } from './admin/adminTabs';
 const NewDesign = lazy(() => import('./design/NewDesign').then(module => ({ default: module.NewDesign })));
 const Register = lazy(() => import('./auth/Register').then(module => ({ default: module.Register })));
 const DesignDetail = lazy(() => import('./design/DesignDetail').then(module => ({ default: module.DesignDetail })));
+const MasterHome = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterHome })));
+const MasterPage = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
 
 const rootRoute = createRootRoute({
@@ -37,6 +39,8 @@ const routes = [
   createRoute({ getParentRoute: () => rootRoute, path: '/design/new', validateSearch: (search: Record<string, unknown>): { edit?: string } => (typeof search.edit === 'string' ? { edit: search.edit } : {}), component: NewDesign }),
   createRoute({ getParentRoute: () => rootRoute, path: '/register', component: Register }),
   createRoute({ getParentRoute: () => rootRoute, path: '/designs/$id', component: DesignDetail }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/master', component: MasterHome }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/master/$kind', component: MasterPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/admin', validateSearch: validateAdminSearch, component: Admin }),
 ];
 

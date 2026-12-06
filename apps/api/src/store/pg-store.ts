@@ -8,6 +8,7 @@ import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
   type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
+import type { MasterKind, MasterRecord } from '@meltek/schema';
 import type {
   AuditEntry, BomLine, Customer, Design, DesignFilter, DesignStatus,
   ManufacturedResult, Session, SettingRow, StoredOption, Store, User, UserWithSecret,
@@ -367,6 +368,43 @@ export class PgStore implements Store {
     await this.pool.query('DELETE FROM user_session WHERE expires_at <= now()');
   }
 
+  /* ── material masters ── */
+
+  async listMaster(kind: MasterKind): Promise<MasterRecord[]> {
+    const { rows } = await this.pool.query('SELECT * FROM master_record WHERE kind = $1 ORDER BY code NULLS LAST, created_at', [kind]);
+    return rows.map(toMaster);
+  }
+
+  async getMaster(id: string): Promise<MasterRecord | null> {
+    const { rows } = await this.pool.query('SELECT * FROM master_record WHERE id = $1', [id]);
+    return rows[0] ? toMaster(rows[0]) : null;
+  }
+
+  async saveMaster(records: MasterRecord[]): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      for (const r of records) {
+        await client.query(
+          `INSERT INTO master_record (id, kind, code, status, data, created_at, updated_at, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code, status = EXCLUDED.status, data = EXCLUDED.data, updated_at = EXCLUDED.updated_at`,
+          [r.id, r.kind, r.code, r.status, JSON.stringify(r.data), r.createdAt, r.updatedAt, r.createdBy],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async deleteMaster(id: string): Promise<void> {
+    await this.pool.query('DELETE FROM master_record WHERE id = $1', [id]);
+  }
+
   /* ── customers ── */
 
   async listCustomers(): Promise<Customer[]> {
@@ -625,6 +663,16 @@ function toUser(r: Record<string, unknown>): UserWithSecret {
     createdAt: new Date(r.created_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
     lastSignInAt: r.last_sign_in_at ? new Date(r.last_sign_in_at as string).toISOString() : null,
+  };
+}
+
+function toMaster(r: Record<string, unknown>): MasterRecord {
+  return {
+    id: r.id as string, kind: r.kind as MasterKind, code: (r.code as string | null) ?? null,
+    status: r.status === 'inactive' ? 'inactive' : 'active',
+    data: (typeof r.data === 'string' ? JSON.parse(r.data) : r.data) as Record<string, unknown>,
+    createdAt: new Date(r.created_at as string).toISOString(), updatedAt: new Date(r.updated_at as string).toISOString(),
+    createdBy: (r.created_by as string | null) ?? null,
   };
 }
 

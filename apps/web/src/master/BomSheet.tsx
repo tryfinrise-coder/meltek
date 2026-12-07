@@ -74,7 +74,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
           <thead><tr><th>Level</th><th>SKU Code</th><th>Item Name</th></tr></thead>
           <tbody>
             {nodes.map(node => (
-              <tr key={node.record.id}><td>L{node.level}</td><td>{node.record.code}</td><td style={{ paddingLeft: 8 + node.level * 18 }}>{text(node.record.data.itemName)}</td></tr>
+              <tr key={node.record.id}><td>L{node.level}</td><td>{node.record.code}</td><td>{text(node.record.data.itemName)}</td></tr>
             ))}
           </tbody>
         </table>

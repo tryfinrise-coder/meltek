@@ -216,12 +216,16 @@ export const setupSchema = z.object({
   password: passwordSchema,
 });
 
+/** Companies (Vertical names) an account may work for; empty = all of them. */
+export const companiesSchema = z.array(z.string().trim().min(1).max(120)).max(50).transform(list => [...new Set(list)]);
+
 export const userCreateSchema = z.object({
   name: z.string().min(1, 'Name is required.'),
   email: emailSchema,
   role: roleSchema,
   password: passwordSchema,
   permissions: permissionsSchema.optional(),
+  companies: companiesSchema.optional(),
   customRole: z.string().max(40).nullable().optional(),
 });
 
@@ -231,6 +235,7 @@ export const userUpdateSchema = z.object({
   role: roleSchema.optional(),
   isActive: z.boolean().optional(),
   permissions: permissionsSchema.optional(),
+  companies: companiesSchema.optional(),
   customRole: z.string().max(40).nullable().optional(),
   /** Set by an administrator; the holder should change it at next sign-in. */
   password: passwordSchema.optional(),

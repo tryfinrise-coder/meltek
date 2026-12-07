@@ -2,10 +2,10 @@ import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   jobOrderSchema, nextCode, planCompleteSchema, planIssueSchema, planLines, planSchema, planStatusSchema, round,
-  type MasterKind, type MasterRecord, type PlanData, type StockKind, type StockMove,
+  type MasterKind, type MasterRecord, type PlanData, type StockKind, type StockMove, docInScope, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
-import { actorOf, audit, param, store_, wrap } from '../http.js';
+import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
 import type { Store } from '../store/index.js';
 
 /* shortcut: plans are rows of the generic master table under the private kind 'plan', like GRNs. */
@@ -13,15 +13,15 @@ const PLAN_KIND = 'plan' as unknown as MasterKind;
 
 class Refused extends Error {}
 
-async function getPlan(store: Store, id: string): Promise<MasterRecord & { data: PlanData }> {
+async function getPlan(req: Request, store: Store, id: string): Promise<MasterRecord & { data: PlanData }> {
   const record = await store.getMaster(id);
-  if (!record || record.kind !== PLAN_KIND) throw new Refused('That production plan no longer exists.');
+  if (!record || record.kind !== PLAN_KIND || !docInScope(record, companiesOf(req).allowed)) throw new Refused('That production plan no longer exists.');
   return record as MasterRecord & { data: PlanData };
 }
 
-async function stockItem(store: Store, id: string): Promise<{ id: string; kind: StockKind }> {
+async function stockItem(req: Request, store: Store, id: string): Promise<{ id: string; kind: StockKind }> {
   const item = await store.getMaster(id);
-  if (!item || !['rm', 'sfg', 'fg'].includes(item.kind)) throw new Refused('One of the items no longer exists.');
+  if (!item || !['rm', 'sfg', 'fg'].includes(item.kind) || !masterInScope(item, companiesOf(req).allowed)) throw new Refused('One of the items no longer exists.');
   return { id: item.id, kind: item.kind as StockKind };
 }
 
@@ -44,7 +44,8 @@ export function buildProductionRouter(): Router {
   });
 
   r.get('/production/plans', requirePermission('production.view'), wrap(async (req, res) => {
-    const list = await store_(req).listMaster(PLAN_KIND);
+    const { scope } = companiesOf(req);
+    const list = (await store_(req).listMaster(PLAN_KIND)).filter(record => docInScope(record, scope));
     res.json(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(record => toDoc(record)));
   }));
 
@@ -52,7 +53,10 @@ export function buildProductionRouter(): Router {
     const store = store_(req);
     const body = planSchema.parse(req.body);
     const item = await store.getMaster(body.itemId);
-    if (!item || (item.kind !== 'sfg' && item.kind !== 'fg')) throw new Refused('Choose an SFG or FG item.');
+    if (!item || (item.kind !== 'sfg' && item.kind !== 'fg') || !masterInScope(item, companiesOf(req).allowed)) throw new Refused('Choose an SFG or FG item.');
+    // Every plan belongs to the company chosen in the top bar.
+    const { selected: company } = companiesOf(req);
+    if (!company && (await store.listMaster('vertical')).length) throw new Refused('Choose the company you are working for in the top bar first.');
     if (body.customerId && (await store.getMaster(body.customerId))?.kind !== 'customer') throw new Refused('Choose a customer from the Customer master.');
     // The BOM names components by code; turn them into item ids now, so later master edits do not change this plan.
     const byCode = new Map([...(await store.listMaster('rm')), ...(await store.listMaster('sfg'))].map(record => [record.code, record.id]));
@@ -76,7 +80,7 @@ export function buildProductionRouter(): Router {
       issueCode: `MI-${new Date().getFullYear()}-${code.slice(4)}`, bom, jobOrder: null, issues: [], produced: null, completedAt: null, returned: {}, consumed: {},
     };
     const now = new Date().toISOString();
-    const record: MasterRecord = { id: randomUUID(), kind: PLAN_KIND, code, status: 'active', data: data as unknown as Record<string, unknown>, createdAt: now, updatedAt: now, createdBy: actorOf(req) };
+    const record: MasterRecord = { id: randomUUID(), kind: PLAN_KIND, code, status: 'active', data: { ...data, company } as unknown as Record<string, unknown>, createdAt: now, updatedAt: now, createdBy: actorOf(req) };
     await store.saveMaster([record]);
     await audit(store, 'plan', record.id, 'create', actorOf(req), null, data);
     return res.status(201).json(toDoc(record));
@@ -84,7 +88,7 @@ export function buildProductionRouter(): Router {
 
   r.post('/production/plans/:id/job-order', requirePermission('production.create'), refusing(async (req, res) => {
     const store = store_(req);
-    const record = await getPlan(store, param(req, 'id'));
+    const record = await getPlan(req, store, param(req, 'id'));
     const body = jobOrderSchema.parse(req.body);
     if (record.data.jobOrder) throw new Refused('This plan already has a job order.');
     if (['cancelled', 'completed'].includes(record.data.status)) throw new Refused('This plan is closed.');
@@ -99,7 +103,7 @@ export function buildProductionRouter(): Router {
 
   r.post('/production/plans/:id/status', requirePermission('production.create'), refusing(async (req, res) => {
     const store = store_(req);
-    const record = await getPlan(store, param(req, 'id'));
+    const record = await getPlan(req, store, param(req, 'id'));
     const { status } = planStatusSchema.parse(req.body);
     if (record.data.status === 'completed') throw new Refused('This plan is completed.');
     if (status === 'cancelled' && planLines(record.data).some(line => line.balance > 0)) throw new Refused('Material is still issued to this plan. Record production (returning what is left) instead of cancelling.');
@@ -111,7 +115,7 @@ export function buildProductionRouter(): Router {
 
   r.post('/production/plans/:id/issue', requirePermission('production.issue'), refusing(async (req, res) => {
     const store = store_(req);
-    const record = await getPlan(store, param(req, 'id'));
+    const record = await getPlan(req, store, param(req, 'id'));
     const body = planIssueSchema.parse(req.body);
     const plan = record.data;
     if (!plan.jobOrder) throw new Refused('Create the job order for this plan before issuing material.');
@@ -120,7 +124,7 @@ export function buildProductionRouter(): Router {
     const moves: StockMove[] = [];
     for (const line of body.lines) {
       if (!plan.bom.some(component => component.itemId === line.itemId)) throw new Refused('Only items in this plan\'s BOM can be issued.');
-      const item = await stockItem(store, line.itemId);
+      const item = await stockItem(req, store, line.itemId);
       const note = plan.jobOrder.code;
       moves.push(move(req, item, 'physical', -line.qty, 'issue', plan.issueCode, note), move(req, item, 'wip', line.qty, 'issue', plan.issueCode, note));
     }
@@ -136,7 +140,7 @@ export function buildProductionRouter(): Router {
 
   r.post('/production/plans/:id/complete', requirePermission('production.create'), refusing(async (req, res) => {
     const store = store_(req);
-    const record = await getPlan(store, param(req, 'id'));
+    const record = await getPlan(req, store, param(req, 'id'));
     const body = planCompleteSchema.parse(req.body);
     const plan = record.data;
     if (['cancelled', 'completed'].includes(plan.status)) throw new Refused(`This plan is ${plan.status}.`);
@@ -148,14 +152,14 @@ export function buildProductionRouter(): Router {
     for (const line of lines) {
       const back = body.returns.find(entry => entry.itemId === line.itemId)?.qty ?? 0;
       if (back > line.balance) throw new Refused(`Only ${line.balance} of an item is in WIP to return.`);
-      const item = await stockItem(store, line.itemId);
+      const item = await stockItem(req, store, line.itemId);
       if (back > 0) moves.push(move(req, item, 'wip', -back, 'return', plan.issueCode, 'Returned to store'), move(req, item, 'physical', back, 'return', plan.issueCode, 'Returned to store'));
       const used = round(line.balance - back);
       if (used > 0) moves.push(move(req, item, 'wip', -used, 'production', plan.issueCode, 'Consumed'));
       returned[line.itemId] = round((returned[line.itemId] ?? 0) + back);
       consumed[line.itemId] = round((consumed[line.itemId] ?? 0) + used);
     }
-    moves.push(move(req, await stockItem(store, plan.itemId), 'physical', body.produced, 'production', record.code!, body.note || 'Produced'));
+    moves.push(move(req, await stockItem(req, store, plan.itemId), 'physical', body.produced, 'production', record.code!, body.note || 'Produced'));
     const data: PlanData = { ...plan, status: 'completed', produced: body.produced, completedAt: new Date().toISOString(), returned, consumed };
     await save(store, record, data);
     await store.addStockMoves(moves);

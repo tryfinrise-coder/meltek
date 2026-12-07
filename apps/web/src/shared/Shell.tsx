@@ -13,7 +13,7 @@ import {
   HiOutlineCalculator, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate, HiOutlineChartBar,
   HiOutlineShoppingCart,
 } from 'react-icons/hi';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 import { setCompany, useCompany } from './company';
 import { Avatar } from './Avatar';
@@ -411,9 +411,20 @@ function CompanySwitcher() {
   const canView = usePermission('master.vertical.view');
   const company = useCompany();
   const verticals = useQuery({ queryKey: ['master', 'vertical'], queryFn: () => api.listMaster('vertical'), enabled: canView });
-  const names = (verticals.data ?? []).filter(record => record.status === 'active').map(record => String(record.data.name ?? '')).filter(Boolean);
-  // A company that was renamed, deactivated or deleted falls back to all companies.
-  useEffect(() => { if (verticals.data && company && !names.includes(company)) setCompany(''); }, [verticals.data, company, names]);
+  const user = useCurrentUser();
+  const queryClient = useQueryClient();
+  const allowed = user?.companies?.length ? user.companies : null;
+  const names = allowed ?? (verticals.data ?? []).filter(record => record.status === 'active').map(record => String(record.data.name ?? '')).filter(Boolean);
+  const known = Boolean(allowed || verticals.data);
+  // A company that was renamed, deactivated, deleted or taken away falls back to all; an account with one company always works for it.
+  useEffect(() => {
+    if (!known) return;
+    if (allowed?.length === 1 && company !== allowed[0]) setCompany(allowed[0]!);
+    else if (company && !names.includes(company)) setCompany('');
+  }, [known, allowed, company, names]);
+  // Every list on screen is for the chosen company, so switching fetches them again.
+  const first = useRef(true);
+  useEffect(() => { if (first.current) { first.current = false; return; } void queryClient.invalidateQueries(); }, [company, queryClient]);
   if (!names.length) return null;
   return (
     <Dropdown
@@ -428,11 +439,11 @@ function CompanySwitcher() {
     >
       <DropdownHeader>
         <span className="block text-[13px] font-semibold text-[var(--text)]">Working for</span>
-        <span className="block text-[12px] text-[var(--text-2)]">Master lists show records allowed for this company.</span>
+        <span className="block text-[12px] text-[var(--text-2)]">Masters, stock and documents show this company's records only.</span>
       </DropdownHeader>
-      {['', ...names].map(name => (
+      {(allowed?.length === 1 ? names : ['', ...names]).map(name => (
         <DropdownItem key={name || '__all'} className="company-item" onClick={() => setCompany(name)}>
-          <span className="flex-1 text-left">{name || 'All companies'}</span>
+          <span className="flex-1 text-left">{name || (allowed ? 'All my companies' : 'All companies')}</span>
           {name === company && <HiCheck className="h-4 w-4 text-[var(--brand)]" aria-label="Chosen" />}
         </DropdownItem>
       ))}

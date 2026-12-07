@@ -186,6 +186,7 @@ export function buildAuthRouter(): Router {
       isProtected: false,
       permissions: body.role === 'admin' ? null : body.permissions ?? null,
       customRole: body.role === 'admin' ? null : body.customRole ?? null,
+      companies: body.companies?.length ? body.companies : null,
       createdAt: now,
       updatedAt: now,
       lastSignInAt: null,
@@ -248,6 +249,12 @@ export function buildAuthRouter(): Router {
       account.customRole = body.customRole;
     }
     if (account.role === 'admin') { account.permissions = null; account.customRole = null; }
+    if (body.companies !== undefined) {
+      if (account.isProtected && body.companies.length) {
+        return res.status(409).json({ error: 'The built-in administrator always works for every company.', code: 'PROTECTED_ACCOUNT' });
+      }
+      account.companies = body.companies.length ? body.companies : null;
+    }
     if (body.isActive !== undefined) account.isActive = body.isActive;
     if (body.password) account.passwordHash = await hashPassword(body.password);
     account.updatedAt = new Date().toISOString();
@@ -446,7 +453,7 @@ export async function seedProtectedAdmin(
   }
 }
 
-type AccountShape = { name?: string; email?: string; role?: string; isActive?: boolean; permissions?: string[] | null; customRole?: string | null } | null;
+type AccountShape = { name?: string; email?: string; role?: string; isActive?: boolean; permissions?: string[] | null; customRole?: string | null; companies?: string[] | null } | null;
 
 /** The differences between two saved versions of an account, as people read them. */
 function accountChanges(rawBefore: unknown, rawAfter: unknown): { label: string; from: string; to: string }[] {
@@ -459,6 +466,7 @@ function accountChanges(rawBefore: unknown, rawAfter: unknown): { label: string;
   add('Email', before.email ?? '', after.email ?? '');
   add('Role', before.role ?? '', after.role ?? '');
   add('Custom role', before.customRole ? 'set' : 'none', after.customRole ? (before.customRole && before.customRole !== after.customRole ? 'changed' : 'set') : 'none');
+  add('Companies', before.companies?.length ? before.companies.join(', ') : 'All', after.companies?.length ? after.companies.join(', ') : 'All');
   add('Status', before.isActive === false ? 'Disabled' : 'Active', after.isActive === false ? 'Disabled' : 'Active');
   const was = [...(before.permissions ?? [])].sort().join(); const now = [...(after.permissions ?? [])].sort().join();
   if (was !== now || access(before) !== access(after)) out.push({ label: 'Access', from: access(before), to: access(after) });

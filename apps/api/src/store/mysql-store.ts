@@ -341,9 +341,9 @@ export class MysqlStore implements Store {
 
   async createUser(u: UserWithSecret): Promise<User> {
     await this.pool.execute(
-      `INSERT INTO app_user (id, name, email, password_hash, role, is_active, is_protected, last_sign_in_at, permissions, custom_role)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
-      [u.id, u.name, u.email, u.passwordHash, u.role, u.isActive ? 1 : 0, u.isProtected ? 1 : 0, dt(u.lastSignInAt), u.permissions ? JSON.stringify(u.permissions) : null, u.customRole ?? null],
+      `INSERT INTO app_user (id, name, email, password_hash, role, is_active, is_protected, last_sign_in_at, permissions, custom_role, companies)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [u.id, u.name, u.email, u.passwordHash, u.role, u.isActive ? 1 : 0, u.isProtected ? 1 : 0, dt(u.lastSignInAt), u.permissions ? JSON.stringify(u.permissions) : null, u.customRole ?? null, u.companies?.length ? JSON.stringify(u.companies) : null],
     );
     const { passwordHash: _pw, ...user } = u;
     return user;
@@ -352,9 +352,9 @@ export class MysqlStore implements Store {
   async updateUser(u: UserWithSecret): Promise<User> {
     await this.pool.execute(
       `UPDATE app_user SET name = ?, email = ?, password_hash = ?, role = ?,
-         is_active = ?, last_sign_in_at = ?, is_protected = ?, permissions = ?, custom_role = ?
+         is_active = ?, last_sign_in_at = ?, is_protected = ?, permissions = ?, custom_role = ?, companies = ?
        WHERE id = ?`,
-      [u.name, u.email, u.passwordHash, u.role, u.isActive ? 1 : 0, dt(u.lastSignInAt), u.isProtected ? 1 : 0, u.permissions ? JSON.stringify(u.permissions) : null, u.customRole ?? null, u.id],
+      [u.name, u.email, u.passwordHash, u.role, u.isActive ? 1 : 0, dt(u.lastSignInAt), u.isProtected ? 1 : 0, u.permissions ? JSON.stringify(u.permissions) : null, u.customRole ?? null, u.companies?.length ? JSON.stringify(u.companies) : null, u.id],
     );
     const { passwordHash: _pw, ...user } = u;
     return user;
@@ -753,6 +753,7 @@ function toUser(r: Record<string, unknown>): UserWithSecret {
     isProtected: Boolean(r.is_protected),
     permissions: permissionList(r.permissions),
     customRole: (r.custom_role as string | null) ?? null,
+    companies: permissionList(r.companies) as string[] | null,
     createdAt: new Date(r.created_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
     lastSignInAt: r.last_sign_in_at ? new Date(r.last_sign_in_at as string).toISOString() : null,

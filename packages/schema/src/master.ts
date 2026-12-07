@@ -469,3 +469,22 @@ export function matchesMasterSearch(def: MasterDef, record: Pick<MasterRecord, '
   const haystack = parts.join(' \u0001 ').toLowerCase();
   return words.every(word => haystack.includes(word));
 }
+
+/** The companies a request may see: null = every company. */
+export type CompanyScope = readonly string[] | null;
+
+/**
+ * A master record shows under the companies ticked on it. With a company chosen, a record with
+ * none ticked is hidden. A Vertical shows to the accounts allowed that company.
+ */
+export function masterInScope(record: Pick<MasterRecord, 'kind' | 'data'>, scope: CompanyScope): boolean {
+  if (!scope) return true;
+  if (record.kind === 'vertical') return scope.includes(text(record.data.name));
+  const list = record.data.companies;
+  return Array.isArray(list) && list.some(company => scope.includes(String(company)));
+}
+
+/** A document (GRN, PO, plan…) belongs to the company it was made for. */
+export function docInScope(record: Pick<MasterRecord, 'data'>, scope: CompanyScope): boolean {
+  return !scope || scope.includes(text(record.data.company));
+}

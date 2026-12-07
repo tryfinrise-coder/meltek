@@ -2,10 +2,10 @@ import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   MASTERS, MASTER_KINDS, MASTER_FILE_MAX_BYTES, masterChanges, MASTER_FILE_TYPES, cleanMasterData, isMasterKind, masterRefValue, masterUses,
-  nextMasterCode, type MasterKind, type MasterRecord, can, masterPermission, type MasterAction,
+  nextMasterCode, type MasterKind, type MasterRecord, can, masterPermission, type MasterAction, masterInScope,
 } from '@meltek/schema';
 import type { NextFunction } from 'express';
-import { actorOf, audit, param, store_, wrap } from '../http.js';
+import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
 
 const deny = (res: Response) => res.status(403).json({ error: 'Your account does not have access to do this. Ask an administrator if you need it.', code: 'FORBIDDEN' });
 
@@ -96,18 +96,37 @@ export function buildMasterRouter(): Router {
     // A location is its store, rack and bin together; two bins in one store are different records.
     (kind === 'location' ? masterRefValue({ kind, code: null, data }) : String(data[MASTERS[kind].nameKey] ?? '')).trim().toLowerCase();
 
+  /**
+   * Company ticks: a new record is ticked for the company being worked for. An account limited to some
+   * companies only changes those ticks; ticks for companies it does not work for stay as they were.
+   */
+  const withCompanies = (req: Request, kind: MasterKind, data: Record<string, unknown>, before: Record<string, unknown> | null) => {
+    if (!MASTERS[kind].fields.some(field => field.key === 'companies')) return data;
+    const { allowed, selected } = companiesOf(req);
+    const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+    let next = list(data.companies);
+    if (allowed) next = [...new Set([...next.filter(c => allowed.includes(c)), ...list(before?.companies).filter(c => !allowed.includes(c))])];
+    if (!before && !next.length && selected) next = [selected];
+    if (allowed && !next.some(c => allowed.includes(c))) next.push(selected ?? allowed[0]!);
+    return { ...data, companies: next };
+  };
+  const mine = (req: Request, record: MasterRecord) => masterInScope(record, companiesOf(req).allowed);
+
   r.get('/master/:kind', requireListView, wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
-    res.json(await store_(req).listMaster(kind));
+    const { allowed, scope } = companiesOf(req);
+    // The company list itself only narrows to the account's companies, so the top-bar picker keeps every choice.
+    res.json((await store_(req).listMaster(kind)).filter(record => masterInScope(record, kind === 'vertical' ? allowed : scope)));
   }));
 
   r.post('/master/:kind', requireMaster('create'), wrap(async (req, res) => {
     const kind = masterKind(req, res);
     if (!kind) return;
     const store = store_(req);
-    const { data, errors } = cleanMasterData(kind, req.body?.data);
-    if (errors.length) return res.status(400).json({ error: errors.join(' ') });
+    const cleaned = cleanMasterData(kind, req.body?.data);
+    if (cleaned.errors.length) return res.status(400).json({ error: cleaned.errors.join(' ') });
+    const data = withCompanies(req, kind, cleaned.data, null);
     const existing = await store.listMaster(kind);
     if (existing.some((record) => nameOf(kind, record.data) === nameOf(kind, data))) {
       return res.status(409).json({ error: `Another ${MASTERS[kind].singular} already has that name.` });
@@ -127,13 +146,13 @@ export function buildMasterRouter(): Router {
     if (!kind) return;
     const store = store_(req);
     const existing = await store.getMaster(param(req, 'id'));
-    if (!existing || existing.kind !== kind) return res.status(404).json({ error: `No ${MASTERS[kind].singular} with that id.` });
+    if (!existing || existing.kind !== kind || !mine(req, existing)) return res.status(404).json({ error: `No ${MASTERS[kind].singular} with that id.` });
     // A status-only change (the Active/Inactive switch in the list) sends no data.
     let data = existing.data;
     if (req.body?.data !== undefined) {
       const cleaned = cleanMasterData(kind, req.body.data);
       if (cleaned.errors.length) return res.status(400).json({ error: cleaned.errors.join(' ') });
-      data = cleaned.data;
+      data = withCompanies(req, kind, cleaned.data, existing.data);
       const others = (await store.listMaster(kind)).filter((record) => record.id !== existing.id);
       if (others.some((record) => nameOf(kind, record.data) === nameOf(kind, data))) {
         return res.status(409).json({ error: `Another ${MASTERS[kind].singular} already has that name.` });
@@ -154,7 +173,7 @@ export function buildMasterRouter(): Router {
     if (!kind) return;
     const store = store_(req);
     const existing = await store.getMaster(param(req, 'id'));
-    if (!existing || existing.kind !== kind) return res.status(404).json({ error: `No ${MASTERS[kind].singular} with that id.` });
+    if (!existing || existing.kind !== kind || !mine(req, existing)) return res.status(404).json({ error: `No ${MASTERS[kind].singular} with that id.` });
     const everything = (await Promise.all(MASTER_KINDS.map((k) => store.listMaster(k)))).flat();
     const uses = masterUses(existing, everything);
     if (uses.length) {
@@ -191,10 +210,12 @@ export function buildMasterRouter(): Router {
     let added = 0;
     rows.forEach((raw, index) => {
       const row = (raw && typeof raw === 'object' ? raw : {}) as { code?: unknown; status?: unknown; data?: unknown };
-      const { data, errors } = cleanMasterData(kind, row.data);
-      if (errors.length) { problems.push(`Row ${index + 1}: ${errors.join(' ')}`); return; }
+      const cleaned = cleanMasterData(kind, row.data);
+      if (cleaned.errors.length) { problems.push(`Row ${index + 1}: ${cleaned.errors.join(' ')}`); return; }
       const code = typeof row.code === 'string' && row.code.trim() ? row.code.trim().slice(0, 40) : null;
-      const match = (code ? byCode.get(code.toUpperCase()) : undefined) ?? byName.get(nameOf(kind, data));
+      const match = (code ? byCode.get(code.toUpperCase()) : undefined) ?? byName.get(nameOf(kind, cleaned.data));
+      if (match && !mine(req, match)) { problems.push(`Row ${index + 1}: ${match.code ?? nameOf(kind, cleaned.data)} belongs to a company you do not work for.`); return; }
+      const data = withCompanies(req, kind, cleaned.data, match?.data ?? null);
       if (match) {
         const next = { ...match, data, status: row.status === undefined ? match.status : masterStatus(row.status), updatedAt: now };
         if (masterChanges(MASTERS[kind], match, next).length) changed.push({ before: match, after: next });
@@ -229,7 +250,7 @@ export function buildMasterRouter(): Router {
     if (!kind) return;
     const store = store_(req);
     const record = await store.getMaster(param(req, 'id'));
-    if (!record || record.kind !== kind) return res.status(404).json({ error: 'No such record.' });
+    if (!record || record.kind !== kind || !mine(req, record)) return res.status(404).json({ error: 'No such record.' });
     const users = await store.listUsers();
     const nameOf = new Map(users.map(user => [user.email.toLowerCase(), user.name]));
     const entries = (await store.listAudit(record.id)).filter(entry => entry.entity === `master.${kind}`).reverse().map(entry => {

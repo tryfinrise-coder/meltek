@@ -31,3 +31,16 @@ export const audit = (
 /** Sends a rejected promise to the error handler instead of leaving the request hanging. */
 export const wrap = (fn: (req: Request, res: Response) => Promise<unknown>) =>
   (req: Request, res: Response, next: NextFunction) => { void fn(req, res).catch(next); };
+
+/**
+ * The company side of a request. `allowed`: the account's companies (null = all), checked on every
+ * read and change of one record. `selected`: the company chosen in the top bar (X-Company header),
+ * stamped on new documents. `scope`: what lists show - the chosen company, else everything allowed.
+ */
+export function companiesOf(req: Request): { allowed: string[] | null; selected: string | null; scope: string[] | null } {
+  const allowed = req.user?.companies?.length ? req.user.companies : null;
+  let asked = '';
+  try { asked = decodeURIComponent(String(req.get('x-company') ?? '')).trim(); } catch { /* malformed header: no company chosen */ }
+  const selected = asked && (!allowed || allowed.includes(asked)) ? asked : allowed?.length === 1 ? allowed[0]! : null;
+  return { allowed, selected, scope: selected ? [selected] : allowed };
+}

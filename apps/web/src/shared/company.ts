@@ -21,8 +21,11 @@ export function useCompany(): string {
   return useSyncExternalStore(subscribe, read, () => '');
 }
 
-/** A record with no companies ticked is allowed for every company. */
-export function allowedFor(record: Pick<MasterRecord, 'data'>, company: string): boolean {
+/** With a company chosen, only records ticked for it show; a record with none ticked shows under All companies only. */
+export function allowedFor(record: Pick<MasterRecord, 'kind' | 'data'>, company: string): boolean {
   const companies = record.data.companies;
-  return !company || !Array.isArray(companies) || companies.length === 0 || companies.includes(company);
+  return !company || record.kind === 'vertical' || (Array.isArray(companies) && companies.includes(company));
 }
+
+/** Sent with every API call, so the server returns and stamps this company's data. */
+export const companyHeader = (): Record<string, string> => { const name = read(); return name ? { 'x-company': encodeURIComponent(name) } : {}; };

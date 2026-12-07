@@ -273,6 +273,8 @@ CREATE INDEX IF NOT EXISTS master_record_kind_idx ON master_record (kind, code);
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS permissions jsonb;
 -- Custom role an administrator made (kept as a private master record); NULL = the built-in role alone.
 ALTER TABLE app_user ADD COLUMN IF NOT EXISTS custom_role text;
+-- Companies (Vertical names, JSON list) the account may work for; NULL = all.
+ALTER TABLE app_user ADD COLUMN IF NOT EXISTS companies jsonb;
 
 -- Inventory ledger: every change to stock is one signed row; a balance is a SUM.
 CREATE TABLE IF NOT EXISTS stock_move (

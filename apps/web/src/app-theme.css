@@ -978,3 +978,8 @@ th.r .st-sort {flex-direction:row-reverse;}
 @media (max-width:1000px) {.auth-seal {width:96px;height:96px;top:24px;right:24px;}}
 @media (max-width:760px) {.auth-seal {display:none;}}
 @media (prefers-reduced-motion: reduce) {.auth-seal {transition:none;}}
+
+/* Users dialog: the companies an account works for. */
+.ux-company-pick {display:flex;flex-wrap:wrap;gap:8px;}
+.ux-company-opt {display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-1);font-size:13px;cursor:pointer;}
+.ux-company-opt:has(input:checked) {border-color:var(--brand);background:color-mix(in srgb,var(--brand) 8%,var(--surface-1));}

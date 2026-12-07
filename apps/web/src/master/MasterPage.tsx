@@ -685,8 +685,10 @@ function MasterList({ kind }: { kind: MasterKind }) {
     ]);
   };
 
+  // A BOM shows every component, whichever company is picked in the top bar.
+  const bomItems = refQueries.flatMap((query, i) => (kinds[i] === 'rm' || kinds[i] === 'sfg' ? query.data ?? [] : []));
   const downloadBom = (record: MasterRecord) => {
-    const items = [...(refs.rm ?? []), ...(refs.sfg ?? [])];
+    const items = bomItems;
     const lines = Array.isArray(record.data.components) ? record.data.components as Row[] : [];
     saveWorkbook(`BOM_${text(record.code).replace(/[^a-zA-Z0-9-]+/g, '_')}.xlsx`, [{
       name: 'BOM',
@@ -925,7 +927,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }}
           {...(editing === 'new' ? { onAdded: () => void refresh() } : {})} />}
       </AnimatePresence>
-      {bomOf && <BomSheet record={bomOf} items={[...(refs.rm ?? []), ...(refs.sfg ?? [])]} onClose={() => setBomOf(null)} onExcel={() => downloadBom(bomOf)} />}
+      {bomOf && <BomSheet record={bomOf} items={bomItems} onClose={() => setBomOf(null)} onExcel={() => downloadBom(bomOf)} />}
       <FilterPanel def={def} records={records} filters={filters} shown={filtered.length} open={filtering}
         onChange={next => { setFilters(next); setPage(0); }} onClose={() => setFiltering(false)} />
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />

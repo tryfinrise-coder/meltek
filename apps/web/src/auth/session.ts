@@ -10,6 +10,8 @@ export interface SessionUser {
   isActive: boolean;
   isProtected: boolean;
   permissions?: Permission[] | null;
+  /** Companies they may work for; empty or null = all. */
+  companies?: string[] | null;
   createdAt: string;
   updatedAt: string;
   lastSignInAt: string | null;

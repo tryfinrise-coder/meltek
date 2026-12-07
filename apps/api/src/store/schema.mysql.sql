@@ -281,6 +281,8 @@ CREATE TABLE IF NOT EXISTS master_record (
 ALTER TABLE app_user ADD COLUMN permissions JSON;
 -- Custom role an administrator made (kept as a private master record); NULL = the built-in role alone.
 ALTER TABLE app_user ADD COLUMN custom_role VARCHAR(40);
+-- Companies (Vertical names, JSON list) the account may work for; NULL = all.
+ALTER TABLE app_user ADD COLUMN companies JSON;
 
 -- Inventory ledger: every change to stock is one signed row; a balance is a SUM.
 CREATE TABLE IF NOT EXISTS stock_move (

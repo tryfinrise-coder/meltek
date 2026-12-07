@@ -1,3 +1,4 @@
+import { companyHeader } from './company';
 import type {
   ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCompleteDto, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
   MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, StockRow,
@@ -125,7 +126,7 @@ async function requestVoid(path: string, init?: RequestInit): Promise<void> {
   const res = await fetch(`/api${path}`, {
     ...init,
     credentials: 'same-origin',
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'content-type': 'application/json', ...companyHeader(), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
@@ -139,7 +140,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     // The session cookie identifies the caller. The audit log takes the actor from it
     // server-side, so there is nothing here a client could set to claim another name.
     credentials: 'same-origin',
-    headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+    headers: { 'content-type': 'application/json', ...companyHeader(), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as {
@@ -162,6 +163,8 @@ export interface AccountUser {
   permissions?: Permission[] | null;
   /** Id of a custom role, if they have one. */
   customRole?: string | null;
+  /** Companies (Vertical names) they may work for; empty or null = all. */
+  companies?: string[] | null;
   createdAt: string;
   updatedAt: string;
   lastSignInAt: string | null;

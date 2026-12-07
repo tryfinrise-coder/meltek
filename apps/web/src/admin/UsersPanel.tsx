@@ -3,7 +3,7 @@ import { Modal, ModalBody, ModalFooter } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   HiChevronDown, HiChevronUp, HiOutlineBan, HiOutlineCheckCircle, HiOutlineClipboardCopy, HiOutlineDownload, HiOutlineEye, HiOutlineEyeOff,
-  HiOutlineKey, HiOutlineSearch, HiOutlineUser, HiOutlineMail, HiOutlineIdentification, HiOutlineClock, HiOutlineLockClosed, HiOutlineTable, HiOutlineUserGroup, HiOutlineViewList, HiOutlineShieldCheck, HiLockClosed, HiPencil, HiPlus, HiTrash, HiX,
+  HiOutlineKey, HiOutlineSearch, HiOutlineUser, HiOutlineMail, HiOutlineIdentification, HiOutlineClock, HiOutlineLockClosed, HiOutlineOfficeBuilding, HiOutlineTable, HiOutlineUserGroup, HiOutlineViewList, HiOutlineShieldCheck, HiLockClosed, HiPencil, HiPlus, HiTrash, HiX,
 } from 'react-icons/hi';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { RowMenu } from '../master/RowMenu';
@@ -375,6 +375,9 @@ function UserDialog({
   const [ticks, setTicks] = useState<Permission[]>(() => [...(user?.permissions ?? baseline)]);
   // Saved as the role's ticks (null) unless one differs, so a later change to the role reaches them too.
   const permissions = role === 'admin' || sameSet(ticks, baseline) ? null : ticks;
+  const [companies, setCompanies] = useState<string[]>(user?.companies ?? []);
+  const verticals = useQuery({ queryKey: ['master', 'vertical'], queryFn: () => api.listMaster('vertical') });
+  const companyNames = [...new Set([...(verticals.data ?? []).filter(record => record.status === 'active').map(record => String(record.data.name ?? '')).filter(Boolean), ...companies])];
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -392,9 +395,9 @@ function UserDialog({
     setError(null);
     try {
       if (editing) {
-        await api.updateUser(user!.id, { name: name.trim(), email: email.trim(), role, customRole, permissions, ...(password ? { password } : {}) });
+        await api.updateUser(user!.id, { name: name.trim(), email: email.trim(), role, customRole, permissions, ...(user!.isProtected ? {} : { companies }), ...(password ? { password } : {}) });
       } else {
-        await api.createUser({ name: name.trim(), email: email.trim(), role, customRole, permissions, password });
+        await api.createUser({ name: name.trim(), email: email.trim(), role, customRole, permissions, companies, password });
       }
       onSaved();
       onClose();
@@ -473,6 +476,24 @@ function UserDialog({
                 })}
               </div>
             </section>
+
+            {companyNames.length > 0 && (
+              <section className="ux-sec">
+                <header>
+                  <i className="ux-sec-ic"><HiOutlineOfficeBuilding aria-hidden="true" /></i><b>Companies</b>
+                  <span>{user?.isProtected ? 'The built-in administrator always works for every company.' : 'Tick the companies they work for. None ticked: every company.'}</span>
+                </header>
+                <div className="ux-company-pick" role="group" aria-label="Companies">
+                  {companyNames.map(company => (
+                    <label key={company} className="ux-company-opt">
+                      <input type="checkbox" checked={companies.includes(company)} disabled={user?.isProtected}
+                        onChange={() => setCompanies(list => (list.includes(company) ? list.filter(c => c !== company) : [...list, company]))} />
+                      <span>{company}</span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section className="ux-sec">
               <header>

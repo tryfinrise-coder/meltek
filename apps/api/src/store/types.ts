@@ -22,6 +22,8 @@ export interface User {
   permissions: Permission[] | null;
   /** Id of a custom role (see /roles); null = the built-in role alone. */
   customRole: string | null;
+  /** Companies (Vertical names) this account may work for; null = all. */
+  companies?: string[] | null;
   /** Filled in per request from the custom role; never stored. */
   rolePermissions?: Permission[] | null;
   createdAt: string;

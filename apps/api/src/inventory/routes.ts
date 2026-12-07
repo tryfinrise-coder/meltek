@@ -2,10 +2,10 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   STOCK_BUCKETS, isStockKind, reconMoves, round, stockReconSchema, stockRows,
-  type StockBucket, type StockKind, type StockMove,
+  type StockBucket, type StockKind, type StockMove, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
-import { actorOf, audit, store_, wrap } from '../http.js';
+import { actorOf, audit, companiesOf, store_, wrap } from '../http.js';
 
 /** Inventory: the stock register and stock counts, both read from the one movement ledger. */
 export function buildStockRouter(): Router {
@@ -15,7 +15,8 @@ export function buildStockRouter(): Router {
   r.get('/stock', requirePermission('stock.view'), wrap(async (req, res) => {
     const store = store_(req);
     const kinds = new Map<string, StockKind>();
-    for (const kind of ['rm', 'sfg', 'fg'] as const) for (const item of await store.listMaster(kind)) kinds.set(item.id, kind);
+    const { scope } = companiesOf(req);
+    for (const kind of ['rm', 'sfg', 'fg'] as const) for (const item of await store.listMaster(kind)) if (masterInScope(item, scope)) kinds.set(item.id, kind);
     res.json({ rows: stockRows(await store.stockBalances(), (id) => kinds.get(id) ?? null) });
   }));
 
@@ -24,11 +25,16 @@ export function buildStockRouter(): Router {
     const text = (key: string) => (typeof req.query[key] === 'string' && req.query[key] ? String(req.query[key]) : undefined);
     const limit = Math.min(5000, Math.max(1, Number(text('limit') ?? 500) || 500));
     const to = text('to');
-    res.json(await store_(req).listStockMoves({
+    const store = store_(req);
+    const { scope } = companiesOf(req);
+    const visible = scope && new Set((await Promise.all((['rm', 'sfg', 'fg'] as const).map(kind => store.listMaster(kind)))).flat()
+      .filter(item => masterInScope(item, scope)).map(item => item.id));
+    // shortcut: the limit is applied before the company filter, so a company can get fewer rows than asked; filter in SQL if that matters.
+    res.json((await store.listStockMoves({
       itemId: text('itemId'), refPrefix: text('refPrefix'), from: text('from'),
       // A bare date means the whole of that day.
       to: to && /^\d{4}-\d{2}-\d{2}$/.test(to) ? `${to}T23:59:59.999Z` : to, limit,
-    }));
+    })).filter(move => !visible || visible.has(move.itemId)));
   }));
 
   /** A count: books the difference between the counted and the system quantity in each bucket. */
@@ -36,7 +42,7 @@ export function buildStockRouter(): Router {
     const store = store_(req);
     const body = stockReconSchema.parse(req.body);
     const item = await store.getMaster(body.itemId);
-    if (!item || !isStockKind(item.kind)) return res.status(404).json({ error: 'That item no longer exists.' });
+    if (!item || !isStockKind(item.kind) || !masterInScope(item, companiesOf(req).allowed)) return res.status(404).json({ error: 'That item no longer exists.' });
 
     const history = await store.listStockMoves({ itemId: item.id });
     const current = Object.fromEntries(STOCK_BUCKETS.map((bucket) => [bucket, 0])) as Record<StockBucket, number>;

@@ -1,6 +1,6 @@
 import { allowedFor, useCompany } from '../shared/company';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import {
@@ -116,7 +116,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
   const company = useCompany();
   // A new record starts ticked for the company chosen in the top bar.
   const fresh = (): Row => (company && def.fields.some(field => field.key === 'companies') ? { companies: [company] } : {});
-  const [data, setData] = useState<Row>(() => structuredClone(existing?.data ?? (copyOf ? { ...copyOf.data, [def.nameKey]: `${text(copyOf.data[def.nameKey])} (copy)` } : fresh())));
+  const [data, setData] = useState<Row>(() => structuredClone(existing?.data ?? (copyOf ? { ...copyOf.data } : fresh())));
   const [status, setStatus] = useState<'active' | 'inactive'>(existing?.status ?? 'active');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -171,6 +171,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           <div className="m-record-title">
             <h2><Rise by="letter" text={title} /></h2>
             {def.code && <p>{existing?.code ? <><span>{def.code.label}</span><span className="m-code">{existing.code}</span></> : `${def.code.label} is assigned automatically when you save.`}</p>}
+            {copyOf && <p className="m-copy-note">Copied from {copyOf.code ?? text(copyOf.data[def.nameKey])}. Change the {(def.fields.find(f => f.key === def.nameKey)?.label ?? 'name').toLowerCase()} before saving: two {def.title.toLowerCase()} can't share one.</p>}
           </div>
           {def.hasStatus && (
             <button type="button" role="switch" aria-checked={status === 'active'} className="m-switch" title="Active records can be chosen in other forms; inactive ones are kept but hidden from choices."
@@ -595,10 +596,24 @@ function MasterList({ kind }: { kind: MasterKind }) {
     return at < 0 ? {} : { 'data-fi': at, 'data-last': at === freezeIds.length - 1 || undefined, style: { left: lefts[at] ?? 0 } };
   };
 
+  const dupKey = (record: MasterRecord) => text(record.data[def.nameKey]).toLowerCase().replace(/\(copy\)/g, '').replace(/[^a-z0-9]+/g, '');
+  const duplicates = useMemo(() => {
+    const seen = new Map<string, number>();
+    for (const record of records) { const key = dupKey(record); if (key) seen.set(key, (seen.get(key) ?? 0) + 1); }
+    return new Set(records.filter(record => (seen.get(dupKey(record)) ?? 0) > 1).map(record => record.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [records, def]);
+  const [dupsOnly, setDupsOnly] = useState(false);
+  const mark = (value: string): ReactNode => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length || !value) return value;
+    const pattern = new RegExp(`(${words.map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+    return value.split(pattern).map((part, index) => (index % 2 ? <mark key={index} className="m-hit">{part}</mark> : part));
+  };
   const filtered = useMemo(() => {
-    const rows = records.filter(record => (status === 'all' || record.status === status) && matchesMasterFilters(def, record, filters)
+    const rows = records.filter(record => (!dupsOnly || duplicates.has(record.id)) && (status === 'all' || record.status === status) && matchesMasterFilters(def, record, filters)
       && matchesMasterSearch(def, record, search, searchIn));
-    if (!sort.key) return rows;
+    if (!sort.key) return dupsOnly ? [...rows].sort((a, b) => dupKey(a).localeCompare(dupKey(b))) : rows;
     const valueOf = (record: MasterRecord): unknown => (sort.key === '__code' ? record.code : sort.key === '__status' ? record.status
       : sort.key === '__updated' ? record.updatedAt : sort.key === '__created' ? record.createdAt : record.data[sort.key]);
     return [...rows].sort((a, b) => {
@@ -608,7 +623,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
       const order = typeof x === 'number' && typeof y === 'number' ? x - y : text(x).localeCompare(text(y), 'en', { numeric: true, sensitivity: 'base' });
       return order * sort.dir;
     });
-  }, [records, search, searchIn, status, sort, def, filters]);
+  }, [records, search, searchIn, status, sort, def, filters, dupsOnly, duplicates]);
 
   const columnKey = freezeIds.join() + columns.map(field => field.key).join();
   useLayoutEffect(() => {
@@ -767,6 +782,10 @@ function MasterList({ kind }: { kind: MasterKind }) {
           </div>
           <span className="spacer" />
           <div className="master-actions">
+            <button type="button" className="m-tool m-filter-btn" data-on={dupsOnly} disabled={!duplicates.size && !dupsOnly}
+              title={duplicates.size ? `${duplicates.size} records share a name with another — click to show only them` : 'No duplicate names'}
+              aria-label={`Duplicates${duplicates.size ? `, ${duplicates.size} found` : ''}`} aria-pressed={dupsOnly}
+              onClick={() => setDupsOnly(on => !on)}><HiOutlineDuplicate aria-hidden="true" />{duplicates.size > 0 && <span className="m-badge m-badge-dup">{duplicates.size}</span>}</button>
             <button type="button" className="m-tool m-filter-btn" data-on={filterCount > 0} title={`Filter by columns (${ALT}+F)`} aria-label={`Filters${filterCount ? `, ${filterCount} applied` : ''}`}
               onClick={() => setFiltering(true)}><HiOutlineFilter aria-hidden="true" />{filterCount > 0 && <span className="m-badge">{filterCount}</span>}</button>
             <button type="button" className="m-tool ux-export" disabled={!records.length} title={`Export the rows shown to Excel (${ALT}+E)`} aria-label="Export to Excel"
@@ -813,15 +832,15 @@ function MasterList({ kind }: { kind: MasterKind }) {
               <tbody>{visible.map(record => {
                 const name = text(record.data[def.nameKey]);
                 return (
-                  <tr key={record.id} data-id={record.id}>
-                    {def.code && <td {...freeze('__code')}><span className="m-code-plain">{record.code ?? '—'}</span></td>}
+                  <tr key={record.id} data-id={record.id} className={duplicates.has(record.id) ? 'm-dup' : undefined} title={duplicates.has(record.id) ? 'Another record has the same name' : undefined}>
+                    {def.code && <td {...freeze('__code')}><span className="m-code-plain">{record.code ? mark(record.code) : '—'}</span></td>}
                     {columns.map((field, index) => {
                       const shown = show(field, record.data[field.key], refs);
                       const blank = shown === '—';
                       return (
                         <td key={field.key} data-col={field.key} {...freeze(field.key)} className={field.type === 'number' ? 'right num' : index === 0 || (field.type === 'text' && field.key !== 'hsn') ? 'm-flex' : ''}>
                           {index === 0 ? (
-                            <button type="button" className="m-row-main" title={`${shown} — open details`} onClick={() => setViewing(record.id)}>{shown}</button>
+                            <button type="button" className="m-row-main" title={`${shown} — open details`} onClick={() => setViewing(record.id)}>{mark(shown)}</button>
                           ) : field.type === 'file' && !blank ? <FileIcons files={filesOf(record.data[field.key])} max={2} onOpen={setPreview} />
                             : blank ? <span className="m-muted">{field.multiple ? 'All' : '—'}</span>
                             : field.multiple ? <span className="m-chips">{shown.split(', ').map(item => <span key={item} className="m-chip">{item}</span>)}</span>
@@ -829,7 +848,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
                             : field.ref?.includes('uom') ? <UnitChip unit={shown} />
                             : field.type === 'ref' || field.type === 'select' || field.type === 'checkbox' ? <span className="m-chip">{text(record.data[field.key]) === '' || field.type === 'checkbox' ? shown : text(record.data[field.key])}</span>
                               : field.type === 'number' ? shown
-                                : <span className="m-clip" title={shown}>{shown}</span>}
+                                : <span className="m-clip" title={shown}>{mark(shown)}</span>}
                         </td>
                       );
                     })}

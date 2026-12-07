@@ -604,3 +604,11 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .m-pick input { width: 15px; height: 15px; accent-color: var(--brand); }
 .m-picks-hint { flex-basis: 100%; font-size: 12px; color: var(--muted, #667085); }
 .m-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+
+/* Duplicate names: amber rows with a marker bar; search hits marked in the text. */
+.m-table tbody tr.m-dup, .m-table tbody tr.m-dup:nth-child(even) {background:color-mix(in srgb,#f59e0b 12%,var(--surface-1));}
+.m-table tbody tr.m-dup td:first-child {box-shadow:inset 3px 0 0 #f59e0b;}
+.m-table tbody tr.m-dup:hover {background:color-mix(in srgb,#f59e0b 18%,var(--surface-1));}
+.m-badge-dup {background:#d97706;}
+.m-hit {padding:0 1px;border-radius:3px;background:color-mix(in srgb,#facc15 55%,transparent);color:inherit;}
+.m-record header p.m-copy-note {margin-top:2px;color:#b45309;font-weight:500;}

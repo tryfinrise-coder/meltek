@@ -77,6 +77,8 @@ const consumed: MasterGroup = {
     { key: 'quantity', label: 'Quantity', type: 'number', required: true },
   ],
 };
+// An FG can also be built from other FGs.
+const consumedFg: MasterGroup = { ...consumed, fields: [{ ...consumed.fields[0], ref: ['rm', 'sfg', 'fg'] }, consumed.fields[1]] };
 
 export const MASTERS: Record<MasterKind, MasterDef> = {
   rm: {
@@ -149,7 +151,7 @@ export const MASTERS: Record<MasterKind, MasterDef> = {
       { key: 'uom', label: 'UOM', type: 'ref', ref: ['uom'], required: true, list: true },
       { key: 'companies', label: 'Companies', short: 'Companies', type: 'ref', ref: ['vertical'], multiple: true, list: true, section: 'Companies' },
     ],
-    groups: [consumed],
+    groups: [consumedFg],
   },
   vendor: {
     kind: 'vendor', title: 'Vendors', singular: 'Vendor', nameKey: 'name', hasStatus: true,

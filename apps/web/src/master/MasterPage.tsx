@@ -686,7 +686,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   };
 
   // A BOM shows every component, whichever company is picked in the top bar.
-  const bomItems = refQueries.flatMap((query, i) => (kinds[i] === 'rm' || kinds[i] === 'sfg' ? query.data ?? [] : []));
+  const bomItems = refQueries.flatMap((query, i) => (kinds[i] === 'rm' || kinds[i] === 'sfg' || kinds[i] === 'fg' ? query.data ?? [] : []));
   const downloadBom = (record: MasterRecord) => {
     const items = bomItems;
     const lines = Array.isArray(record.data.components) ? record.data.components as Row[] : [];

@@ -266,8 +266,8 @@ button,a,input,select,summary { -webkit-tap-highlight-color:transparent; }
 .profile-card dd {margin:2px 0 0;font-size:13.5px;font-weight:600;color:var(--text);}
 
 /* Company switcher in the top bar. */
-.bar-company {padding-right:10px;max-width:260px;}
-.bar-company-name {font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.bar-company {padding-right:10px;max-width:none;}
+.bar-company-name {font-size:13px;font-weight:600;white-space:nowrap;}
 .company-menu {min-width:260px;}
 .company-item {gap:10px;font-size:13px;}
 @media (max-width:640px) {.bar-company-name {display:none;}}

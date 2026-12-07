@@ -19,7 +19,7 @@ export function bomTree(root: MasterRecord, items: MasterRecord[]) {
     nodes.push({ record, level });
     for (const line of linesOf(record)) {
       const child = byCode.get(text(line.item));
-      if (child?.kind === 'sfg') walk(child, level + 1);
+      if (child?.kind === 'sfg' || child?.kind === 'fg') walk(child, level + 1);
     }
   };
   walk(root, 0);
@@ -89,7 +89,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
               <tbody>
                 {node.rows.length === 0 && <tr><td colSpan={9} className="bom-empty">No components.</td></tr>}
                 {node.rows.map((row, index) => (
-                  <tr key={index} className={row.item?.kind === 'sfg' ? 'bom-sub' : undefined}>
+                  <tr key={index} className={row.item?.kind === 'sfg' || row.item?.kind === 'fg' ? 'bom-sub' : undefined}>
                     <td>{index + 1}</td><td>{row.code}</td><td>{text(row.item?.data.itemName) || '(not found)'}</td>
                     <td>{text(row.item?.data.description) || '-'}</td><td>{row.item?.kind.toUpperCase() ?? '-'}</td>
                     <td className="right num">{row.qty.toFixed(4)}</td><td className="right num">{money(row.rate)}</td>

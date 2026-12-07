@@ -545,10 +545,10 @@ button.ux-stat:hover {border-color:var(--line-strong);transform:translateY(-1px)
 
 /* Users page: People / Roles switch and the roles section. */
 .uz-section {display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);}
-.uz-section button {display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--text-2);}
+.uz-section button, .uz-section a {display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:9px;font-size:13px;font-weight:600;color:var(--text-2);}
 .uz-section button svg {width:16px;height:16px;}
 .uz-section button span {padding:0 7px;border-radius:999px;font-size:11px;background:var(--surface-3);color:var(--text-3);}
-.uz-section button[aria-selected='true'] {background:var(--surface);color:var(--brand);box-shadow:0 1px 3px #0000001f;}
+.uz-section button[aria-selected='true'], .uz-section a[aria-selected='true'] {background:var(--surface);color:var(--brand);box-shadow:0 1px 3px #0000001f;}
 .uz-role-chip {display:inline-flex;align-items:center;padding:1px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.02em;color:#6d28d9;background:#ede9fe;border:1px solid #ddd6fe;}
 .uz-role-actions {display:flex;gap:4px;}
 .uz-role-actions button {display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;font-size:12px;font-weight:600;color:var(--text-2);background:var(--surface);}
@@ -871,7 +871,7 @@ button.ux-lvl:hover {transform:translateY(-1px);box-shadow:0 2px 6px #0000001a;}
 .inv-head {border-radius:12px;background:var(--surface-1);border:1px solid var(--line);box-shadow:var(--shadow-sm);}
 .inv-head .master-bar {border-bottom:0;min-height:54px;}
 .inv-head .spacer {flex:1;}
-.inv-head .uz-section button {height:30px;}
+.inv-head .uz-section button, .inv-head .uz-section a {height:30px;}
 .st-sort {display:inline-flex;align-items:center;gap:4px;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;cursor:pointer;}
 .st-sort svg {width:12px;height:12px;opacity:.35;}
 .st-sort[data-on] svg {opacity:1;color:var(--brand);}
@@ -888,3 +888,85 @@ th.r .st-sort {flex-direction:row-reverse;}
 .ux-export:disabled {background:#16a34a;opacity:.45;}
 .st-table .st-item {min-width:260px;}
 .ux-tool.ux-icon {width:34px;padding:0;justify-content:center;}
+
+/* Stock register grid: sticky header and item column, banded column groups, compact rows. */
+.st-reg-wrap {overflow:auto;max-height:calc(100vh - 300px);min-height:320px;border-top:1px solid var(--line);}
+.st-reg {border-collapse:separate;border-spacing:0;font-size:12.5px;}
+.st-reg th, .st-reg td {padding:7px 12px;white-space:nowrap;}
+.st-reg thead th {position:sticky;top:0;z-index:2;background:var(--surface-2);border-bottom:1px solid var(--line);}
+.st-reg thead tr + tr th {top:29px;}
+.st-reg .st-band th {height:29px;padding:0 12px;font-size:10px;letter-spacing:.12em;color:var(--text-3);text-align:left;border-bottom:1px solid var(--line);border-left:1px solid var(--line);background:var(--surface-1);}
+.st-reg .st-band th:first-child {border-left:0;}
+.st-reg .st-band th.st-band-alt {background:color-mix(in srgb,#2563eb 6%,var(--surface-1));color:#2563eb;}
+.st-reg td {border-top:0;border-bottom:1px solid var(--line);background:var(--surface-1);}
+.st-reg tbody tr:nth-child(even) td {background:color-mix(in srgb,var(--surface-2) 55%,var(--surface-1));}
+.st-reg tbody tr:hover td {background:color-mix(in srgb,var(--brand) 5%,var(--surface-1));}
+.st-reg tbody tr:hover td.st-stick {box-shadow:inset 3px 0 0 var(--brand),6px 0 8px -6px rgba(0,0,0,.18);}
+.st-reg td.st-alt {background-image:linear-gradient(color-mix(in srgb,#2563eb 4%,transparent),color-mix(in srgb,#2563eb 4%,transparent));}
+.st-reg th.st-key {color:var(--text-1);}
+.st-reg td.st-key {font-weight:700;font-size:13px;background-image:linear-gradient(color-mix(in srgb,#16a34a 5%,transparent),color-mix(in srgb,#16a34a 5%,transparent));}
+.st-reg .st-stick {position:sticky;left:0;z-index:1;box-shadow:6px 0 8px -6px rgba(0,0,0,.18);}
+.st-reg thead .st-stick {z-index:3;}
+.st-reg .st-act {position:sticky;right:0;z-index:1;box-shadow:-6px 0 8px -6px rgba(0,0,0,.14);}
+.st-reg thead .st-act {z-index:3;}
+.st-reg .st-item {min-width:0;width:300px;max-width:300px;}
+.st-reg .st-item b, .st-reg .st-item small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.st-reg .st-item small {display:block;margin-top:1px;}
+.st-code {display:inline-block;margin-right:6px;padding:0 5px;border-radius:4px;background:rgba(127,127,127,.12);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--text-2);}
+.st-loc {display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2);font-size:11.5px;color:var(--text-2);}
+.st-kind {display:inline-block;padding:1px 7px;border-radius:5px;font-size:10.5px;font-weight:700;letter-spacing:.04em;background:color-mix(in srgb,#2563eb 10%,transparent);color:#2563eb;}
+.st-kind.sfg {background:color-mix(in srgb,#d97706 12%,transparent);color:#b45309;}
+.st-kind.fg {background:color-mix(in srgb,#16a34a 12%,transparent);color:#15803d;}
+.st-reg .st-count {height:28px;}
+
+/* Stock register item cell: code, then the full name and description, wrapped and readable. */
+.st-reg td.st-stick {padding-top:10px;padding-bottom:10px;vertical-align:top;}
+.st-reg .st-item {display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:320px;max-width:320px;white-space:normal;}
+.st-reg .st-item .st-code {margin:0;font-size:10.5px;letter-spacing:.02em;}
+.st-reg .st-item b {font-size:13px;font-weight:600;line-height:1.35;color:var(--text-1);overflow:visible;white-space:normal;}
+.st-reg .st-item small {display:block;margin:0;font-size:12px;line-height:1.45;color:var(--text-2);overflow:visible;white-space:normal;}
+.st-reg tbody td {vertical-align:middle;}
+/* KPI cards: clean white cards; colour only in the trend line, the share bar and the change. */
+.st-cards > div {--tone:#2563eb;display:flex;flex-direction:column;padding:12px 14px 10px;border:1px solid var(--line);border-left-width:1px;border-left-color:var(--line);border-radius:12px;background:var(--surface-1);box-shadow:0 1px 2px rgba(16,24,40,.05);}
+.st-cards > div.ok {--tone:#16a34a;border-left-color:var(--line);}
+.st-cards > div.warn {--tone:#dc2626;border-left-color:var(--line);}
+.st-cards > div.hold {--tone:#d97706;border-left-color:var(--line);}
+.st-cards dt {font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text-2);}
+.st-cards dd {margin:4px 0 0;font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.15;color:var(--text-1);}
+.kpis > div {min-height:118px;}
+.kpi-spark {display:block;width:100%;height:30px;margin-top:8px;color:var(--tone);overflow:visible;}
+.kpi-bar {height:6px;margin-top:auto;border-radius:999px;background:color-mix(in srgb,var(--tone) 12%,var(--surface-2));overflow:hidden;}
+.kpi-bar i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 55%,#fff),var(--tone));}
+.kpi-spark + .kpi-foot, .kpi-bar + .kpi-foot {margin-top:6px;}
+.kpi-foot {font-size:11.5px;color:var(--text-2);}
+.kpi-delta {display:inline-flex;align-items:baseline;gap:4px;font-weight:600;color:var(--text-2);}
+.kpi-delta.up {color:#15803d;}
+.kpi-delta.down {color:#b91c1c;}
+.kpi-delta em {font-style:normal;font-weight:400;color:var(--text-3,var(--text-2));}
+
+/* Location: plain text in Calibri (Carlito is its free look-alike on other systems). */
+.st-reg td.st-locc {font-family:Calibri,Carlito,'Segoe UI',sans-serif;font-size:13.5px;color:var(--text-1);letter-spacing:.01em;}
+/* Thinner KPI cards. */
+.st-cards.kpis {gap:8px;padding:10px 16px;}
+.kpis > div {min-height:0;padding:8px 12px 7px;border-radius:10px;}
+.kpis dt {font-size:10.5px;}
+.kpis dd {margin-top:1px;font-size:18px;}
+.kpis .kpi-spark {height:18px;margin-top:4px;}
+.kpis .kpi-bar {height:4px;margin-top:6px;}
+.kpis .kpi-spark + .kpi-foot, .kpis .kpi-bar + .kpi-foot {margin-top:4px;}
+.kpis .kpi-foot {font-size:11px;line-height:1.2;}
+
+/* Stock register: columns and filters menus in the header. */
+.inv-tools .m-menu > summary {position:relative;cursor:pointer;list-style:none;}
+.inv-tools .m-menu > summary::-webkit-details-marker {display:none;}
+.inv-tools .m-menu[open] > summary, .inv-tools summary[data-on] {color:var(--brand);border-color:color-mix(in srgb,var(--brand) 40%,var(--line));background:color-mix(in srgb,var(--brand) 6%,var(--surface));}
+.st-dot {position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--brand);}
+.st-badge {position:absolute;top:-6px;right:-6px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:var(--brand);color:#fff;font-size:10px;font-weight:700;line-height:17px;text-align:center;}
+.st-menu {min-width:240px;max-height:420px;padding:8px;gap:2px;}
+.st-menu-head {display:flex;align-items:center;justify-content:space-between;padding:4px 6px 8px;border-bottom:1px solid var(--line);margin-bottom:4px;font-size:12px;}
+.st-menu-head button {font-size:12px;font-weight:600;color:var(--brand);}
+.st-menu-sub {padding:8px 6px 2px;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--text-3,var(--text-2));}
+.st-filters {width:280px;}
+.st-filters .ux-field {padding:4px 6px;}
+.st-filters select {width:100%;}
+.m-menu-panel.st-menu {max-height:min(520px,70vh);}

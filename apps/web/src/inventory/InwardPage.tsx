@@ -57,7 +57,7 @@ export function InwardPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineTruck} title="Material inward" />
       <section className="ux-card">
         <HeadTools>
@@ -281,7 +281,7 @@ export function IqcPage() {
   const shown = tab === 'pending' ? pending : needing.filter(grn => grn.data.iqc !== 'pending');
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineBadgeCheck} title="IQC">
         <div className="uz-section" role="tablist" aria-label="Section">
           <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setTab('pending')}>Pending <span className="num">{pending.length}</span></button>
@@ -405,7 +405,7 @@ export function ExcessPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineTrendingUp} title="Vendor excess" />
       <section className="ux-card">
         <HeadTools>

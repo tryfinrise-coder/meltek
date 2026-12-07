@@ -137,7 +137,7 @@ export function CompilationPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineCalculator} title="Material compilation" />
       <section className="ux-card">
         <dl className="st-cards">
@@ -265,7 +265,7 @@ export function DraftPoPage() {
   if (!canView) return <NoAccess page="Draft PO" />;
   const open = list.find(row => row.po.id === openId);
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineClipboardCheck} title="Draft PO" />
       {loading ? <Skeleton className="h-24 w-full" /> : <PoTable rows={list} byStatus filters={['all', 'pending', 'partial', 'approved', 'rejected']} onOpen={row => setOpenId(row.po.id)} />}
       {open && <PoDialog row={open} onClose={() => setOpenId(null)} />}
@@ -281,7 +281,7 @@ export function PoPage() {
   if (!canView) return <NoAccess page="PO management" />;
   const open = list.find(row => row.po.id === openId);
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineDocumentDuplicate} title="PO management">
         {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New PO</Button>}
       </InvHero>
@@ -480,7 +480,7 @@ export function PendencyPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineChartBar} title="PO pendency" />
       <section className="ux-card">
         <dl className="st-cards">

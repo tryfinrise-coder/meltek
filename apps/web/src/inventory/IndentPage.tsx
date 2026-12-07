@@ -34,7 +34,7 @@ export function IndentPage() {
   for (const indent of open_) for (const line of indent.data.lines) indented.set(line.itemId, round((indented.get(line.itemId) ?? 0) + line.qty - line.issued));
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineClipboardList} title="Consumable indent">
         <div className="uz-section" role="tablist" aria-label="Section">
           {canCreate && <button type="button" role="tab" aria-selected={section === 'new'} onClick={() => setSection('new')}><HiOutlinePlusCircle aria-hidden="true" />New indent</button>}

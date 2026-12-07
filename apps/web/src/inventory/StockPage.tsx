@@ -1,9 +1,10 @@
 import '../master/master.css';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { useSearch } from '@tanstack/react-router';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  HiOutlineAdjustments, HiOutlineArchive, HiOutlineClipboardCheck, HiOutlineClock, HiOutlineDownload, HiOutlineSearch, HiX,
+  HiOutlineArchive, HiOutlineClipboardCheck, HiOutlineDownload, HiOutlineSearch, HiOutlineFilter, HiOutlineViewBoards, HiX,
 } from 'react-icons/hi';
 import {
   COUNT_BUCKETS, STOCK_BUCKETS, STOCK_BUCKET_LABEL, STOCK_MOVE_LABEL, excessOf, masterRefLabel, planLines, round,
@@ -11,49 +12,58 @@ import {
 } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
 import { usePermission } from '../auth/session';
-import { HeadTools, InvHero, KINDS, useSort, day, fmt, money, nameOf, text, uomOf, useItems, when } from './common';
+import { HeadTools, InvHero, Kpi, ReconTabs, KINDS, useSort, day, fmt, money, nameOf, text, uomOf, useItems, when } from './common';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 
 const EMPTY: Record<StockBucket, number> = { physical: 0, inspection: 0, wip: 0, damaged: 0, lost: 0, rejected: 0 };
-type Section = 'register' | 'count' | 'history';
 type Level = 'all' | 'in' | 'out';
+type Flag = 'reorder' | 'short' | 'iqc' | 'allocated' | 'excess' | 'held' | 'opening';
+const FLAGS: [Flag, string][] = [
+  ['reorder', 'At or below reorder level'], ['short', 'Available below zero'], ['iqc', 'Waiting for IQC'], ['allocated', 'Allocated to plans'],
+  ['excess', 'With vendor excess'], ['held', 'Damaged, lost or rejected'], ['opening', 'With opening stock'],
+];
 
-/** Inventory › Stock: the register, counting stock, and the history of counts. */
-export function StockPage() {
+function useStock() {
   const canView = usePermission('stock.view');
-  const canAdjust = usePermission('stock.adjust');
-  const [section, setSection] = useState<Section>('register');
-  const [ledgerFor, setLedgerFor] = useState<MasterRecord | null>(null);
-  const [countFor, setCountFor] = useState<string>('');
   const { items, byId, loading } = useItems();
   const stock = useQuery({ queryKey: ['stock'], queryFn: api.stock, enabled: canView });
   const rows = useMemo(() => new Map((stock.data?.rows ?? []).map(row => [row.itemId, row])), [stock.data]);
+  return { canView, items, byId, rows, loading: loading || stock.isLoading };
+}
+const noStock = <div className="p-6"><Callout tone="info" title="No access to stock">Ask an administrator to give you the Stock page under Users.</Callout></div>;
 
-  if (!canView) {
-    return <div className="p-6"><Callout tone="info" title="No access to stock">Ask an administrator to give you the Stock page under Users.</Callout></div>;
-  }
-
+/** Inventory › Stock Register. */
+export function StockPage() {
+  const { canView, items, rows, loading } = useStock();
+  const [ledgerFor, setLedgerFor] = useState<MasterRecord | null>(null);
+  if (!canView) return noStock;
   return (
-    <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineArchive} title="Stock Register" count={items.length}>
-        <div className="uz-section" role="tablist" aria-label="Section">
-          <button type="button" role="tab" aria-selected={section === 'register'} onClick={() => setSection('register')}><HiOutlineArchive aria-hidden="true" />Register</button>
-          <button type="button" role="tab" aria-selected={section === 'count'} onClick={() => setSection('count')}><HiOutlineClipboardCheck aria-hidden="true" />Count stock</button>
-          <button type="button" role="tab" aria-selected={section === 'history'} onClick={() => setSection('history')}><HiOutlineClock aria-hidden="true" />History</button>
-        </div>
-      </InvHero>
+    <div className="flex flex-col gap-2">
+      <InvHero icon={HiOutlineArchive} title="Stock Register" count={items.length} />
+      <Register items={items} rows={rows} loading={loading} onOpen={setLedgerFor} />
+      {ledgerFor && <Ledger item={ledgerFor} row={rows.get(ledgerFor.id)} onClose={() => setLedgerFor(null)} />}
+    </div>
+  );
+}
 
-      {section === 'register' && (
-        <Register items={items} rows={rows} loading={loading || stock.isLoading} onOpen={setLedgerFor}
-          onCount={canAdjust ? (item) => { setCountFor(item.id); setSection('count'); } : undefined} />
-      )}
+/** Inventory › Stock Recon.: count an item and fix the system figure; the history of counts. */
+export function ReconPage() {
+  const { canView, items, byId, rows } = useStock();
+  const canAdjust = usePermission('stock.adjust');
+  const search = useSearch({ strict: false }) as { item?: string };
+  const [section, setSection] = useState<'count' | 'history'>('count');
+  const [countFor, setCountFor] = useState<string>(search.item ?? '');
+  const [ledgerFor, setLedgerFor] = useState<MasterRecord | null>(null);
+  if (!canView) return noStock;
+  return (
+    <div className="flex flex-col gap-2">
+      <InvHero icon={HiOutlineClipboardCheck} title="Stock Reconciliation"><ReconTabs current={section} onSection={setSection} /></InvHero>
       {section === 'count' && (canAdjust
         ? <CountForm items={items} rows={rows} itemId={countFor} onItem={setCountFor} />
         : <Callout tone="info" title="Counting needs the Edit tick on Stock">Ask an administrator to tick Edit for Stock under Users.</Callout>)}
       {section === 'history' && <History byId={byId} onOpen={setLedgerFor} />}
-
       {ledgerFor && <Ledger item={ledgerFor} row={rows.get(ledgerFor.id)} onClose={() => setLedgerFor(null)} />}
     </div>
   );
@@ -61,14 +71,27 @@ export function StockPage() {
 
 /* ─────────── register ─────────── */
 
-function Register({ items, rows, loading, onOpen, onCount }: {
+function Register({ items, rows, loading, onOpen }: {
   items: MasterRecord[]; rows: Map<string, StockRow>; loading: boolean;
-  onOpen: (item: MasterRecord) => void; onCount?: (item: MasterRecord) => void;
+  onOpen: (item: MasterRecord) => void;
 }) {
   const [kind, setKind] = useState<StockKind>('rm');
   const [level, setLevel] = useState<Level>('all');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(200);
+  const [hidden, setHidden] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('meltek-stock-cols') ?? '[]') as string[]; } catch { return []; }
+  });
+  const toggleColumn = (key: string) => setHidden(previous => {
+    const next = previous.includes(key) ? previous.filter(k => k !== key) : [...previous, key];
+    try { localStorage.setItem('meltek-stock-cols', JSON.stringify(next)); } catch { /* private mode */ }
+    return next;
+  });
+  const [location, setLocation] = useState('');
+  const [uomFilter, setUomFilter] = useState('');
+  const [flags, setFlags] = useState<Flag[]>([]);
+  const toggleFlag = (flag: Flag) => setFlags(previous => previous.includes(flag) ? previous.filter(f => f !== flag) : [...previous, flag]);
+  const filterCount = (location ? 1 : 0) + (uomFilter ? 1 : 0) + flags.length;
 
   const ofKind = items.filter(item => item.kind === kind);
   const qtyOf = (item: MasterRecord) => rows.get(item.id)?.qty ?? EMPTY;
@@ -94,6 +117,17 @@ function Register({ items, rows, loading, onOpen, onCount }: {
     const physical = qtyOf(item).physical;
     if (level === 'in' && physical <= 0) return false;
     if (level === 'out' && physical > 0) return false;
+    if (location && text(item.data.location) !== location) return false;
+    if (uomFilter && uomOf(item) !== uomFilter) return false;
+    if (flags.length) {
+      const q = qtyOf(item);
+      const test: Record<Flag, boolean> = {
+        reorder: Number(item.data.reorderLevel) > 0 && physical <= Number(item.data.reorderLevel),
+        short: availOf(item) < 0, iqc: q.inspection > 0, allocated: allocOf(item) > 0,
+        excess: (extra.excess.get(item.id) ?? 0) > 0, held: q.damaged + q.lost + q.rejected > 0, opening: extra.opening.has(item.id),
+      };
+      if (!flags.every(flag => test[flag])) return false;
+    }
     const hay = `${item.code ?? ''} ${nameOf(item)} ${text(item.data.description)} ${text(item.data.hsn)} ${text(item.data.location)}`.toLowerCase();
     return words.every(word => hay.includes(word));
   });
@@ -106,7 +140,62 @@ function Register({ items, rows, loading, onOpen, onCount }: {
     open: item => extra.opening.get(item.id)?.qty ?? 0, openAt: item => extra.opening.get(item.id)?.at ?? '',
     last: item => rows.get(item.id)?.lastAt ?? '',
   });
-  const num = (value: number, className = '') => <td className={`r num ${value ? className || 'st-held' : 'st-zero'}`}>{value ? fmt(value) : '—'}</td>;
+  const num = (value: number, className = '') => <td className={`r num ${className.includes('st-alt') ? 'st-alt ' : ''}${value ? className || 'st-held' : 'st-zero'}`}>{value ? fmt(value) : '—'}</td>;
+  // Last 30 days, rebuilt backwards from today's balances by undoing later movements.
+  // shortcut: reads up to 5000 moves of the last 30 days; a busier month would need a server-side daily summary.
+  const since = useMemo(() => new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), []);
+  const recent = useQuery({ queryKey: ['stock', 'moves', 'since', since], queryFn: () => api.stockMoves({ from: since, limit: 5000 }) });
+  const trend = useMemo(() => {
+    if (!recent.data) return null;
+    const physical = new Map(ofKind.map(item => [item.id, qtyOf(item).physical]));
+    const price = new Map(ofKind.map(item => [item.id, Number(item.data.basePrice) || 0]));
+    const moves = recent.data.filter(move => move.bucket === 'physical' && physical.has(move.itemId)).sort((a, b) => b.at.localeCompare(a.at));
+    const days: { inStock: number; out: number; value: number }[] = [];
+    let next = 0;
+    for (let d = 0; d < 30; d++) {
+      const end = new Date(Date.now() - d * 864e5); end.setHours(23, 59, 59, 999);
+      for (; next < moves.length && moves[next]!.at > end.toISOString(); next++) {
+        const move = moves[next]!; physical.set(move.itemId, round((physical.get(move.itemId) ?? 0) - move.qty));
+      }
+      let inStock = 0; let value = 0;
+      for (const [id, qty] of physical) { if (qty > 0) { inStock++; value += qty * (price.get(id) ?? 0); } }
+      days.unshift({ inStock, out: physical.size - inStock, value });
+    }
+    return { inStock: days.map(day => day.inStock), out: days.map(day => day.out), value: days.map(day => day.value) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recent.data, ofKind, rows]);
+  const cols: { key: string; label: string; group: string; head?: string; cell: (item: MasterRecord) => ReactNode }[] = [
+    { key: 'hsn', label: 'HSN/SAC', group: 'Details', cell: item => <td className="st-dim num">{text(item.data.hsn) || '—'}</td> },
+    { key: 'location', label: 'Location', group: 'Details', cell: item => <td className="st-locc">{text(item.data.location) || <span className="st-zero">—</span>}</td> },
+    { key: 'type', label: 'Type', group: 'Details', cell: item => <td className="st-locc">{item.kind.toUpperCase()}</td> },
+    { key: 'uom', label: 'Stk. UOM', group: 'Details', cell: item => <td className="st-dim">{uomOf(item) || '—'}</td> },
+    { key: 'pur', label: 'Pur. UOM', group: 'Purchase', head: 'st-alt', cell: item => <td className="st-dim st-alt">{text(item.data.purchaseUom) || '—'}</td> },
+    { key: 'reorder', label: 'Reorder', group: 'Purchase', head: 'r st-alt', cell: item => num(Number(item.data.reorderLevel) || 0, `st-alt ${qtyOf(item).physical <= (Number(item.data.reorderLevel) || 0) ? 'st-neg' : 'st-dim'}`) },
+    { key: 'moq', label: 'MOQ', group: 'Purchase', head: 'r st-alt', cell: item => num(Number(item.data.moq) || 0, 'st-dim st-alt') },
+    { key: 'pack', label: 'Pack', group: 'Purchase', head: 'r st-alt', cell: item => num(Number(item.data.pkgQty) || 0, 'st-dim st-alt') },
+    { key: 'physical', label: 'Physical', group: 'Stock · in stock UOM', head: 'r st-key', cell: item => { const v = qtyOf(item).physical; return <td className={`r num st-key ${v > 0 ? 'st-pos' : v < 0 ? 'st-neg' : 'st-zero'}`}>{v ? fmt(v) : '0'}</td>; } },
+    { key: 'inspection', label: STOCK_BUCKET_LABEL.inspection, group: 'Stock · in stock UOM', head: 'r', cell: item => num(qtyOf(item).inspection) },
+    { key: 'alloc', label: 'Allocated', group: 'Stock · in stock UOM', head: 'r', cell: item => num(allocOf(item)) },
+    { key: 'avail', label: 'Available', group: 'Stock · in stock UOM', head: 'r st-key', cell: item => { const v = availOf(item); return <td className={`r num st-key ${v < 0 ? 'st-neg' : v > 0 ? 'st-pos' : 'st-zero'}`}>{fmt(v)}</td>; } },
+    { key: 'wip', label: STOCK_BUCKET_LABEL.wip, group: 'Stock · in stock UOM', head: 'r', cell: item => num(qtyOf(item).wip) },
+    { key: 'excess', label: 'Excess', group: 'Stock · in stock UOM', head: 'r', cell: item => num(extra.excess.get(item.id) ?? 0) },
+    { key: 'rejected', label: STOCK_BUCKET_LABEL.rejected, group: 'Stock · in stock UOM', head: 'r', cell: item => num(qtyOf(item).rejected) },
+    { key: 'damaged', label: STOCK_BUCKET_LABEL.damaged, group: 'Stock · in stock UOM', head: 'r', cell: item => num(qtyOf(item).damaged) },
+    { key: 'lost', label: STOCK_BUCKET_LABEL.lost, group: 'Stock · in stock UOM', head: 'r', cell: item => num(qtyOf(item).lost) },
+    { key: 'open', label: 'Opening qty', group: 'Opening', head: 'r st-alt', cell: item => num(extra.opening.get(item.id)?.qty ?? 0, 'st-dim st-alt') },
+    { key: 'openAt', label: 'Opening date', group: 'Opening', head: 'st-alt', cell: item => <td className="st-dim st-alt">{extra.opening.has(item.id) ? day(extra.opening.get(item.id)!.at) : '—'}</td> },
+    { key: 'last', label: 'Last updated', group: '', cell: item => { const last = rows.get(item.id)?.lastAt; return <td className="st-dim">{last ? when(last) : <span className="st-zero">Never counted</span>}</td>; } },
+  ];
+  const visible = cols.filter(col => !hidden.includes(col.key));
+  // Band row: one cell per run of visible columns in the same group.
+  const bands = visible.reduce<{ group: string; span: number }[]>((list, col) => {
+    const lastBand = list[list.length - 1];
+    if (lastBand && lastBand.group === col.group) lastBand.span++; else list.push({ group: col.group, span: 1 });
+    return list;
+  }, []);
+  const locations = [...new Set(ofKind.map(item => text(item.data.location)).filter(Boolean))].sort();
+  const uoms = [...new Set(ofKind.map(item => uomOf(item)).filter(Boolean))].sort();
+  const pct = (part: number, whole: number) => (whole ? (part / whole) * 100 : 0);
   const inStock = ofKind.filter(item => qtyOf(item).physical > 0).length;
   const value = ofKind.reduce((sum, item) => sum + Math.max(0, qtyOf(item).physical) * (Number(item.data.basePrice) || 0), 0);
   const held = ofKind.filter(item => { const q = qtyOf(item); return q.damaged + q.lost + q.rejected > 0; }).length;
@@ -142,13 +231,13 @@ function Register({ items, rows, loading, onOpen, onCount }: {
           </button>
         ))}
       </div>
-      <dl className="st-cards">
-        <div><dt>Items</dt><dd className="num">{ofKind.length}</dd></div>
-        <div className="ok"><dt>In stock</dt><dd className="num">{inStock}</dd></div>
-        <div className="warn"><dt>Zero or below</dt><dd className="num">{ofKind.length - inStock}</dd></div>
-        <div className="hold"><dt>Waiting for IQC</dt><dd className="num">{inIqc}</dd></div>
-        <div className="hold"><dt>Damaged, lost or rejected</dt><dd className="num">{held}</dd></div>
-        <div><dt>Stock value</dt><dd className="num">{money(value)}</dd></div>
+      <dl className="st-cards kpis">
+        <Kpi label="Items" value={ofKind.length} share={pct(ofKind.length, items.length)} foot={`${pct(ofKind.length, items.length).toFixed(0)}% of all stock items`} />
+        <Kpi label="In stock" tone="ok" value={inStock} trend={trend?.inStock} />
+        <Kpi label="Zero or below" tone="warn" value={ofKind.length - inStock} trend={trend?.out} goodWhenUp={false} />
+        <Kpi label="Waiting for IQC" tone="hold" value={inIqc} share={pct(inIqc, ofKind.length)} foot={`${pct(inIqc, ofKind.length).toFixed(1)}% of items`} />
+        <Kpi label="Damaged, lost or rejected" tone="hold" value={held} share={pct(held, ofKind.length)} foot={`${pct(held, ofKind.length).toFixed(1)}% of items`} />
+        <Kpi label="Stock value" value={value} trend={trend?.value} format={money} />
       </dl>
       <HeadTools>
         <label className="ux-search">
@@ -161,41 +250,62 @@ function Register({ items, rows, loading, onOpen, onCount }: {
             <button key={key} type="button" aria-pressed={level === key} onClick={() => setLevel(key)}>{label}</button>
           ))}
         </div>
-        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
+        <details className="m-menu ux-add">
+          <summary className="ux-tool ux-icon" title="Customise columns" aria-label="Customise columns"><HiOutlineViewBoards aria-hidden="true" />{hidden.length > 0 && <span className="st-dot" />}</summary>
+          <div className="m-menu-panel st-menu">
+            <div className="st-menu-head"><b>Columns</b>{hidden.length > 0 && <button type="button" onClick={() => { setHidden([]); try { localStorage.removeItem('meltek-stock-cols'); } catch { /* private mode */ } }}>Show all</button>}</div>
+            {cols.map(col => (
+              <label key={col.key} className="m-check"><input type="checkbox" checked={!hidden.includes(col.key)} onChange={() => toggleColumn(col.key)} />{col.label}</label>
+            ))}
+          </div>
+        </details>
+        <details className="m-menu">
+          <summary className="ux-tool ux-icon" data-on={filterCount > 0 || undefined} title="Filters" aria-label={`Filters${filterCount ? `, ${filterCount} applied` : ''}`}>
+            <HiOutlineFilter aria-hidden="true" />{filterCount > 0 && <span className="st-badge">{filterCount}</span>}
+          </summary>
+          <div className="m-menu-panel st-menu st-filters">
+            <div className="st-menu-head"><b>Filters</b>{filterCount > 0 && <button type="button" onClick={() => { setLocation(''); setUomFilter(''); setFlags([]); }}>Clear all</button>}</div>
+            <label className="ux-field"><span>Location</span>
+              <select className="m-input" value={location} onChange={event => setLocation(event.target.value)}>
+                <option value="">All locations</option>{locations.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </label>
+            <label className="ux-field"><span>Stock UOM</span>
+              <select className="m-input" value={uomFilter} onChange={event => setUomFilter(event.target.value)}>
+                <option value="">All UOMs</option>{uoms.map(name => <option key={name}>{name}</option>)}
+              </select>
+            </label>
+            <span className="st-menu-sub">Show only items</span>
+            {FLAGS.map(([flag, label]) => (
+              <label key={flag} className="m-check"><input type="checkbox" checked={flags.includes(flag)} onChange={() => toggleFlag(flag)} />{label}</label>
+            ))}
+          </div>
+        </details>
+        <button type="button" className="ux-tool ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
       </HeadTools>
 
       {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-        <div className="overflow-x-auto">
-          <table className="ux-table st-table">
+        <div className="st-reg-wrap">
+          <table className="ux-table st-table st-reg">
             <thead>
+              <tr className="st-band">
+                <th className="st-stick" />
+                {bands.map((band, index) => <th key={index} colSpan={band.span} className={band.group === 'Purchase' || band.group === 'Opening' ? 'st-band-alt' : undefined}>{band.group}</th>)}
+              </tr>
               <tr>
-                {th('item', 'Item')}{th('hsn', 'HSN/SAC')}{th('location', 'Location')}{th('type', 'Type')}{th('pur', 'Pur. UOM')}{th('reorder', 'Reorder level', 'r')}{th('moq', 'MOQ', 'r')}{th('pack', 'Pack qty', 'r')}{th('uom', 'Stk. UOM')}
-                {th('physical', 'Physical', 'r')}{th('inspection', STOCK_BUCKET_LABEL.inspection, 'r')}{th('alloc', 'Allocated', 'r')}{th('avail', 'Available', 'r')}
-                {th('wip', STOCK_BUCKET_LABEL.wip, 'r')}{th('excess', 'Excess', 'r')}{th('rejected', STOCK_BUCKET_LABEL.rejected, 'r')}{th('damaged', STOCK_BUCKET_LABEL.damaged, 'r')}{th('lost', STOCK_BUCKET_LABEL.lost, 'r')}
-                {th('open', 'Opening qty', 'r')}{th('openAt', 'Opening date')}{th('last', 'Last updated')}{onCount && <th aria-label="Actions" />}
+                {th('item', 'Item', 'st-stick')}{visible.map(col => th(col.key, col.group === 'Opening' ? (col.key === 'open' ? 'Qty' : 'Date') : col.label, col.head))}
               </tr>
             </thead>
             <tbody>
               {sorted.slice(0, limit).map(item => {
-                const q = qtyOf(item); const last = rows.get(item.id)?.lastAt;
                 return (
                   <tr key={item.id} onClick={() => onOpen(item)} title="Open this item's stock movements">
-                    <td><span className="st-item"><b>{nameOf(item)}</b><small>{item.code}{item.data.description ? ` · ${text(item.data.description)}` : ''}</small></span></td>
-                    <td className="st-dim">{text(item.data.hsn) || '—'}</td>
-                    <td className="st-dim">{text(item.data.location) || '—'}</td>
-                    <td className="st-dim">{item.kind.toUpperCase()}</td>
-                    <td className="st-dim">{text(item.data.purchaseUom) || '—'}</td>
-                    {num(Number(item.data.reorderLevel) || 0, q.physical <= (Number(item.data.reorderLevel) || 0) ? 'st-neg' : 'st-dim')}
-                    {num(Number(item.data.moq) || 0, 'st-dim')}{num(Number(item.data.pkgQty) || 0, 'st-dim')}
-                    <td className="st-dim">{uomOf(item) || '—'}</td>
-                    <td className={`r num ${q.physical > 0 ? 'st-pos' : q.physical < 0 ? 'st-neg' : 'st-zero'}`}>{q.physical ? fmt(q.physical) : '0'}</td>
-                    {num(q.inspection)}{num(allocOf(item))}
-                    <td className={`r num ${availOf(item) < 0 ? 'st-neg' : ''}`}>{fmt(availOf(item))}</td>
-                    {num(q.wip)}{num(extra.excess.get(item.id) ?? 0)}{num(q.rejected)}{num(q.damaged)}{num(q.lost)}
-                    {num(extra.opening.get(item.id)?.qty ?? 0, 'st-dim')}
-                    <td className="st-dim">{extra.opening.has(item.id) ? day(extra.opening.get(item.id)!.at) : '—'}</td>
-                    <td className="st-dim">{last ? when(last) : 'Never counted'}</td>
-                    {onCount && <td><button type="button" className="st-count" onClick={event => { event.stopPropagation(); onCount(item); }}><HiOutlineAdjustments aria-hidden="true" />Count</button></td>}
+                    <td className="st-stick">
+                      <span className="st-item">
+                        <span className="st-code">{item.code}</span><b>{nameOf(item)}</b>{item.data.description ? <small>{text(item.data.description)}</small> : null}
+                      </span>
+                    </td>
+                    {visible.map(col => <Fragment key={col.key}>{col.cell(item)}</Fragment>)}
                   </tr>
                 );
               })}

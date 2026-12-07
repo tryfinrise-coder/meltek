@@ -125,7 +125,7 @@ export function PlansPage() {
   if (!canView) return <NoAccess page="Production plans" />;
   const open = plans.data?.find(plan => plan.id === openId);
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineChip} title="Production plans">
         {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New plan</Button>}
       </InvHero>
@@ -344,7 +344,7 @@ export function IssuePage() {
   if (!canView) return <NoAccess page="Material issue" />;
   const open = plans.data?.find(plan => plan.id === openId);
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineLogout} title="Material issue" />
       <PlanTable plans={plans.data ?? []} loading={plans.isLoading} byId={byId} customerName={customers.name} onOpen={plan => setOpenId(plan.id)} action="Issue" />
       {open && <PlanDialog plan={open} mode="issue" onClose={() => setOpenId(null)} />}
@@ -382,7 +382,7 @@ export function IssuedPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineDocumentText} title="Issued history">
         <div className="uz-section" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === 'plan'} onClick={() => setView('plan')}>Consolidated <span className="num">{issued.length}</span></button>
@@ -463,7 +463,7 @@ export function JobWorkPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
+    <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineUserGroup} title="Job work stock" />
       <section className="ux-card">
         <HeadTools>

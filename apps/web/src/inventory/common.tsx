@@ -1,8 +1,9 @@
 import '../master/master.css';
-import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { HiArrowDown, HiArrowUp, HiSelector, HiX } from 'react-icons/hi';
 import type { IconType } from 'react-icons';
 import type { MasterRecord, StockKind } from '@meltek/schema';
@@ -121,4 +122,59 @@ export function HeadTools({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => setSlot(document.getElementById('inv-tools')), []);
   return slot ? createPortal(children, slot) : null;
+}
+
+/** The tabs of Stock Recon., as in the old system: New Reconciliation · History · Return Challan. */
+export function ReconTabs({ current, onSection }: { current: 'count' | 'history' | 'returns'; onSection?: (section: 'count' | 'history') => void }) {
+  const tab = (key: 'count' | 'history', label: string) => onSection
+    ? <button type="button" role="tab" aria-selected={current === key} onClick={() => onSection(key)}>{label}</button>
+    : <Link to="/inventory/recon" role="tab" aria-selected={false}>{label}</Link>;
+  return (
+    <div className="uz-section" role="tablist" aria-label="Section">
+      {tab('count', 'New Reconciliation')}{tab('history', 'History')}
+      <Link to="/inventory/returns" role="tab" aria-selected={current === 'returns'}>Return Challan</Link>
+    </div>
+  );
+}
+
+type Tone = 'info' | 'ok' | 'warn' | 'hold';
+/** A KPI card: the figure, then either a 30-day trend line with the change, or its share of the total. */
+export function Kpi({ label, value, tone = 'info', trend, goodWhenUp = true, share, foot, format = (n: number) => n.toLocaleString('en-IN') }: {
+  label: string; value: number; tone?: Tone; trend?: number[]; goodWhenUp?: boolean; share?: number; foot?: string; format?: (n: number) => string;
+}) {
+  const id = useId();
+  let delta: ReactNode = null;
+  if (trend && trend.length > 1) {
+    const first = trend[0]!; const change = value - first;
+    const pct = first ? (change / Math.abs(first)) * 100 : null;
+    const good = change === 0 ? null : (change > 0) === goodWhenUp;
+    delta = (
+      <span className={`kpi-delta ${good === null ? '' : good ? 'up' : 'down'}`}>
+        {change > 0 ? '▲' : change < 0 ? '▼' : '•'} {pct === null ? format(Math.abs(change)) : `${Math.abs(pct).toFixed(1)}%`}
+        <em>vs 30 days ago</em>
+      </span>
+    );
+  }
+  let spark: ReactNode = null;
+  if (trend && trend.length > 1) {
+    const min = Math.min(...trend); const max = Math.max(...trend); const span = max - min || 1;
+    const pts = trend.map((v, i) => [(i / (trend.length - 1)) * 100, 26 - ((v - min) / span) * 22] as const);
+    const line = pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+    spark = (
+      <svg className="kpi-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id={id} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="currentColor" stopOpacity=".28" /><stop offset="1" stopColor="currentColor" stopOpacity="0" /></linearGradient></defs>
+        <path d={`${line} L100,28 L0,28 Z`} fill={`url(#${id})`} />
+        <path d={line} fill="none" stroke="currentColor" strokeWidth="1.6" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  return (
+    <div className={`kpi ${tone}`}>
+      <dt>{label}</dt>
+      <dd className="num">{format(value)}</dd>
+      {spark}
+      {share !== undefined && <div className="kpi-bar" role="img" aria-label={`${Math.round(share)}% of total`}><i style={{ width: `${Math.min(100, Math.max(0, share))}%` }} /></div>}
+      <small className="kpi-foot">{delta ?? foot}</small>
+    </div>
+  );
 }

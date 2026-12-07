@@ -8,7 +8,7 @@ import {
   HiChevronDoubleLeft, HiChevronRight, HiLogout, HiOutlineCog, HiOutlineUser, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
   HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
   HiX, HiCheck, HiChevronDown, HiOutlineOfficeBuilding, HiOutlineArchive,
-  HiOutlineTruck, HiOutlineBadgeCheck, HiOutlineReply, HiOutlineTrendingUp, HiOutlineClipboardList,
+  HiOutlineTruck, HiOutlineBadgeCheck, HiOutlineTrendingUp, HiOutlineClipboardList,
   HiOutlineChip, HiOutlineLogout, HiOutlineDocumentText, HiOutlineUserGroup,
   HiOutlineCalculator, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate, HiOutlineChartBar,
   HiOutlineShoppingCart,
@@ -62,15 +62,15 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     masterItem('vertical', 'Vertical Master'),
   ] },
   { title: 'Inventory', icon: HiOutlineArchive, items: [
-    { to: '/inventory/stock', label: 'Stock register', icon: HiOutlineArchive, match: p => p === '/inventory/stock', permission: 'stock.view' },
-    { to: '/inventory/inward', label: 'Material inward', icon: HiOutlineTruck, match: p => p === '/inventory/inward', permission: 'inward.view' },
+    { to: '/inventory/stock', label: 'Stock Register', icon: HiOutlineArchive, match: p => p === '/inventory/stock', permission: 'stock.view' },
+    { to: '/inventory/recon', label: 'Stock Recon.', icon: HiOutlineClipboardCheck, match: p => p === '/inventory/recon' || p === '/inventory/returns', permission: 'stock.view' },
+    { to: '/inventory/inward', label: 'Material Inward', icon: HiOutlineTruck, match: p => p === '/inventory/inward', permission: 'inward.view' },
+    { to: '/inventory/issue', label: 'Material Issue', icon: HiOutlineLogout, match: p => p === '/inventory/issue', permission: 'production.view' },
+    { to: '/inventory/issued', label: 'Mat. Issued History', icon: HiOutlineDocumentText, match: p => p === '/inventory/issued', permission: 'production.view' },
     { to: '/inventory/iqc', label: 'IQC', icon: HiOutlineBadgeCheck, match: p => p === '/inventory/iqc', permission: 'inward.view' },
-    { to: '/inventory/returns', label: 'Return challan', icon: HiOutlineReply, match: p => p === '/inventory/returns', permission: 'returns.view' },
-    { to: '/inventory/excess', label: 'Vendor excess', icon: HiOutlineTrendingUp, match: p => p === '/inventory/excess', permission: 'inward.view' },
-    { to: '/inventory/indent', label: 'Consumable indent', icon: HiOutlineClipboardList, match: p => p === '/inventory/indent', permission: 'indent.view' },
-    { to: '/inventory/issue', label: 'Material issue', icon: HiOutlineLogout, match: p => p === '/inventory/issue', permission: 'production.view' },
-    { to: '/inventory/issued', label: 'Issued history', icon: HiOutlineDocumentText, match: p => p === '/inventory/issued', permission: 'production.view' },
-    { to: '/inventory/jobwork', label: 'Job work stock', icon: HiOutlineUserGroup, match: p => p === '/inventory/jobwork', permission: 'production.view' },
+    { to: '/inventory/jobwork', label: 'Job Work Stock', icon: HiOutlineUserGroup, match: p => p === '/inventory/jobwork', permission: 'production.view' },
+    { to: '/inventory/excess', label: 'Vendor Excess', icon: HiOutlineTrendingUp, match: p => p === '/inventory/excess', permission: 'inward.view' },
+    { to: '/inventory/indent', label: 'Consumable Indent', icon: HiOutlineClipboardList, match: p => p === '/inventory/indent', permission: 'indent.view' },
   ] },
   { title: 'Purchase', icon: HiOutlineShoppingCart, items: [
     { to: '/purchase/compilation', label: 'Compilation', icon: HiOutlineCalculator, match: p => p === '/purchase/compilation', permission: 'purchase.view' },
@@ -92,7 +92,8 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
 /** Breadcrumb group and page title for the inventory and production pages. */
 const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
   NAV_GROUPS.filter(group => ['Inventory', 'Purchase', 'Production'].includes(group.title))
-    .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]])),
+    .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]]))
+    .concat([['/inventory/returns', ['Inventory', 'Return Challan']]]),
 );
 
 const EXPANDED = 248;

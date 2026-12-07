@@ -10,7 +10,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
-import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
+import { DocDialog, HeadTools, InvHero, ReconTabs, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
 
 type Challan = InventoryDoc<ChallanData>;
 
@@ -46,8 +46,8 @@ export function ReturnsPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-3.5">
-      <InvHero icon={HiOutlineReply} title="Return challan" count={list.length} />
+    <div className="flex flex-col gap-2">
+      <InvHero icon={HiOutlineReply} title="Return Challan" count={list.length}><ReconTabs current="returns" /></InvHero>
       <section className="ux-card">
         <HeadTools>
           <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" /></button>

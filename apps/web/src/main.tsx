@@ -23,6 +23,7 @@ const MasterHome = lazy(() => import('./master/MasterPage').then(module => ({ de
 const MasterPage = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterPage })));
 const UsersPage = lazy(() => import('./admin/UsersPanel').then(module => ({ default: module.UsersPage })));
 const StockPage = lazy(() => import('./inventory/StockPage').then(module => ({ default: module.StockPage })));
+const ReconPage = lazy(() => import('./inventory/StockPage').then(module => ({ default: module.ReconPage })));
 const InwardPage = lazy(() => import('./inventory/InwardPage').then(module => ({ default: module.InwardPage })));
 const IqcPage = lazy(() => import('./inventory/InwardPage').then(module => ({ default: module.IqcPage })));
 const ExcessPage = lazy(() => import('./inventory/InwardPage').then(module => ({ default: module.ExcessPage })));
@@ -64,6 +65,7 @@ const routes = [
   createRoute({ getParentRoute: () => rootRoute, path: '/master/$kind', component: MasterPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/users', component: UsersPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/inventory/stock', component: StockPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/inventory/recon', validateSearch: (search: Record<string, unknown>): { item?: string } => (typeof search.item === 'string' ? { item: search.item } : {}), component: ReconPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/inventory/inward', component: InwardPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/inventory/iqc', component: IqcPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/inventory/returns', component: ReturnsPage }),

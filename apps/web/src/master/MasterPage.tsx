@@ -24,6 +24,7 @@ import { RowMenu } from './RowMenu';
 import { ALT, MOD, ShortcutHelp, modKey, typing } from './shortcuts';
 import { FilterPanel } from './FilterPanel';
 import { AttachmentPreview, FileField, FileIcons, FileList, filesOf, type Gallery } from './Attachment';
+import { BomSheet } from './BomSheet';
 import './master.css';
 
 type Row = Record<string, unknown>;
@@ -440,7 +441,7 @@ function RecordDrawer({ def, record, refs, canEdit, canCreate, onClose, onEdit, 
         <footer>
           <button type="button" className="m-btn quiet" onClick={onClose}>Close</button>
           <span className="spacer" />
-          {onBom && <button type="button" className="m-btn" onClick={onBom}><HiOutlineClipboardList aria-hidden="true" />Download BOM</button>}
+          {onBom && <button type="button" className="m-btn" onClick={onBom}><HiOutlineClipboardList aria-hidden="true" />Bill of Materials</button>}
           {canCreate && onCopy && <button type="button" className="m-btn" onClick={onCopy} title={`${MOD}+D`}><HiOutlineDuplicate aria-hidden="true" />Copy</button>}
           {canEdit && <button type="button" className="m-btn primary" onClick={onEdit} title="E"><HiOutlinePencil aria-hidden="true" />Edit {def.singular}</button>}
         </footer>
@@ -553,6 +554,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const [size, setSize] = useState(25);
   const [page, setPage] = useState(0);
   const [viewing, setViewing] = useState<string | null>(null);
+  const [bomOf, setBomOf] = useState<MasterRecord | null>(null);
   const [editing, setEditing] = useState<MasterRecord | 'new' | null>(null);
   const [copying, setCopying] = useState<MasterRecord | null>(null);
   const [deleting, setDeleting] = useState<MasterRecord | null>(null);
@@ -713,7 +715,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   };
 
   // List shortcuts. They stand down while any window, panel or preview is open on top: those handle their own keys.
-  const overlay = Boolean(viewing || editing || copying || filtering || importing || preview || deleting || helping);
+  const overlay = Boolean(bomOf || viewing || editing || copying || filtering || importing || preview || deleting || helping);
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event: KeyboardEvent) => {
     if (overlay || event.defaultPrevented) return;
@@ -871,7 +873,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
                     <td className="m-actions">
                       <div className="m-row-actions">
                         <button type="button" className="m-icon-btn" title="View details" aria-label={`View ${name}`} onClick={() => setViewing(record.id)}><HiOutlineEye aria-hidden="true" /></button>
-                        {hasBom && <button type="button" className="m-icon-btn" title="Download BOM (Excel)" aria-label={`Download BOM of ${name}`} onClick={() => downloadBom(record)}><HiOutlineClipboardList aria-hidden="true" /></button>}
+                        {hasBom && <button type="button" className="m-icon-btn" title="Bill of Materials" aria-label={`Bill of Materials of ${name}`} onClick={() => setBomOf(record)}><HiOutlineClipboardList aria-hidden="true" /></button>}
                         {hasBom && (canCreate || canEdit || canDelete) && <RowMenu label={`More actions for ${name}`} items={[
                           ...(canCreate ? [{ label: 'Copy to new', icon: <HiOutlineDuplicate aria-hidden="true" />, hint: `${MOD}+D`, onClick: () => setCopying(record) }] : []),
                           ...(canEdit ? [{ label: 'Edit', icon: <HiOutlinePencil aria-hidden="true" />, onClick: () => setEditing(record) }] : []),
@@ -913,7 +915,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
         {viewed && !editing && !copying && (
           <RecordDrawer key="detail" def={def} record={viewed} refs={refs} canEdit={canEdit} canCreate={canCreate} onClose={closeDetail} onFile={setPreview}
             onEdit={() => setEditing(viewed)} onStep={step} position={{ at: Math.max(0, viewedAt), of: filtered.length }}
-            onCopy={() => { setViewing(null); setCopying(viewed); }} {...(hasBom ? { onBom: () => downloadBom(viewed) } : {})} />
+            onCopy={() => { setViewing(null); setCopying(viewed); }} {...(hasBom ? { onBom: () => setBomOf(viewed) } : {})} />
         )}
       </AnimatePresence>
       <AnimatePresence>
@@ -923,6 +925,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }}
           {...(editing === 'new' ? { onAdded: () => void refresh() } : {})} />}
       </AnimatePresence>
+      {bomOf && <BomSheet record={bomOf} items={[...(refs.rm ?? []), ...(refs.sfg ?? [])]} onClose={() => setBomOf(null)} onExcel={() => downloadBom(bomOf)} />}
       <FilterPanel def={def} records={records} filters={filters} shown={filtered.length} open={filtering}
         onChange={next => { setFilters(next); setPage(0); }} onClose={() => setFiltering(false)} />
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />

@@ -54,6 +54,7 @@ export function SignIn({ needsSetup }: { needsSetup: boolean }) {
       <aside className="auth-brand-panel">
         <div className="auth-brand"><img src="/meltek-logo.png" alt="" width={40} height={40} style={{ width: 40, height: 40, borderRadius: 10 }} /> MELTEK <small>MANAGEMENT SYSTEM</small></div>
         <div className="auth-brand-copy"><span className="eyebrow">ENGINEERED FOR EVERY TURN</span><h2>Precision starts<br />with a better view.</h2><p>One connected workspace for material masters, core sizing, winding construction and informed material decisions.</p></div>
+        <img className="auth-seal" src="/meltek-seal.png" alt="Meltek — Quality & Service, A Dedication" width={132} height={132} />
         <div className="auth-art"><CoreIllustration /></div>
         <ul className="auth-features">
           {FEATURES.map(({ icon: Icon, title, text }) => (

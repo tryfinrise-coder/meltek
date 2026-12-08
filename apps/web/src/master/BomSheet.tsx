@@ -43,9 +43,9 @@ export function bomTree(root: MasterRecord, items: MasterRecord[]) {
   });
 }
 
-// A4 at 96 px to the inch: 10 mm margins, 8 mm kept for the page number.
+// A4 at 96 px to the inch: 5 mm margins, 8 mm kept for the page number.
 const MM = 96 / 25.4;
-const BODY = (297 - 20 - 8) * MM;
+const BODY = (297 - 10 - 8) * MM;
 
 /** One piece of the sheet that is never split: a block, or one table row. */
 type Unit = { key: string; table?: string; keepNext?: boolean; render: (key: string) => ReactNode };
@@ -124,12 +124,12 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
   ];
   for (const node of nodes) {
     const id = `c-${node.record.id}`;
-    tables[id] = { cols: [4, 10, 22, 26, 6, 9, 8, 6, 9], head: <tr><th>#</th><th>SKU Code</th><th>Item Name</th><th>Description</th><th>Type</th><th className="right">Qty</th><th className="right">Base rate</th><th>UOM</th><th className="right">Cost</th></tr> };
+    tables[id] = { cols: [4, 9, 22, 25, 5, 9, 9, 6, 11], head: <tr><th>#</th><th>SKU Code</th><th>Item Name</th><th>Description</th><th>Type</th><th className="right">Qty</th><th className="right">Base rate</th><th>UOM</th><th className="right">Cost</th></tr> };
     units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level})</h2> });
     if (!node.rows.length) units.push({ key: `${id}-none`, table: id, render: key => <tr key={key} data-k={key}><td colSpan={9} className="bom-empty">No components.</td></tr> });
     node.rows.forEach((row, index) => units.push({ key: `${id}-${index}`, table: id, render: key => (
       <tr key={key} data-k={key} className={row.item?.kind === 'sfg' || row.item?.kind === 'fg' ? 'bom-sub' : undefined}>
-        <td>{index + 1}</td><td>{row.code}</td><td>{text(row.item?.data.itemName) || '(not found)'}</td>
+        <td className="num">{index + 1}</td><td>{row.code}</td><td>{text(row.item?.data.itemName) || '(not found)'}</td>
         <td>{text(row.item?.data.description) || '-'}</td><td>{row.item?.kind.toUpperCase() ?? '-'}</td>
         <td className="right num">{row.qty.toFixed(4)}</td><td className="right num">{row.rate < 1 && row.rate > 0 ? row.rate.toFixed(4) : money(row.rate)}</td>
         <td>{text(row.item?.data.stockUom ?? row.item?.data.uom) || '-'}</td><td className="right num">{money(row.cost)}</td>

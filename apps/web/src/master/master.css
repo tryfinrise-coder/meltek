@@ -619,13 +619,15 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .bom-actions .m-icon-btn {background:#fff;}
 .bom-sheet {color:#111827;font:13px/1.45 Calibri,Carlito,'Segoe UI',Arial,sans-serif;}
 .bom-pages {display:flex;flex-direction:column;align-items:center;gap:18px;}
-.bom-page {position:relative;box-sizing:border-box;width:210mm;height:297mm;padding:10mm 10mm 18mm;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.25);overflow:hidden;}
-.bom-measure {position:absolute;left:-10000px;top:0;width:190mm;visibility:hidden;}
+.bom-page {position:relative;box-sizing:border-box;width:210mm;height:297mm;padding:5mm 5mm 13mm;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.25);overflow:hidden;}
+.bom-measure {position:absolute;left:-10000px;top:0;width:200mm;visibility:hidden;}
 .bom-unit {display:flow-root;}
 .bom-table {table-layout:fixed;}
 .bom-table td {overflow-wrap:anywhere;}
+.bom-table th, .bom-table td.num, .bom-table td.right {white-space:nowrap;overflow-wrap:normal;}
+.bom-table th, .bom-table td {padding:4px 6px;}
 .bom-table tr.bom-total td {font-weight:700;background:#f8fafc;}
-.bom-foot {position:absolute;left:10mm;right:10mm;bottom:7mm;display:flex;justify-content:space-between;padding-top:4px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;}
+.bom-foot {position:absolute;left:5mm;right:5mm;bottom:4mm;display:flex;justify-content:space-between;padding-top:4px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;}
 .bom-mark {position:absolute;top:50%;left:50%;width:520px;transform:translate(-50%,-50%);opacity:.05;pointer-events:none;}
 .bom-head {display:flex;justify-content:space-between;gap:24px;}
 .bom-head h1 {margin:0 0 12px;font-size:22px;font-weight:700;color:#c00;text-decoration:underline;}

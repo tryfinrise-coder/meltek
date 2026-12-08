@@ -66,8 +66,8 @@ function show(field: MasterField, value: unknown, refs: Refs): string {
   return String(value);
 }
 
-function FieldInput({ field, value, onChange, refs, id, label }: {
-  field: MasterField; value: unknown; onChange: (value: unknown) => void; refs: Refs; id?: string; label?: string;
+function FieldInput({ field, value, onChange, refs, id, label, exclude }: {
+  field: MasterField; value: unknown; onChange: (value: unknown) => void; refs: Refs; id?: string; label?: string; exclude?: unknown[];
 }) {
   if (field.type === 'file') return <FileField id={id} value={value} onChange={onChange} />;
   if (field.type === 'checkbox') {
@@ -98,7 +98,7 @@ function FieldInput({ field, value, onChange, refs, id, label }: {
   if (field.type === 'select' || field.type === 'ref') {
     const options = field.type === 'select'
       ? (field.options ?? []).map(option => ({ value: option, label: option }))
-      : (field.ref ?? []).flatMap(kind => (refs[kind] ?? []).filter(record => record.status === 'active')
+      : (field.ref ?? []).flatMap(kind => (refs[kind] ?? []).filter(record => record.status === 'active' && !exclude?.includes(masterRefValue(record)))
         .map(record => ({ value: masterRefValue(record), label: masterRefLabel(record) })));
     const current = text(value);
     // An imported value that is not in the master yet is kept as a choice instead of being silently cleared.
@@ -119,6 +119,12 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
   const fresh = (): Row => (company && def.fields.some(field => field.key === 'companies') ? { companies: [company] } : {});
   const [data, setData] = useState<Row>(() => structuredClone(existing?.data ?? (copyOf ? { ...copyOf.data } : fresh())));
   const [status, setStatus] = useState<'active' | 'inactive'>(existing?.status ?? 'active');
+  const [asking, setAsking] = useState(false);
+  // Closing with unsaved changes asks first; the baseline moves after each "save and add another".
+  const [base, setBase] = useState(() => JSON.stringify({ data, status }));
+  const [leaving, setLeaving] = useState(false);
+  const tryClose = () => { if (busy) return; if (JSON.stringify({ data, status }) !== base) setLeaving(true); else onClose(); };
+  const closeRef = useRef(tryClose); closeRef.current = tryClose;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [missing, setMissing] = useState<string[]>([]);
@@ -129,7 +135,8 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
   const title = existing ? `Edit ${def.singular}` : copyOf ? `Copy ${def.singular}` : `Add ${def.singular}`;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !busy) onClose();
+      if (asking || leaving) return; // the confirm window handles its own keys
+      if (event.key === 'Escape') closeRef.current();
       else if (modKey(event) && (event.key.toLowerCase() === 's' || event.key === 'Enter')) {
         event.preventDefault();
         if (!busy) void submitRef.current(event.shiftKey && !existing && Boolean(onAdded));
@@ -137,8 +144,14 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, onClose, existing, onAdded]);
+  }, [busy, existing, onAdded, asking, leaving]);
   const submitRef = useRef<(another?: boolean) => Promise<void>>(async () => {});
+  // The picked item's stock unit, shown beside its quantity.
+  const unitOf = (fields: readonly MasterField[], row: Row) => {
+    const pick = fields.find(field => field.type === 'ref');
+    const hit = pick && (pick.ref ?? []).flatMap(kind => refs[kind] ?? []).find(record => masterRefValue(record) === row[pick.key]);
+    return hit ? text(hit.data.stockUom ?? hit.data.uom) : '';
+  };
   const rowsOf = (key: string): Row[] => (Array.isArray(data[key]) ? data[key] as Row[] : []);
   const setRows = (key: string, rows: Row[]) => setData(previous => ({ ...previous, [key]: rows }));
 
@@ -153,7 +166,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
       const record = existing ? await api.updateMaster(def.kind, existing.id, body) : await api.createMaster(def.kind, body);
       if (another) {
         // Keep the window open for the next one: clear the boxes, keep the status, say what was saved.
-        setSaved(`${record.code ?? text(record.data[def.nameKey])} saved.`); setData(fresh()); setRound(count => count + 1); onAdded?.();
+        setSaved(`${record.code ?? text(record.data[def.nameKey])} saved.`); setData(fresh()); setBase(JSON.stringify({ data: fresh(), status })); setRound(count => count + 1); onAdded?.();
       } else onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'That did not save.');
@@ -163,7 +176,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
 
   return (
     <motion.div className="m-import-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
-      onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+      onMouseDown={event => { if (event.target === event.currentTarget) tryClose(); }}>
       <motion.div className="m-record" role="dialog" aria-modal="true" aria-label={title}
         initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 26 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 14 }} transition={{ type: 'spring', stiffness: 320, damping: 28 }}>
@@ -176,13 +189,21 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           </div>
           {def.hasStatus && (
             <button type="button" role="switch" aria-checked={status === 'active'} className="m-switch" title="Active records can be chosen in other forms; inactive ones are kept but hidden from choices."
-              onClick={() => setStatus(status === 'active' ? 'inactive' : 'active')}>
+              onClick={() => (status === 'active' ? setAsking(true) : setStatus('active'))}>
               <span className="m-switch-track"><motion.span layout className="m-switch-knob" transition={{ type: 'spring', stiffness: 500, damping: 32 }} /></span>
               {status === 'active' ? 'Active' : 'Inactive'}
             </button>
           )}
-          <button type="button" className="m-icon-btn" aria-label="Close" disabled={busy} onClick={onClose}><HiX aria-hidden="true" /></button>
+          <button type="button" className="m-icon-btn" aria-label="Close" disabled={busy} onClick={tryClose}><HiX aria-hidden="true" /></button>
         </header>
+        <ConfirmDialog open={leaving} onClose={() => setLeaving(false)} title="Discard your changes?" confirmLabel="Discard changes"
+          onConfirm={() => { setLeaving(false); onClose(); }}>
+          <p>You have changes in this {def.singular} that are not saved. Choose <strong>Cancel</strong> to go back and save them, or discard them and close.</p>
+        </ConfirmDialog>
+        <ConfirmDialog open={asking} onClose={() => setAsking(false)} title={`Make this ${def.singular} inactive?`} confirmLabel="Make inactive"
+          onConfirm={() => { setStatus('inactive'); setAsking(false); }}>
+          <p><strong>{existing?.code ?? (text(data[def.nameKey]) || `This ${def.singular}`)}</strong> will stop appearing in the choices on other forms once you save. It is kept, with its history, and you can make it Active again at any time.</p>
+        </ConfirmDialog>
         <form key={round} className="m-form m-record-body" noValidate onSubmit={event => { event.preventDefault(); void submit(); }}>
           {sectionsOf(def).map((section, at) => (
             <motion.section key={section.title} className="m-form-section" initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
@@ -219,8 +240,12 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
                         <td className="num m-muted">{index + 1}</td>
                         {group.fields.map(field => (
                           <td key={field.key} style={{ minWidth: field.type === 'ref' ? 260 : 140 }}>
-                            <FieldInput field={field} value={row[field.key]} refs={refs} label={`${field.label}, row ${index + 1}`}
-                              onChange={value => setRows(group.key, rowsOf(group.key).map((r, i) => (i === index ? { ...r, [field.key]: value } : r)))} />
+                            <div className="m-qty">
+                              <FieldInput field={field} value={row[field.key]} refs={refs} label={`${field.label}, row ${index + 1}`}
+                                exclude={field.type === 'ref' ? rowsOf(group.key).filter((_, i) => i !== index).map(other => other[field.key]) : undefined}
+                                onChange={value => setRows(group.key, rowsOf(group.key).map((r, i) => (i === index ? { ...r, [field.key]: value } : r)))} />
+                              {field.type === 'number' && unitOf(group.fields, row) && <span className="m-chip">{unitOf(group.fields, row)}</span>}
+                            </div>
                           </td>
                         ))}
                         <td><button type="button" className="m-icon-btn danger" title="Remove this row" aria-label={`Remove row ${index + 1}`}
@@ -239,7 +264,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           <AnimatePresence>
             {saved && <motion.span key={saved} className="m-saved" role="status" initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}><HiOutlineCheckCircle aria-hidden="true" />{saved} Add the next one.</motion.span>}
           </AnimatePresence>
-          <button type="button" className="m-btn quiet" disabled={busy} onClick={onClose}>{saved ? 'Close' : 'Cancel'}</button>
+          <button type="button" className="m-btn quiet" disabled={busy} onClick={tryClose}>{saved ? 'Close' : 'Cancel'}</button>
           {!existing && onAdded && <button type="button" className="m-btn" disabled={busy} onClick={() => void submit(true)}>Save and add another</button>}
           <button type="button" className="m-btn primary" onClick={() => void submit()} disabled={busy} title={`${MOD}+S`}>{busy ? 'Saving…' : existing ? 'Save changes' : `Save ${def.singular}`}</button>
         </footer>
@@ -558,6 +583,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const [editing, setEditing] = useState<MasterRecord | 'new' | null>(null);
   const [copying, setCopying] = useState<MasterRecord | null>(null);
   const [deleting, setDeleting] = useState<MasterRecord | null>(null);
+  const [deactivating, setDeactivating] = useState<MasterRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [importing, setImporting] = useState(false);
@@ -717,7 +743,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   };
 
   // List shortcuts. They stand down while any window, panel or preview is open on top: those handle their own keys.
-  const overlay = Boolean(bomOf || viewing || editing || copying || filtering || importing || preview || deleting || helping);
+  const overlay = Boolean(bomOf || viewing || editing || copying || filtering || importing || preview || deleting || deactivating || helping);
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event: KeyboardEvent) => {
     if (overlay || event.defaultPrevented) return;
@@ -867,7 +893,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
                         <button type="button" className={`m-status ${record.status}`} disabled={busy}
                           title={record.status === 'active' ? 'Click to make inactive' : 'Click to make active'}
                           aria-label={`${name} is ${record.status}. Change to ${record.status === 'active' ? 'inactive' : 'active'}.`}
-                          onClick={() => void run(async () => { await api.updateMaster(kind, record.id, { status: record.status === 'active' ? 'inactive' : 'active' }); })}>
+                          onClick={() => (record.status === 'active' ? setDeactivating(record) : void run(async () => { await api.updateMaster(kind, record.id, { status: 'active' }); }))}>
                           {record.status === 'active' ? 'Active' : 'Inactive'}
                         </button>
                       ) : <span className={`m-status ${record.status}`}>{record.status === 'active' ? 'Active' : 'Inactive'}</span>}</td>
@@ -934,6 +960,11 @@ function MasterList({ kind }: { kind: MasterKind }) {
       <ShortcutHelp open={helping} onClose={() => setHelping(false)} />
       <ImportDialog def={def} open={importing} onClose={() => setImporting(false)} onImported={() => void refresh()}
         onFormat={() => download([], `${fileName(def.singular)}_import_template.xlsx`, true)} />
+      <ConfirmDialog open={Boolean(deactivating)} onClose={() => setDeactivating(null)} busy={busy}
+        title={`Make this ${def.singular} inactive?`} confirmLabel="Make inactive"
+        onConfirm={() => { const target = deactivating; setDeactivating(null); if (target) void run(async () => { await api.updateMaster(kind, target.id, { status: 'inactive' }); }); }}>
+        {deactivating && <p><strong>{deactivating.code ? `${deactivating.code} — ` : ''}{text(deactivating.data[def.nameKey])}</strong> will stop appearing in the choices on other forms. It is kept, with its history, and you can make it Active again at any time.</p>}
+      </ConfirmDialog>
       <ConfirmDialog open={Boolean(deleting)} onClose={() => setDeleting(null)} busy={busy}
         title={`Delete this ${def.singular}?`}
         onConfirm={() => { const target = deleting; setDeleting(null); if (target) void run(async () => { await api.deleteMaster(kind, target.id); }); }}>

@@ -31,7 +31,7 @@ export function ConfirmDialog({
   const armed = !typeToConfirm || typed.trim() === typeToConfirm;
 
   return (
-    <Modal show={open} onClose={onClose} size="md" dismissible>
+    <Modal show={open} onClose={onClose} size="md" dismissible className="z-[80]">
       <ModalHeader className="border-[var(--line)] [&>h3]:text-[15px] [&>h3]:font-semibold">
         {title}
       </ModalHeader>

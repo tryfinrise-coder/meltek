@@ -649,3 +649,7 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
   .bom-mark {position:fixed;}
   .bom-table tr {break-inside:avoid;}
 }
+
+.m-qty { display: flex; align-items: center; gap: 8px; }
+.m-qty > :first-child { flex: 1; min-width: 0; }
+.m-qty > .m-chip { flex: none; }

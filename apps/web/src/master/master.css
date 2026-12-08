@@ -617,7 +617,15 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .bom-overlay {position:fixed;inset:0;z-index:60;overflow:auto;padding:56px 16px 32px;background:rgba(15,23,42,.55);}
 .bom-actions {position:fixed;top:10px;right:16px;z-index:61;display:flex;gap:8px;align-items:center;}
 .bom-actions .m-icon-btn {background:#fff;}
-.bom-sheet {position:relative;max-width:1000px;margin:0 auto;padding:32px 36px;background:#fff;color:#111827;font:13px/1.45 Calibri,Carlito,'Segoe UI',Arial,sans-serif;box-shadow:0 10px 40px rgba(0,0,0,.25);overflow:hidden;}
+.bom-sheet {color:#111827;font:13px/1.45 Calibri,Carlito,'Segoe UI',Arial,sans-serif;}
+.bom-pages {display:flex;flex-direction:column;align-items:center;gap:18px;}
+.bom-page {position:relative;box-sizing:border-box;width:210mm;height:297mm;padding:10mm 10mm 18mm;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.25);overflow:hidden;}
+.bom-measure {position:absolute;left:-10000px;top:0;width:190mm;visibility:hidden;}
+.bom-unit {display:flow-root;}
+.bom-table {table-layout:fixed;}
+.bom-table td {overflow-wrap:anywhere;}
+.bom-table tr.bom-total td {font-weight:700;background:#f8fafc;}
+.bom-foot {position:absolute;left:10mm;right:10mm;bottom:7mm;display:flex;justify-content:space-between;padding-top:4px;border-top:1px solid #e2e8f0;font-size:11px;color:#64748b;}
 .bom-mark {position:absolute;top:50%;left:50%;width:520px;transform:translate(-50%,-50%);opacity:.05;pointer-events:none;}
 .bom-head {display:flex;justify-content:space-between;gap:24px;}
 .bom-head h1 {margin:0 0 12px;font-size:22px;font-weight:700;color:#c00;text-decoration:underline;}
@@ -641,13 +649,14 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 /* SKU codes never wrap. */
 .bom-table td:nth-child(2), .bom-table th:nth-child(2) {white-space:nowrap;}
 @media print {
-  @page {margin:8mm;}
+  @page {size:A4;margin:0;}
   body > *:not(.bom-overlay) {display:none !important;}
   .bom-overlay {position:static;padding:0;background:none;overflow:visible;}
-  .bom-actions {display:none;}
-  .bom-sheet {max-width:none;padding:0;box-shadow:none;overflow:visible;}
-  .bom-mark {position:fixed;}
-  .bom-table tr {break-inside:avoid;}
+  .bom-actions, .bom-measure {display:none;}
+  .bom-pages {display:block;}
+  .bom-page {height:296.5mm;box-shadow:none;break-after:page;}
+  .bom-page:last-child {break-after:auto;}
+  * {-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 }
 
 .m-qty { display: flex; align-items: center; gap: 8px; }
@@ -657,3 +666,20 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .m-field:has(.m-picks) { grid-column: 1 / -1; }
 .m-pick { flex: none; }
 .m-record textarea.m-input { min-height: 72px; resize: vertical; line-height: 1.45; }
+/* Wider record panel; collapsible history grouped by person. */
+.m-detail { width: min(900px, 100vw); }
+.m-detail .m-dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) { .m-detail .m-dl { grid-template-columns: 1fr 1fr; } }
+.m-history-box > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; margin: 0 !important; }
+.m-history-box > summary::-webkit-details-marker, .m-history-group > summary::-webkit-details-marker { display: none; }
+.m-history-box > summary::before, .m-history-group > summary::before { content: '›'; display: inline-block; font-size: 15px; line-height: 1; transition: transform .15s ease; color: var(--text-3); }
+.m-history-box[open] > summary::before, .m-history-group[open] > summary::before { transform: rotate(90deg); }
+.m-history-box[open] > summary { margin-bottom: 12px !important; }
+.m-history-groups { display: flex; flex-direction: column; gap: 8px; }
+.m-history-group { border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.m-history-group > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 13px; }
+.m-history-group > summary span { color: var(--text-2); }
+.m-history-group > summary time { margin-left: auto; font-size: 12px; color: var(--text-3); }
+.m-history-group > .m-history { padding: 4px 12px 10px; }
+.m-history-created { margin: 4px 2px 0; font-size: 12.5px; color: var(--text-2); }
+.m-history-created time { color: var(--text-3); }

@@ -123,6 +123,8 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
   // Closing with unsaved changes asks first; the baseline moves after each "save and add another".
   const [base, setBase] = useState(() => JSON.stringify({ data, status }));
   const [leaving, setLeaving] = useState(false);
+  // Save and row removal ask first.
+  const [confirm, setConfirm] = useState<{ title: string; body: string; label: string; run: () => void } | null>(null);
   const tryClose = () => { if (busy) return; if (JSON.stringify({ data, status }) !== base) setLeaving(true); else onClose(); };
   const closeRef = useRef(tryClose); closeRef.current = tryClose;
   const [busy, setBusy] = useState(false);
@@ -135,7 +137,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
   const title = existing ? `Edit ${def.singular}` : copyOf ? `Copy ${def.singular}` : `Add ${def.singular}`;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (asking || leaving) return; // the confirm window handles its own keys
+      if (asking || leaving || confirm) return; // the confirm window handles its own keys
       if (event.key === 'Escape') closeRef.current();
       else if (modKey(event) && (event.key.toLowerCase() === 's' || event.key === 'Enter')) {
         event.preventDefault();
@@ -144,7 +146,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [busy, existing, onAdded, asking, leaving]);
+  }, [busy, existing, onAdded, asking, leaving, confirm]);
   const submitRef = useRef<(another?: boolean) => Promise<void>>(async () => {});
   // The picked item's stock unit, shown beside its quantity.
   const unitOf = (fields: readonly MasterField[], row: Row) => {
@@ -160,6 +162,14 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
     const empty = def.fields.filter(field => field.required && field.type !== 'checkbox' && text(data[field.key]).trim() === '');
     setMissing(empty.map(field => field.key)); setSaved(null);
     if (empty.length) { setError(`Fill in: ${empty.map(field => field.label).join(', ')}.`); return; }
+    const name = existing?.code ?? (text(data[def.nameKey]) || `this ${def.singular}`);
+    setConfirm({
+      title: existing ? `Save changes to ${name}?` : `Save this new ${def.singular}?`,
+      body: existing ? `Your changes to ${name} will be saved and recorded in its history.` : `${text(data[def.nameKey]) || `The new ${def.singular}`} will be added to ${def.title}.`,
+      label: existing ? 'Save changes' : 'Save', run: () => void save(another),
+    });
+  };
+  const save = async (another: boolean) => {
     setBusy(true); setError(null);
     try {
       const body = def.hasStatus ? { data, status } : { data };
@@ -196,6 +206,10 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           )}
           <button type="button" className="m-icon-btn" aria-label="Close" disabled={busy} onClick={tryClose}><HiX aria-hidden="true" /></button>
         </header>
+        <ConfirmDialog open={Boolean(confirm)} onClose={() => setConfirm(null)} title={confirm?.title ?? ''} confirmLabel={confirm?.label}
+          onConfirm={() => { const next = confirm; setConfirm(null); next?.run(); }}>
+          <p>{confirm?.body}</p>
+        </ConfirmDialog>
         <ConfirmDialog open={leaving} onClose={() => setLeaving(false)} title="Discard your changes?" confirmLabel="Discard changes"
           onConfirm={() => { setLeaving(false); onClose(); }}>
           <p>You have changes in this {def.singular} that are not saved. Choose <strong>Cancel</strong> to go back and save them, or discard them and close.</p>
@@ -249,7 +263,8 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
                           </td>
                         ))}
                         <td><button type="button" className="m-icon-btn danger" title="Remove this row" aria-label={`Remove row ${index + 1}`}
-                          onClick={() => setRows(group.key, rowsOf(group.key).filter((_, i) => i !== index))}><HiOutlineTrash aria-hidden="true" /></button></td>
+                          onClick={() => setConfirm({ title: `Remove row ${index + 1}?`, body: `${text(row[group.fields[0].key]) || 'This empty row'} will be taken out of the ${group.label.toLowerCase()}. Nothing is saved until you save the record.`, label: 'Remove row',
+                            run: () => setRows(group.key, rowsOf(group.key).filter((_, i) => i !== index)) })}><HiOutlineTrash aria-hidden="true" /></button></td>
                       </tr>
                     ))}</tbody>
                   </table>
@@ -304,36 +319,42 @@ function History({ kind, record }: { kind: MasterKind; record: MasterRecord }) {
   // The create entry repeats what the record already says; edits and imports are what people look for.
   const changes = entries.filter(entry => entry.action !== 'create');
   const who = (name: string | null, email: string) => name || email || 'Someone';
+  // Grouped by who made the change, in order of their latest change; created-by goes last as before.
+  const people = [...new Set(changes.map(entry => who(entry.actorName, entry.actor)))];
   return (
-    <ol className="m-timeline m-history">
-      {changes.map(entry => (
-        <li key={entry.id}>
-          <div className="m-history-head">
-            <strong>{who(entry.actorName, entry.actor)}</strong>
-            <span>{VERB[entry.action] ?? entry.action}</span>
-            <time dateTime={entry.at} title={entry.actor}>{when(entry.at)}</time>
-          </div>
-          {entry.changes.length > 0 ? (
-            <ul className="m-history-changes">
-              {entry.changes.map(change => (
-                <li key={change.key}>
-                  <span className="m-history-field">{change.label}</span>
-                  <span className="m-history-from">{change.from || 'empty'}</span>
-                  <span aria-label="changed to">→</span>
-                  <span className="m-history-to">{change.to || 'empty'}</span>
+    <div className="m-history-groups">
+      {people.map(person => {
+        const theirs = changes.filter(entry => who(entry.actorName, entry.actor) === person);
+        return (
+          <details key={person} className="m-history-group">
+            <summary><strong>{person}</strong><span>{theirs.length} {theirs.length === 1 ? 'change' : 'changes'}</span><time dateTime={theirs[0].at}>last {when(theirs[0].at)}</time></summary>
+            <ol className="m-timeline m-history">
+              {theirs.map(entry => (
+                <li key={entry.id}>
+                  <div className="m-history-head">
+                    <span>{VERB[entry.action] ?? entry.action}</span>
+                    <time dateTime={entry.at} title={entry.actor}>{when(entry.at)}</time>
+                  </div>
+                  {entry.changes.length > 0 ? (
+                    <ul className="m-history-changes">
+                      {entry.changes.map(change => (
+                        <li key={change.key}>
+                          <span className="m-history-field">{change.label}</span>
+                          <span className="m-history-from">{change.from || 'empty'}</span>
+                          <span aria-label="changed to">→</span>
+                          <span className="m-history-to">{change.to || 'empty'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : <small className="m-unset">Saved with no changes.</small>}
                 </li>
               ))}
-            </ul>
-          ) : <small className="m-unset">Saved with no changes.</small>}
-        </li>
-      ))}
-      <li>
-        <div className="m-history-head">
-          <strong>{who(createdByName, createdBy)}</strong><span>Created this record</span>
-          <time dateTime={createdAt} title={createdBy}>{when(createdAt)}</time>
-        </div>
-      </li>
-    </ol>
+            </ol>
+          </details>
+        );
+      })}
+      <p className="m-history-created"><strong>{who(createdByName, createdBy)}</strong> created this record · <time dateTime={createdAt} title={createdBy}>{when(createdAt)}</time></p>
+    </div>
   );
 }
 
@@ -460,8 +481,11 @@ function RecordDrawer({ def, record, refs, canEdit, canCreate, onClose, onEdit, 
             );
           })}
           <motion.section className="m-detail-card" {...rise(sectionsOf(def).length + 1)}>
-            <h3 className="m-section-title">Change history</h3>
-            <History kind={def.kind} record={record} />
+            {/* Closed by default; opens to one row per person. */}
+            <details className="m-history-box">
+              <summary className="m-section-title">Change history</summary>
+              <History kind={def.kind} record={record} />
+            </details>
           </motion.section>
         </div>
         <footer>

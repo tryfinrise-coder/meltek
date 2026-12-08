@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { FaRegFileExcel, FaRegFileImage, FaRegFilePdf } from 'react-icons/fa';
@@ -80,10 +81,15 @@ export function FileField({ id, value, onChange }: { id?: string; value: unknown
     catch (cause) { setError(cause instanceof Error ? cause.message : 'The upload failed.'); }
     finally { setBusy(false); if (added.length) onChange([...current, ...added]); }
   };
+  const [removing, setRemoving] = useState<MasterFile | null>(null);
   const remove = (file: MasterFile) => { const left = current.filter(item => item.id !== file.id); onChange(left.length ? left : undefined); };
 
   return (
     <div className="m-file-field">
+      <ConfirmDialog open={Boolean(removing)} onClose={() => setRemoving(null)} title="Remove this file?" confirmLabel="Remove file"
+        onConfirm={() => { if (removing) remove(removing); setRemoving(null); }}>
+        <p><strong>{removing?.name}</strong> will be taken off this record when you save it.</p>
+      </ConfirmDialog>
       <input ref={input} id={id} type="file" hidden multiple accept={Object.keys(MASTER_FILE_TYPES).map(ext => `.${ext}`).join(',')}
         onChange={event => { const chosen = [...(event.target.files ?? [])]; event.target.value = ''; void take(chosen); }} />
       {current.map(file => (
@@ -91,7 +97,7 @@ export function FileField({ id, value, onChange }: { id?: string; value: unknown
           <FileIcon file={file} />
           <span title={file.name}>{file.name}</span>
           <small>{sizeOf(file.size)}</small>
-          <button type="button" className="m-icon-btn danger" aria-label={`Remove ${file.name}`} title="Remove" onClick={() => remove(file)}><HiX aria-hidden="true" /></button>
+          <button type="button" className="m-icon-btn danger" aria-label={`Remove ${file.name}`} title="Remove" onClick={() => setRemoving(file)}><HiX aria-hidden="true" /></button>
         </span>
       ))}
       {room > 0 && (

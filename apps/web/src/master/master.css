@@ -652,4 +652,8 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 
 .m-qty { display: flex; align-items: center; gap: 8px; }
 .m-qty > :first-child { flex: 1; min-width: 0; }
-.m-qty > .m-chip { flex: none; }
+.m-qty > .m-chip { flex: none; background: var(--brand-wash); border-color: var(--brand-glow); color: var(--brand); font-weight: 700; padding: 2px 9px; }
+/* Record window: company ticks on one line across the section, a roomier description. */
+.m-field:has(.m-picks) { grid-column: 1 / -1; }
+.m-pick { flex: none; }
+.m-record textarea.m-input { min-height: 72px; resize: vertical; line-height: 1.45; }

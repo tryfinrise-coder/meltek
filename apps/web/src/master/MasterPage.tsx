@@ -74,7 +74,7 @@ function FieldInput({ field, value, onChange, refs, id, label, exclude }: {
     return <span className="m-check"><input id={id} aria-label={label} type="checkbox" checked={value === true} onChange={event => onChange(event.target.checked)} /> Yes</span>;
   }
   if (field.type === 'textarea') {
-    return <textarea id={id} aria-label={label} rows={2} className="m-input" value={text(value)} onChange={event => onChange(event.target.value)} />;
+    return <textarea id={id} aria-label={label} rows={3} className="m-input" value={text(value)} onChange={event => onChange(event.target.value)} />;
   }
   if (field.multiple) {
     // Few companies: tick boxes beat a dropdown. Nothing ticked = allowed for all of them.
@@ -91,7 +91,7 @@ function FieldInput({ field, value, onChange, refs, id, label, exclude }: {
           </label>
         ))}
         {all.length === 0 && <span className="m-muted">Add companies in Vertical Master first.</span>}
-        <span className="m-picks-hint">{picked.length ? `Allowed for ${picked.length} of ${all.length}.` : 'None ticked = allowed for all companies.'}</span>
+        <span className="m-picks-hint">{picked.length ? `Allowed for ${picked.length} of ${all.length}.` : 'None ticked = shows only when All companies is chosen in the top bar.'}</span>
       </div>
     );
   }
@@ -189,7 +189,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           </div>
           {def.hasStatus && (
             <button type="button" role="switch" aria-checked={status === 'active'} className="m-switch" title="Active records can be chosen in other forms; inactive ones are kept but hidden from choices."
-              onClick={() => (status === 'active' ? setAsking(true) : setStatus('active'))}>
+              onClick={() => setAsking(true)}>
               <span className="m-switch-track"><motion.span layout className="m-switch-knob" transition={{ type: 'spring', stiffness: 500, damping: 32 }} /></span>
               {status === 'active' ? 'Active' : 'Inactive'}
             </button>
@@ -200,9 +200,9 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
           onConfirm={() => { setLeaving(false); onClose(); }}>
           <p>You have changes in this {def.singular} that are not saved. Choose <strong>Cancel</strong> to go back and save them, or discard them and close.</p>
         </ConfirmDialog>
-        <ConfirmDialog open={asking} onClose={() => setAsking(false)} title={`Make this ${def.singular} inactive?`} confirmLabel="Make inactive"
-          onConfirm={() => { setStatus('inactive'); setAsking(false); }}>
-          <p><strong>{existing?.code ?? (text(data[def.nameKey]) || `This ${def.singular}`)}</strong> will stop appearing in the choices on other forms once you save. It is kept, with its history, and you can make it Active again at any time.</p>
+        <ConfirmDialog open={asking} onClose={() => setAsking(false)} title={`Make this ${def.singular} ${status === 'active' ? 'inactive' : 'active'}?`} confirmLabel={status === 'active' ? 'Make inactive' : 'Make active'}
+          onConfirm={() => { setStatus(status === 'active' ? 'inactive' : 'active'); setAsking(false); }}>
+          <p><strong>{existing?.code ?? (text(data[def.nameKey]) || `This ${def.singular}`)}</strong> {status === 'active' ? 'will stop appearing in the choices on other forms once you save. It is kept, with its history, and you can make it Active again at any time.' : 'will appear again in the choices on other forms once you save.'}</p>
         </ConfirmDialog>
         <form key={round} className="m-form m-record-body" noValidate onSubmit={event => { event.preventDefault(); void submit(); }}>
           {sectionsOf(def).map((section, at) => (
@@ -253,6 +253,7 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
                       </tr>
                     ))}</tbody>
                   </table>
+                  <button type="button" className="m-btn" style={{ marginTop: 8 }} onClick={() => setRows(group.key, [...rowsOf(group.key), {}])}><HiOutlinePlus aria-hidden="true" />{group.addLabel}</button>
                 </div>
               )}
             </section>
@@ -893,7 +894,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
                         <button type="button" className={`m-status ${record.status}`} disabled={busy}
                           title={record.status === 'active' ? 'Click to make inactive' : 'Click to make active'}
                           aria-label={`${name} is ${record.status}. Change to ${record.status === 'active' ? 'inactive' : 'active'}.`}
-                          onClick={() => (record.status === 'active' ? setDeactivating(record) : void run(async () => { await api.updateMaster(kind, record.id, { status: 'active' }); }))}>
+                          onClick={() => setDeactivating(record)}>
                           {record.status === 'active' ? 'Active' : 'Inactive'}
                         </button>
                       ) : <span className={`m-status ${record.status}`}>{record.status === 'active' ? 'Active' : 'Inactive'}</span>}</td>
@@ -961,9 +962,9 @@ function MasterList({ kind }: { kind: MasterKind }) {
       <ImportDialog def={def} open={importing} onClose={() => setImporting(false)} onImported={() => void refresh()}
         onFormat={() => download([], `${fileName(def.singular)}_import_template.xlsx`, true)} />
       <ConfirmDialog open={Boolean(deactivating)} onClose={() => setDeactivating(null)} busy={busy}
-        title={`Make this ${def.singular} inactive?`} confirmLabel="Make inactive"
-        onConfirm={() => { const target = deactivating; setDeactivating(null); if (target) void run(async () => { await api.updateMaster(kind, target.id, { status: 'inactive' }); }); }}>
-        {deactivating && <p><strong>{deactivating.code ? `${deactivating.code} — ` : ''}{text(deactivating.data[def.nameKey])}</strong> will stop appearing in the choices on other forms. It is kept, with its history, and you can make it Active again at any time.</p>}
+        title={`Make this ${def.singular} ${deactivating?.status === 'inactive' ? 'active' : 'inactive'}?`} confirmLabel={deactivating?.status === 'inactive' ? 'Make active' : 'Make inactive'}
+        onConfirm={() => { const target = deactivating; setDeactivating(null); if (target) void run(async () => { await api.updateMaster(kind, target.id, { status: target.status === 'active' ? 'inactive' : 'active' }); }); }}>
+        {deactivating && <p><strong>{deactivating.code ? `${deactivating.code} — ` : ''}{text(deactivating.data[def.nameKey])}</strong> {deactivating.status === 'active' ? 'will stop appearing in the choices on other forms. It is kept, with its history, and you can make it Active again at any time.' : 'will appear again in the choices on other forms.'}</p>}
       </ConfirmDialog>
       <ConfirmDialog open={Boolean(deleting)} onClose={() => setDeleting(null)} busy={busy}
         title={`Delete this ${def.singular}?`}

@@ -9,11 +9,12 @@ const text = (value: unknown) => (value === undefined || value === null || value
 const money = (n: number) => n.toFixed(2);
 const linesOf = (record: MasterRecord) => (Array.isArray(record.data.components) ? record.data.components as Line[] : []);
 
-/** Price of one stock unit: the base price is per purchase unit, so when the units differ it is divided by the Stock Qty (e.g. ₹140 a Kg / 155 Nos). */
+/** Price of one stock unit: when purchase and stock units differ it is Base Qty × (Base Price / Stock Qty); an empty Base Qty counts as 1. */
 export function stockRate(item: MasterRecord) {
   const price = Number(item.data.basePrice) || 0;
   const per = Number(item.data.stockQty);
-  return item.data.purchaseUom && item.data.purchaseUom !== item.data.stockUom && per > 0 ? price / per : price;
+  const base = Number(item.data.baseQty) || 1;
+  return item.data.purchaseUom && item.data.purchaseUom !== item.data.stockUom && per > 0 ? base * (price / per) : price;
 }
 
 /** The item and every SFG under it, depth first, each once: the order the hierarchy table and the component tables follow. */

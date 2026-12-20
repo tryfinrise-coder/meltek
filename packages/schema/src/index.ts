@@ -34,6 +34,8 @@ export const designInputsSchema = z
     wireCombination: z.array(wireCombinationEntrySchema).nullable().optional(),
     layerPitchOverridesMm: z.record(z.string().regex(/^[1-9]\d*$/), z.number().finite().positive()).nullable().optional(),
     windingPackingFactor: z.number().positive().max(1, 'Packing factor cannot exceed 1.').nullable().optional(),
+    fluxTriggerT: z.number().positive().max(3).nullable().optional(),
+    fluxCapT: z.number().positive().max(3).nullable().optional(),
   })
   .refine((v) => v.finishedOdMm > v.finishedIdMm, {
     message: 'Finished OD must be larger than finished ID.',
@@ -57,6 +59,7 @@ export const processSettingsSchema = z.object({
   slitStepMm: z.number().positive(),
   coreWidthRoundingTolerancePercent: z.number().finite().min(0).max(100).optional(),
   plusFiveAbove400A: z.boolean(),
+  minSaturationFactor: z.number().min(1).max(20).optional(),
 });
 
 export const calculateRequestSchema = z.object({
@@ -145,6 +148,16 @@ export const dieUpsertSchema = z.object({
   quantity: z.number().int().nonnegative(),
   location: z.string().nullable().optional(),
   isAvailable: z.boolean(),
+});
+
+/** Flux ceilings by primary current: ranges must not overlap, and the flux used is never above its trigger. */
+export const fluxBandsSchema = z.object({
+  bands: z.array(z.object({
+    fromA: z.number().min(0), toA: z.number().positive(),
+    triggerT: z.number().positive().max(3), capT: z.number().positive().max(3),
+  }).refine(b => b.toA >= b.fromA, 'Each range must end at or above where it starts.')
+    .refine(b => b.capT <= b.triggerT, 'The flux used must not be higher than its trigger.')).max(100)
+    .refine(bands => [...bands].sort((a, b) => a.fromA - b.fromA).every((b, i, all) => i === 0 || b.fromA > all[i - 1]!.toA), 'Two ranges overlap.'),
 });
 
 export const slitWidthsSchema = z.object({

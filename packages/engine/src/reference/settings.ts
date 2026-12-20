@@ -26,6 +26,7 @@ export const DEFAULT_SETTINGS: ProcessSettings = {
   interLayerTapeMm: 0.10,
   windingPackingFactor: 0.95,
   coreInsulationMm: 1,
+  minSaturationFactor: 3,
 };
 
 export interface SettingMeta {
@@ -56,9 +57,11 @@ export const SETTING_META: readonly SettingMeta[] = [
   { key: 'steelDensity', unit: 'g/cm³', label: 'Steel density', isConfirmed: true,
     sourceNote: 'Density of grain-oriented silicon steel, used for core weight.' },
   { key: 'saturationCapTesla', unit: 'T', label: 'Flux ceiling', isConfirmed: true,
-    sourceNote: 'Flux density the core is sized at once the ceiling applies. Applies to every grade, so no core saturates below roughly 2 to 2.5 times the working voltage.' },
+    sourceNote: 'Flux density the core is sized at once the ceiling applies, when no flux band under Reference data covers the primary current and the design sets none of its own.' },
   { key: 'saturationTriggerTesla', unit: 'T', label: 'Flux ceiling trigger', isConfirmed: false,
-    sourceNote: 'Flux density above which the ceiling takes over from the B-H curve. Review this against your own saturation testing.' },
+    sourceNote: 'Flux density above which the ceiling takes over from the B-H curve, when no flux band covers the primary current and the design sets none of its own. Review this against your own saturation testing.' },
+  { key: 'minSaturationFactor', unit: '×', label: 'Minimum saturation factor', isConfirmed: true,
+    sourceNote: 'Saturation voltage ÷ working voltage must be at least this. Designs below it are flagged, and the narrower core width is only taken when it keeps this margin.' },
   { key: 'frequencyHz', unit: 'Hz', label: 'Supply frequency', isConfirmed: true,
     sourceNote: 'Used in the transformer equation. 50 Hz across India.' },
   { key: 'maxIterations', unit: 'passes', label: 'Iteration limit', isConfirmed: false,

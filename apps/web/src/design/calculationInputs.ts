@@ -9,6 +9,8 @@ export interface CalculatorFormInputs {
   finishedIdMm: unknown;
   finishedOdMm: unknown;
   maxWidthMm?: unknown;
+  fluxTriggerT?: unknown;
+  fluxCapT?: unknown;
   ctType: DesignInputs['ctType'];
 }
 
@@ -30,6 +32,8 @@ export function createCalculatorInputs(
     finishedOdMm: Number(values.finishedOdMm),
     ctType: values.ctType,
     maxWidthMm: values.maxWidthMm === '' ? null : Number(values.maxWidthMm),
+    fluxTriggerT: values.fluxTriggerT === '' || values.fluxTriggerT == null ? null : Number(values.fluxTriggerT),
+    fluxCapT: values.fluxCapT === '' || values.fluxCapT == null ? null : Number(values.fluxCapT),
     wireCombination,
     ...(layerPitchOverridesMm == null ? {} : {layerPitchOverridesMm}),
     ...(windingPackingFactor == null ? {} : {windingPackingFactor}),

@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
-  type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
+  type Die, type FluxBand, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
 import { round, type MasterKind, type MasterRecord, type StockBalance, type StockMove } from '@meltek/schema';
 import type { StockMoveFilter,
@@ -125,6 +125,10 @@ export class JsonStore implements Store {
 
   async saveDies(dies: Die[]): Promise<void> {
     return this.write(() => { this.db.reference.dies = dies; });
+  }
+
+  async saveFluxBands(bands: FluxBand[]): Promise<void> {
+    return this.write(() => { this.db.reference.fluxBands = [...bands].sort((a, b) => a.fromA - b.fromA); });
   }
 
   async saveSlitWidths(widths: number[]): Promise<void> {

@@ -26,13 +26,13 @@ const TAB_LABEL: Record<Tab, string> = {
  * "Show the working. Every result should be traceable to the inputs that produced it in
  * one click." (§16)
  */
-export function DetailPanel({ result, grade, gradeLabel, presentation = 'tabs', frequencyHz = 50 }: { result: SolveResult; grade: SteelGrade | undefined; gradeLabel?: string; presentation?: 'tabs' | 'report'; frequencyHz?: number }) {
+export function DetailPanel({ result, grade, gradeLabel, presentation = 'tabs', frequencyHz = 50, minSat = 3 }: { result: SolveResult; grade: SteelGrade | undefined; gradeLabel?: string; presentation?: 'tabs' | 'report'; frequencyHz?: number; minSat?: number }) {
   const reduce = useReducedMotion();
   const [tab, setTab] = useState<Tab>('chain');
   const tabId = useId();
   const handleExport = useCallback(() => {
-    exportCalcChain(result, gradeLabel ?? result.gradeCode, grade, frequencyHz);
-  }, [result, gradeLabel, grade, frequencyHz]);
+    exportCalcChain(result, gradeLabel ?? result.gradeCode, grade, frequencyHz, minSat);
+  }, [result, gradeLabel, grade, frequencyHz, minSat]);
 
   if (result.engineering) return <EngineeringResults result={result} onExport={handleExport} />;
 

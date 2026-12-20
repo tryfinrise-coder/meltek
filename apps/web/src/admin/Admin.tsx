@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ADMIN_TABS as TABS, ADMIN_LABELS as LABEL, parseAdminTab } from './adminTabs';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, useReducedMotion } from 'motion/react';
-import type { Die, SteelGrade, WireGauge } from '@meltek/engine';
+import type { Die, FluxBand, SteelGrade, WireGauge } from '@meltek/engine';
 import { HiPencil, HiPlus, HiTrash } from 'react-icons/hi';
 import { api, ApiError, type Customer, type SettingRow } from '../shared/api';
 import { useReference } from '../design/useCalculator';
@@ -88,7 +88,7 @@ export function Admin() {
           * agree rather than arguing after the fact.
           */}
         <fieldset disabled={!canEditReference} className="contents">
-        {tab === 'settings' && <Settings rows={ref.settingRows} />}
+        {tab === 'settings' && <div className="flex flex-col gap-4"><FluxBands bands={ref.fluxBands ?? []} /><Settings rows={ref.settingRows} /></div>}
         {tab === 'grades' && <Grades grades={ref.grades} />}
         {tab === 'gauges' && <Gauges gauges={ref.gauges} />}
         {tab === 'dies' && <Dies dies={ref.dies} slitWidths={ref.slitWidthsMm} />}
@@ -170,6 +170,66 @@ function Settings({ rows }: { rows: SettingRow[] }) {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/* ─────────── flux bands ─────────── */
+
+type BandDraft = Record<keyof FluxBand, string>;
+const toDraft = (b: FluxBand): BandDraft => ({ fromA: String(b.fromA), toA: String(b.toA), triggerT: String(b.triggerT), capT: String(b.capT) });
+
+/** Flux ceiling by primary current. A design's own values win; currents outside every band use the two settings below. */
+function FluxBands({ bands }: { bands: FluxBand[] }) {
+  const save = useRefreshing((v: FluxBand[]) => api.saveFluxBands(v));
+  const [rows, setRows] = useState<BandDraft[]>(() => bands.map(toDraft));
+  const set = (i: number, patch: Partial<BandDraft>) => setRows(all => all.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const parsed = rows.map(r => ({ fromA: Number(r.fromA), toA: Number(r.toA), triggerT: Number(r.triggerT), capT: Number(r.capT) }));
+  const filled = rows.every(r => Object.values(r).every(v => v.trim() !== '' && Number.isFinite(Number(v))));
+  const cols: [keyof FluxBand, string, string][] = [['fromA', 'From', 'A'], ['toA', 'To', 'A'], ['triggerT', 'Trigger above', 'T'], ['capT', 'Flux used', 'T']];
+  return (
+    <Card
+      title="Flux bands"
+      subtitle="Flux ceiling by primary current, e.g. 0–300 A: above 0.8 T on the curve, size the core at 0.6 T. A design can set its own; currents outside every band use the Flux ceiling settings below."
+    >
+      {save.isError && <div className="p-4"><Callout tone="warn" title="Bands could not be saved">{save.error.message}</Callout></div>}
+      {rows.length > 0 && (
+        <table className="w-full text-[13px]">
+          <thead>
+            <tr className="border-b border-[var(--line-strong)] text-left">
+              {cols.map(([, label, unit]) => <th key={label} className="label px-4 py-2 font-semibold">{label} ({unit})</th>)}
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, i) => (
+              <tr key={i} className="border-b border-[var(--line)]">
+                {cols.map(([key, label]) => (
+                  <td key={key} className="px-4 py-2">
+                    <TextInput sizing="sm" type="number" step="any" min={0} aria-label={`${label}, band ${i + 1}`} className="num w-28 [&_input]:text-right"
+                      value={row[key]} onChange={(e) => set(i, { [key]: e.target.value })} />
+                  </td>
+                ))}
+                <td className="px-4 py-2 text-right">
+                  <Button size="xs" title={`Remove band ${i + 1}`} onClick={() => setRows(all => all.filter((_, j) => j !== i))}>
+                    <HiTrash className="h-3.5 w-3.5" aria-hidden style={{ color: 'var(--warn)' }} />
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="flex flex-wrap items-center gap-3 p-4">
+        <Button size="sm" onClick={() => {
+          const last = parsed[parsed.length - 1];
+          setRows(all => [...all, { fromA: last ? String(last.toA + 1) : '0', toA: '', triggerT: '', capT: '' }]);
+        }}><HiPlus className="h-4 w-4" aria-hidden />Add band</Button>
+        <Button variant="primary" size="sm" disabled={!filled || save.isPending} onClick={() => save.mutate(parsed)}>
+          {save.isPending ? 'Saving…' : 'Save bands'}
+        </Button>
+        {bands.length === 0 && <span className="text-[12px] text-[var(--text-3)]">No bands yet: every design uses the Flux ceiling settings.</span>}
+      </div>
     </Card>
   );
 }

@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import mysql, { type RowDataPacket } from 'mysql2/promise';
 import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
-  type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
+  type Die, type FluxBand, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
 import type { MasterKind, MasterRecord, StockBalance, StockMove, StockBucket, StockKind, StockMoveType } from '@meltek/schema';
 import type { StockMoveFilter,
@@ -122,6 +122,7 @@ export class MysqlStore implements Store {
     const dies = await this.query(`SELECT * FROM die ORDER BY die_no`);
     const slits = await this.query(
       `SELECT width_mm FROM slit_width WHERE is_stocked = 1 ORDER BY width_mm`);
+    const bands = await this.query(`SELECT * FROM flux_band ORDER BY from_a`);
     const copper = await this.query(
       `SELECT rate_per_kg FROM material_rate WHERE material_type = 'copper' AND effective_to IS NULL
         ORDER BY effective_from DESC LIMIT 1`);
@@ -154,6 +155,7 @@ export class MysqlStore implements Store {
         location: (d.location as string | null) ?? null, isAvailable: Boolean(d.is_available),
       })),
       slitWidthsMm: slits.map((s) => num(s.width_mm)),
+      fluxBands: bands.map((b) => ({ fromA: num(b.from_a), toA: num(b.to_a), triggerT: num(b.trigger_t), capT: num(b.cap_t) })),
       copperRatePerKg: copper.length ? num(copper[0]!.rate_per_kg) : 0,
     };
   }
@@ -242,6 +244,23 @@ export class MysqlStore implements Store {
            VALUES (?,?,?,?,?,?,?,?)`,
           [d.id ?? randomUUID(), d.dieNo, d.minOdMm, d.maxOdMm, d.maxWidthMm, d.quantity, d.location ?? null, d.isAvailable ? 1 : 0],
         );
+      }
+      await conn.commit();
+    } catch (err) {
+      await conn.rollback();
+      throw err;
+    } finally {
+      conn.release();
+    }
+  }
+
+  async saveFluxBands(bands: FluxBand[]): Promise<void> {
+    const conn = await this.pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.execute('DELETE FROM flux_band');
+      for (const b of bands) {
+        await conn.execute('INSERT INTO flux_band (from_a, to_a, trigger_t, cap_t) VALUES (?,?,?,?)', [b.fromA, b.toA, b.triggerT, b.capT]);
       }
       await conn.commit();
     } catch (err) {

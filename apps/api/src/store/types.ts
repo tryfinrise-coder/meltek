@@ -1,7 +1,7 @@
 import type { MasterKind, MasterRecord, StockBalance, StockMove } from '@meltek/schema';
 import type { EngineeringSpec } from '@meltek/engine';
 import type {
-  Die, ProcessSettings, RankedOption, ReferenceData, SteelGrade, WireGauge,
+  Die, FluxBand, ProcessSettings, RankedOption, ReferenceData, SteelGrade, WireGauge,
 } from '@meltek/engine';
 import type { Permission, Role } from '@meltek/schema';
 
@@ -69,6 +69,8 @@ export interface StoredDesignInputs {
   wireCombination?: { swg: number; count: number }[] | null;
   layerPitchOverridesMm?: Record<string, number> | null;
   windingPackingFactor?: number | null;
+  fluxTriggerT?: number | null;
+  fluxCapT?: number | null;
 }
 
 export type DesignStatus =
@@ -193,6 +195,7 @@ export interface Store {
   deleteGauge(swg: number): Promise<void>;
   saveDies(dies: Die[]): Promise<void>;
   saveSlitWidths(widths: number[]): Promise<void>;
+  saveFluxBands(bands: FluxBand[]): Promise<void>;
   saveCopperRate(rate: number): Promise<void>;
 
   getSettings(): Promise<ProcessSettings>;

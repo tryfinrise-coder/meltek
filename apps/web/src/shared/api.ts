@@ -7,7 +7,7 @@ import type {
 export interface MasterHistoryEntry { id: string; action: string; at: string; actor: string; actorName: string | null; changes: MasterChange[] }
 export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
 import type { EngineeringSpec } from '@meltek/engine';
-import type { ProcessSettings, ReferenceData } from '@meltek/engine';
+import type { FluxBand, ProcessSettings, ReferenceData } from '@meltek/engine';
 import type { Permission, CustomRole, Role } from '@meltek/schema';
 
 export interface SettingRow {
@@ -52,6 +52,8 @@ export interface StoredDesignInputs {
   wireCombination?: { swg: number; count: number }[] | null;
   layerPitchOverridesMm?: Record<string, number> | null;
   windingPackingFactor?: number | null;
+  fluxTriggerT?: number | null;
+  fluxCapT?: number | null;
 }
 
 export interface Design {
@@ -321,6 +323,8 @@ export const api = {
   saveDies: (dies: unknown[]) =>
     request<ReferenceData>('/reference/dies', { method: 'PUT', body: JSON.stringify(dies) }),
 
+  saveFluxBands: (bands: FluxBand[]) =>
+    request<ReferenceData>('/reference/flux-bands', { method: 'PUT', body: JSON.stringify({ bands }) }),
   saveSlitWidths: (widths: number[]) =>
     request<ReferenceData>('/reference/slit-widths', { method: 'PUT', body: JSON.stringify({ widths }) }),
 

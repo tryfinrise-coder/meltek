@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import { MIN_SATURATION_FACTOR, saturationFactor, type SolveResult, type SteelGrade } from '@meltek/engine';
+import { saturationFactor, type SolveResult, type SteelGrade } from '@meltek/engine';
 
 const SECTIONS: { title: string; keys: string[] }[] = [
   { title: 'GEOMETRY & INPUTS', keys: ['turns', 'allowance', 'coreId', 'coreOd', 'radialBuild'] },
@@ -28,9 +28,9 @@ const MEANING: Record<string, string> = {
   cost: 'Steel weight × steel rate plus copper weight × copper rate. Labour, resin and overheads are not included.',
 };
 
-export function exportCalcChain(result: SolveResult, gradeLabel: string, grade?: SteelGrade, frequencyHz = 50) {
+export function exportCalcChain(result: SolveResult, gradeLabel: string, grade?: SteelGrade, frequencyHz = 50, minSat = 3) {
   const sat = grade ? saturationFactor({ curve: grade.curve, turns: result.geometry.turns, areaCm2: result.finalAreaCm2, workingVoltageV: result.vTotal, frequencyHz }) : null;
-  const satVerdict = sat ? (sat.factor >= MIN_SATURATION_FACTOR ? 'Pass' : 'Below minimum') : 'Not available';
+  const satVerdict = sat ? (sat.factor >= minSat ? 'Pass' : 'Below minimum') : 'Not available';
   const k = sat ? sat.saturationVoltageV / (result.geometry.turns * sat.saturationFluxT * result.finalAreaCm2) : 0;
   const ratio = result.geometry.radialBuildMm > 0 ? result.orderedWidthMm / result.geometry.radialBuildMm : 0;
   const wb = XLSX.utils.book_new();
@@ -81,8 +81,8 @@ export function exportCalcChain(result: SolveResult, gradeLabel: string, grade?:
       'Voltage at which the finished core would be fully saturated.']);
     chainRows.push(['C', 'Saturation factor', 'saturation voltage ÷ final working voltage',
       `${sat.saturationVoltageV.toFixed(2)} / ${result.vTotal.toFixed(2)}`, sat.factor, '',
-      `${satVerdict}. Minimum ${MIN_SATURATION_FACTOR}.`,
-      `Headroom between the working voltage and saturation. Turns and area cancel, so it equals B saturation ÷ B used (${sat.saturationFluxT} ÷ ${result.bUsedT.toFixed(4)}). It must be at least ${MIN_SATURATION_FACTOR}.`]);
+      `${satVerdict}. Minimum ${minSat}.`,
+      `Headroom between the working voltage and saturation. Turns and area cancel, so it equals B saturation ÷ B used (${sat.saturationFluxT} ÷ ${result.bUsedT.toFixed(4)}). It must be at least ${minSat}.`]);
   }
   chainRows.push([]);
 
@@ -179,7 +179,7 @@ export function exportCalcChain(result: SolveResult, gradeLabel: string, grade?:
     ['Flux Ceiling Applied', result.wasCapped ? 'Yes' : 'No', '', 'Whether the raw flux exceeded the material\'s ceiling and was capped.'],
     ['Final Working Voltage', result.vTotal, 'V', 'Burden voltage plus the voltage dropped in the winding resistance. The core is sized for this voltage.'],
     ['Saturation Voltage', sat ? sat.saturationVoltageV : 'N/A', 'V', sat ? `Voltage at which the core saturates: 4.44 × frequency × turns × ${sat.saturationFluxT} T × core area.` : 'Needs the B–H curve of the grade.'],
-    ['Saturation Factor', sat ? sat.factor : 'N/A', '', `Saturation voltage ÷ final working voltage. Must be at least ${MIN_SATURATION_FACTOR}.`],
+    ['Saturation Factor', sat ? sat.factor : 'N/A', '', `Saturation voltage ÷ final working voltage. Must be at least ${minSat}.`],
     ['Saturation Check', satVerdict, '', 'Pass when the saturation factor is at or above the minimum.'],
     [],
     ['COSTING'],

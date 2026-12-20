@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { z } from 'zod';
-import { MIN_SATURATION_FACTOR, resinCoverForTurns, saturationFactor, type DesignInputs, type EngineeringSpec, type WireCombinationEntry } from '@meltek/engine';
+import { fluxCeilingFor, minSaturationFactorOf, resinCoverForTurns, saturationFactor, type DesignInputs, type EngineeringSpec, type WireCombinationEntry } from '@meltek/engine';
 import { EngineeringEditor } from './EngineeringEditor';
 import { LayerPitchField } from './LayerPitchField';
 import { CoreWidthRounding } from './CoreWidthRounding';
@@ -43,6 +43,8 @@ const formSchema = z.object({
   finishedIdMm: z.coerce.number().positive('Finished ID must be greater than zero.'),
   finishedOdMm: z.coerce.number().positive('Finished OD must be greater than zero.'),
   maxWidthMm: z.coerce.number().positive().optional().or(z.literal('')),
+  fluxTriggerT: z.coerce.number().positive().max(3).optional().or(z.literal('')),
+  fluxCapT: z.coerce.number().positive().max(3).optional().or(z.literal('')),
   ctType: z.enum(['ring', 'wound-primary']),
 });
 
@@ -53,7 +55,7 @@ const SelectedDesignPreview = lazy(() => import('./SelectedDesignPreview'));
 const DEFAULTS: FormValues = {
   customerName: '', enquiryNo: '', poNo: '', prdNo: '', quantity: '', requiredBy: '',
   insulationType: '', primaryCurrent: 300, secondaryCurrent: 5, burdenVA: 5,
-  accuracyClass: '0.5S', finishedIdMm: 40, finishedOdMm: 75, maxWidthMm: '', ctType: 'ring',
+  accuracyClass: '0.5S', finishedIdMm: 40, finishedOdMm: 75, maxWidthMm: '', fluxTriggerT: '', fluxCapT: '', ctType: 'ring',
 };
 
 const STORAGE_KEY = 'meltek-design-draft';
@@ -77,7 +79,7 @@ function draftFromDesign(design: Design): NonNullable<ReturnType<typeof loadDraf
       customerName: design.customerName, enquiryNo: design.enquiryNo ?? '', poNo: design.poNo ?? '', prdNo: design.prdNo ?? '',
       quantity: design.quantity ?? '', requiredBy: design.requiredBy ?? '', insulationType: design.insulationType ?? '',
       primaryCurrent: i.primaryCurrent, secondaryCurrent: i.secondaryCurrent, burdenVA: i.burdenVA, accuracyClass: i.accuracyClass,
-      finishedIdMm: i.finishedIdMm, finishedOdMm: i.finishedOdMm, maxWidthMm: i.maxWidthMm ?? '', ctType: i.ctType,
+      finishedIdMm: i.finishedIdMm, finishedOdMm: i.finishedOdMm, maxWidthMm: i.maxWidthMm ?? '', fluxTriggerT: i.fluxTriggerT ?? '', fluxCapT: i.fluxCapT ?? '', ctType: i.ctType,
     } as Partial<FormValues>,
     wireMap: Object.fromEntries((i.wireCombination ?? []).map(w => [w.swg, w.count])),
     wireComboEnabled: Boolean(i.wireCombination?.length),
@@ -160,7 +162,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
   const inputs: DesignInputs | null = useMemo(() => {
     return createCalculatorInputs(values, engineering, wireCombination, layerPitchOverridesMm, packingFactor);
   }, [values.primaryCurrent, values.secondaryCurrent, values.burdenVA, values.accuracyClass,
-    values.finishedIdMm, values.finishedOdMm, values.ctType, values.maxWidthMm, engineering, wireCombination, layerPitchOverridesMm, packingFactor]);
+    values.finishedIdMm, values.finishedOdMm, values.ctType, values.maxWidthMm, values.fluxTriggerT, values.fluxCapT, engineering, wireCombination, layerPitchOverridesMm, packingFactor]);
 
   const { result, error } = useCalculator(inputs, reference.data);
 
@@ -339,6 +341,19 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 hint="Optional. Engineering mode limits finished axial width; legacy mode limits ordered core width."
                 {...form.register('maxWidthMm')}
               />
+              {(() => {
+                // Blank fields show what applies instead: the band for this current, else the settings.
+                const applies = reference.data ? fluxCeilingFor({ primaryCurrent: Number(values.primaryCurrent) || 0 }, reference.data, reference.data.settings) : null;
+                const from = applies?.band ? `band ${applies.band.fromA}–${applies.band.toA} A` : 'process settings';
+                return <>
+                  <TextField label="Flux trigger" unit="T" type="number" step="any" placeholder={applies ? String(applies.triggerT) : ''}
+                    hint={`Optional. Above this flux on the B-H curve the core is sized at the flux below. Blank uses the ${from}.`}
+                    error={form.formState.errors.fluxTriggerT?.message} {...form.register('fluxTriggerT')} />
+                  <TextField label="Flux used" unit="T" type="number" step="any" placeholder={applies ? String(applies.capT) : ''}
+                    hint={`Optional. Flux the core is sized at once the trigger is passed; not above the trigger. Blank uses the ${from}.`}
+                    error={form.formState.errors.fluxCapT?.message} {...form.register('fluxCapT')} />
+                </>;
+              })()}
               <SelectField
                 label="CT type"
                 hint="Ring type: the customer's busbar passes through, no primary winding."
@@ -539,7 +554,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                   title={`${selected.gradeLabel} · ${selected.wireCombinationLabel || `SWG ${selected.swg}`}`}
                   subtitle="Every substituted value, the convergence passes, and the operating point on the grade's curve."
                 >
-                  <DetailPanel result={detail} grade={grade} gradeLabel={selected.gradeLabel} presentation="report" frequencyHz={reference.data?.settings.frequencyHz ?? 50} />
+                  <DetailPanel result={detail} grade={grade} gradeLabel={selected.gradeLabel} presentation="report" frequencyHz={reference.data?.settings.frequencyHz ?? 50} minSat={minSaturationFactorOf(reference.data?.settings ?? {})} />
                 </Card>
               </motion.div>
             </AnimatePresence>
@@ -598,8 +613,8 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 <div><dt>Copper weight<Hint label="Copper weight">Weight of the secondary copper winding, used for material costing.<br/><br/><strong>Formula:</strong> total wire length × wire cross-sectional area × copper density (≈ 8.89 g/cm³).{example('copperWeight')}</Hint></dt><dd><AnimatedNumber value={selected.copperWeightKg} dp={4} suffix=" kg" /></dd></div>
                 <div><dt>{engineering?.costing.basis === 'manufacturing' ? 'Manufacturing cost' : 'Material cost'}<Hint label={engineering?.costing.basis === 'manufacturing' ? 'Manufacturing cost' : 'Material cost'}>{engineering?.costing.basis === 'manufacturing' ? <>Total manufacturing cost per unit including steel, copper, insulation, resin, labour, overhead and wastage.<br/><br/>Configure the cost components in the Engineering editor → Costing section.</> : <>Raw material cost per unit.<br/><br/><strong>Formula:</strong> (steel weight × steel rate) + (copper weight × copper rate).<br/><br/>Excludes labour, resin, overhead and tax. Switch to manufacturing costing in the Engineering editor for a full cost.{example('cost')}</>}</Hint></dt><dd>{money(selected.totalCost)}</dd></div>
                 <div><dt>Resistance<Hint label="Resistance">DC resistance of the secondary winding at 20 °C.<br/><br/><strong>Formula:</strong> copper resistivity × total wire length ÷ wire cross-sectional area.<br/><br/>Higher resistance increases the voltage burden on the CT and affects accuracy at low currents.<br/><br/><strong>This design:</strong> {selected.wireLengthM.toFixed(3)} m of wire → {selected.resistanceOhm.toFixed(5)} Ω.</Hint></dt><dd><AnimatedNumber value={selected.resistanceOhm} dp={5} suffix=" Ω" /></dd></div>
-                {(() => { const sat = grade ? saturationFactor({ curve: grade.curve, turns: selected.geometry.turns, areaCm2: selected.finalAreaCm2, workingVoltageV: selected.vTotal, frequencyHz: reference.data?.settings.frequencyHz ?? 50 }) : null; const low = sat !== null && sat.factor < MIN_SATURATION_FACTOR; return (
-                  <div><dt>Saturation factor<Hint label="Saturation factor">How much voltage the core can take before it saturates, compared with the voltage it actually works at. It must be at least <strong>{MIN_SATURATION_FACTOR}</strong>; lower values are shown in red.<br/><br/><strong>Step 1 – saturation voltage:</strong> 4.44 × frequency × turns × saturation flux × core area. The saturation flux is the highest point on this grade's B–H curve.<br/><br/><strong>Step 2 – factor:</strong> saturation voltage ÷ final working voltage.<br/><br/>Turns and area are in both voltages, so the factor is simply saturation flux ÷ working flux. A design at the 0.65 T ceiling on a 1.9 T grade gives 2.92, a little less when the lower width step was taken for a better shape. A design working above 0.76 T falls below 2.5.{sat && <><br/><br/><strong>This design:</strong> {Number((sat.saturationVoltageV / (selected.geometry.turns * sat.saturationFluxT * selected.finalAreaCm2)).toPrecision(4))} × {selected.geometry.turns} turns × {sat.saturationFluxT} T × {selected.finalAreaCm2.toFixed(4)} cm² = {sat.saturationVoltageV.toFixed(2)} V. Then {sat.saturationVoltageV.toFixed(2)} V ÷ {selected.vTotal.toFixed(2)} V = {sat.factor.toFixed(2)}, which {low ? `is below ${MIN_SATURATION_FACTOR}. Use a larger core area or a lower working flux.` : `passes (at least ${MIN_SATURATION_FACTOR}).`}</>}</Hint></dt><dd className="num" style={low ? { color: 'var(--brand)' } : undefined}>{sat ? sat.factor.toFixed(2) : '—'}{low && <span style={{ marginLeft: 6, fontSize: 11 }} title={`Below the minimum of ${MIN_SATURATION_FACTOR}`}>⚠</span>}</dd></div>
+                {(() => { const sat = grade ? saturationFactor({ curve: grade.curve, turns: selected.geometry.turns, areaCm2: selected.finalAreaCm2, workingVoltageV: selected.vTotal, frequencyHz: reference.data?.settings.frequencyHz ?? 50 }) : null; const minSat = minSaturationFactorOf(reference.data?.settings ?? {}); const low = sat !== null && sat.factor < minSat; return (
+                  <div><dt>Saturation factor<Hint label="Saturation factor">How much voltage the core can take before it saturates, compared with the voltage it actually works at. It must be at least <strong>{minSat}</strong>; lower values are shown in red.<br/><br/><strong>Step 1 – saturation voltage:</strong> 4.44 × frequency × turns × saturation flux × core area. The saturation flux is the highest point on this grade's B–H curve.<br/><br/><strong>Step 2 – factor:</strong> saturation voltage ÷ final working voltage.<br/><br/>Turns and area are in both voltages, so the factor is simply saturation flux ÷ working flux. For example a design at 0.65 T on a 1.9 T grade gives 2.92.{sat && <><br/><br/><strong>This design:</strong> {Number((sat.saturationVoltageV / (selected.geometry.turns * sat.saturationFluxT * selected.finalAreaCm2)).toPrecision(4))} × {selected.geometry.turns} turns × {sat.saturationFluxT} T × {selected.finalAreaCm2.toFixed(4)} cm² = {sat.saturationVoltageV.toFixed(2)} V. Then {sat.saturationVoltageV.toFixed(2)} V ÷ {selected.vTotal.toFixed(2)} V = {sat.factor.toFixed(2)}, which {low ? `is below ${minSat}. Use a larger core area or a lower working flux.` : `passes (at least ${minSat}).`}</>}</Hint></dt><dd className="num" style={low ? { color: 'var(--brand)' } : undefined}>{sat ? sat.factor.toFixed(2) : '—'}{low && <span style={{ marginLeft: 6, fontSize: 11 }} title={`Below the minimum of ${minSat}`}>⚠</span>}</dd></div>
                 ); })()}
                 {(() => { const wbr = selected.geometry.radialBuildMm > 0 ? selected.orderedWidthMm / selected.geometry.radialBuildMm : 0; return (
                   <div><dt>Width : Build-up<Hint label="Width : Build-up ratio">Rounded core strip width ÷ radial build (wall thickness) after rounding.<br/><br/>Values <strong>above 2</strong> (flagged in red) indicate a tall, narrow core that may be harder to wind uniformly. The target is about 2 : 1. When a core is sized at the flux ceiling and rounding would go up a step, the calculator takes the lower step on the same core ID and OD if that lands nearer 2 : 1. The working flux then rises a little, and this is only done while the saturation factor stays at 2.5 or above.<br/><br/><strong>This design:</strong> {wbr > 0 ? `${wbr.toFixed(2)} : 1` : 'not available'}.</Hint></dt><dd className="num" style={wbr > 2 ? { color: 'var(--brand)' } : undefined}>{wbr > 0 ? `${wbr.toFixed(2)} : 1` : '—'}{wbr > 2 && <span style={{ marginLeft: 6, fontSize: 11 }} title="Width is more than twice the radial build">⚠</span>}</dd></div>

@@ -30,6 +30,9 @@ export interface DesignInputs {
   layerPitchOverridesMm?: Record<string, number> | null;
   /** Per-design packing factor (0 < f <= 1); blank uses the process setting. */
   windingPackingFactor?: number | null;
+  /** Per-design flux ceiling: above this curve flux (T) the core is sized at fluxCapT. Blank uses the current band, then the settings. */
+  fluxTriggerT?: number | null;
+  fluxCapT?: number | null;
 }
 
 export interface ProcessSettings {
@@ -59,6 +62,16 @@ export interface ProcessSettings {
   windingPackingFactor: number; // 0.9
   /** Core insulation (blister cap) between winding and steel, mm — diameter quantity. */
   coreInsulationMm: number; // 1
+  /** Saturation voltage ÷ working voltage must reach this. Absent in older snapshots, which used 2.5. */
+  minSaturationFactor?: number;
+}
+
+/** Flux ceiling for a primary current range, both ends included. */
+export interface FluxBand {
+  fromA: number;
+  toA: number;
+  triggerT: number;
+  capT: number;
 }
 
 export interface BhPoint {
@@ -118,6 +131,8 @@ export interface ReferenceData {
   /** Stocked slit widths in mm. Empty ⇒ fall back to settings.slitStepMm (§12.7). */
   slitWidthsMm: number[];
   copperRatePerKg: number;
+  /** Flux ceilings by primary current. Absent in older snapshots. */
+  fluxBands?: FluxBand[];
 }
 
 /* ─────────────────────────── results ─────────────────────────── */

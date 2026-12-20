@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import {
   DEFAULT_SETTINGS, SETTING_META, seedReferenceData,
-  type Die, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
+  type Die, type FluxBand, type ProcessSettings, type ReferenceData, type SteelGrade, type WireGauge,
 } from '@meltek/engine';
 import type { MasterKind, MasterRecord, StockBalance, StockMove, StockBucket, StockKind, StockMoveType } from '@meltek/schema';
 import type { StockMoveFilter,
@@ -94,6 +94,7 @@ export class PgStore implements Store {
     const classes = await this.pool.query(`SELECT * FROM accuracy_class ORDER BY percent`);
     const dies = await this.pool.query(`SELECT * FROM die ORDER BY die_no`);
     const slits = await this.pool.query(`SELECT width_mm FROM slit_width WHERE is_stocked ORDER BY width_mm`);
+    const bands = await this.pool.query(`SELECT * FROM flux_band ORDER BY from_a`);
     const copper = await this.pool.query(
       `SELECT rate_per_kg FROM material_rate WHERE material_type = 'copper' AND effective_to IS NULL
         ORDER BY effective_from DESC LIMIT 1`);
@@ -126,6 +127,7 @@ export class PgStore implements Store {
         location: (d.location as string | null) ?? null, isAvailable: Boolean(d.is_available),
       })),
       slitWidthsMm: slits.rows.map((s) => num(s.width_mm)),
+      fluxBands: bands.rows.map((b) => ({ fromA: num(b.from_a), toA: num(b.to_a), triggerT: num(b.trigger_t), capT: num(b.cap_t) })),
       copperRatePerKg: copper.rows.length ? num(copper.rows[0]!.rate_per_kg) : 0,
     };
   }
@@ -205,6 +207,23 @@ export class PgStore implements Store {
            VALUES ($1,$2,$3,$4,$5,$6,$7)`,
           [d.dieNo, d.minOdMm, d.maxOdMm, d.maxWidthMm, d.quantity, d.location ?? null, d.isAvailable],
         );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  async saveFluxBands(bands: FluxBand[]): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM flux_band');
+      for (const b of bands) {
+        await client.query('INSERT INTO flux_band (from_a, to_a, trigger_t, cap_t) VALUES ($1,$2,$3,$4)', [b.fromA, b.toA, b.triggerT, b.capT]);
       }
       await client.query('COMMIT');
     } catch (err) {

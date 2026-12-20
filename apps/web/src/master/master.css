@@ -685,3 +685,7 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .m-history-group > .m-history { padding: 4px 12px 10px; }
 .m-history-created { margin: 4px 2px 0; font-size: 12.5px; color: var(--text-2); }
 .m-history-created time { color: var(--text-3); }
+/* BOM tables: numbers in the same font and size as the text beside them. */
+.bom-table td, .bom-table th {font-family:inherit;font-size:12.5px;letter-spacing:normal;font-variant-numeric:tabular-nums;}
+.bom-table td.num {font-weight:inherit;}
+.bom-table tr.bom-total td {font-weight:700;}

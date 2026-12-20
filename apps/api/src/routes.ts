@@ -8,7 +8,7 @@ import {
 import {
   approveSchema, calculateRequestSchema, createDesignSchema, customerUpdateSchema,
   dieUpsertSchema, gaugeUpsertSchema, gradeUpsertSchema, manufacturedResultSchema,
-  patchDesignSchema, ratesSchema, selectOptionSchema, slitWidthsSchema,
+  patchDesignSchema, ratesSchema, selectOptionSchema, slitWidthsSchema, fluxBandsSchema,
 } from '@meltek/schema';
 import type {
   Customer, Design, DesignFilter, Store, StoredDesignInputs, StoredOption,
@@ -37,6 +37,8 @@ const asInputs = (i: StoredDesignInputs | DesignInputs): DesignInputs => ({
   wireCombination: i.wireCombination ?? null,
   layerPitchOverridesMm: i.layerPitchOverridesMm ?? null,
   windingPackingFactor: i.windingPackingFactor ?? null,
+  fluxTriggerT: i.fluxTriggerT ?? null,
+  fluxCapT: i.fluxCapT ?? null,
 });
 
 /** A design uses its frozen snapshot once approved, live reference data before that (§3.3). */
@@ -634,6 +636,14 @@ export function buildRouter(): Router {
     res.json(await store.getReference());
   }));
 
+  r.put('/reference/flux-bands', requirePermission('reference.edit'), wrap(async (req, res) => {
+    const store = store_(req);
+    const { bands } = fluxBandsSchema.parse(req.body);
+    await store.saveFluxBands(bands);
+    await audit(store, 'flux_band', 'register', 'update', actorOf(req), null, bands);
+    res.json(await store.getReference());
+  }));
+
   r.put('/reference/rates', requirePermission('reference.edit'), wrap(async (req, res) => {
     const store = store_(req);
     const { copperRatePerKg } = ratesSchema.parse(req.body);
@@ -649,6 +659,7 @@ export function buildRouter(): Router {
     const row = rows.find((s) => s.key === param(req, 'key'));
     if (!row) return res.status(404).json({ error: `No process setting "${param(req, 'key')}".` });
     if (row.key === 'coreWidthRoundingTolerancePercent') z.number().finite().min(0).max(100).parse(value);
+    if (row.key === 'minSaturationFactor') z.number().finite().min(1).max(20).parse(value);
     await store.saveSetting(row.key, value, actorOf(req));
     await audit(store, 'process_setting', row.key, 'update', actorOf(req), row.value, value);
     return res.json({ settings: await store.getSettings(), settingRows: await store.getSettingRows() });

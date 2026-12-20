@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { calculateRequestSchema } from '@meltek/schema';
-import { DEFAULT_SETTINGS, optimise, roundToSlitWidth, seedReferenceData, solve, type DesignInputs } from '../src/index.js';
+import { DEFAULT_SETTINGS, fluxCeilingFor, optimise, roundToSlitWidth, seedReferenceData, solve, type DesignInputs } from '../src/index.js';
 const reference = seedReferenceData();
 const inputs: DesignInputs = { primaryCurrent:300,secondaryCurrent:5,burdenVA:5,accuracyClass:'0.5S',finishedIdMm:40,finishedOdMm:75,ctType:'ring' };
 const settings = (percent = 1) => ({...DEFAULT_SETTINGS,slitStepMm:5,coreWidthRoundingTolerancePercent:percent});
@@ -95,7 +95,7 @@ describe('configurable core-width rounding', () => {
 describe('shape rule for cores at the flux ceiling', () => {
   const big: DesignInputs = { primaryCurrent:1000,secondaryCurrent:5,burdenVA:15,accuracyClass:'1.0',finishedIdMm:100,finishedOdMm:135,ctType:'ring',wireCombination:[{swg:21,count:1},{swg:22,count:2}] };
   it('takes the lower step on the same ID/OD when that is nearer 2 : 1', () => {
-    const r = solve(big, reference, settings(), 'M-4', 21);
+    const r = solve(big, reference, { ...settings(), minSaturationFactor: 2.5 }, 'M-4', 21);
     expect(r.coreWidthMm).toBeGreaterThan(20.2);
     expect(r.orderedWidthMm).toBe(20);
     expect(r.geometry.radialBuildMm * 20 / 100).toBeCloseTo(r.finalAreaCm2, 10);
@@ -104,9 +104,37 @@ describe('shape rule for cores at the flux ceiling', () => {
     expect(r.warnings.some(w => w.code === 'WIDTH_SHAPED')).toBe(true);
   });
   it('still rounds up when the lower step would drop the saturation factor below 2.5', () => {
-    const r = solve({ ...big, burdenVA: 18 }, reference, settings(), 'M-4', 21);
+    const r = solve({ ...big, burdenVA: 18 }, reference, { ...settings(), minSaturationFactor: 2.5 }, 'M-4', 21);
     expect(r.coreWidthMm).toBeGreaterThan(20 * 0.76 / 0.65);
     expect(r.orderedWidthMm).toBe(25);
     expect(r.bUsedT).toBe(0.65);
+  });
+  it('at the default minimum of 3 a 0.65 T core on a 1.9 T grade has no room for the lower step', () => {
+    const r = solve(big, reference, settings(), 'M-4', 21);
+    expect(DEFAULT_SETTINGS.minSaturationFactor).toBe(3);
+    expect(r.orderedWidthMm).toBe(25);
+    expect(r.warnings.some(w => w.code === 'WIDTH_SHAPED')).toBe(false);
+  });
+});
+
+describe('flux ceiling by current band and per design', () => {
+  const big: DesignInputs = { primaryCurrent:1000,secondaryCurrent:5,burdenVA:15,accuracyClass:'1.0',finishedIdMm:100,finishedOdMm:135,ctType:'ring',wireCombination:[{swg:21,count:1},{swg:22,count:2}] };
+  const bands = [{ fromA: 0, toA: 300, triggerT: 0.8, capT: 0.6 }, { fromA: 301, toA: 2000, triggerT: 0.9, capT: 0.55 }];
+  it('picks the band covering the primary current, else the settings', () => {
+    expect(fluxCeilingFor({ primaryCurrent: 300 }, { fluxBands: bands }, settings())).toMatchObject({ triggerT: 0.8, capT: 0.6, source: 'band' });
+    expect(fluxCeilingFor({ primaryCurrent: 1000 }, { fluxBands: bands }, settings())).toMatchObject({ triggerT: 0.9, capT: 0.55, source: 'band' });
+    expect(fluxCeilingFor({ primaryCurrent: 5000 }, { fluxBands: bands }, settings())).toMatchObject({ triggerT: 1, capT: 0.65, source: 'settings' });
+    expect(fluxCeilingFor({ primaryCurrent: 300, fluxCapT: 0.5 }, { fluxBands: bands }, settings())).toMatchObject({ triggerT: 0.8, capT: 0.5, source: 'design' });
+  });
+  it('sizes the core at the band flux, and at the design flux when the design sets one', () => {
+    const banded = solve(big, { ...reference, fluxBands: bands }, settings(), 'M-4', 21);
+    expect(banded.wasCapped).toBe(true);
+    expect(banded.steps?.find(step => step.key === 'bUsed')?.value).toBe(0.55);
+    const own = solve({ ...big, fluxTriggerT: 0.9, fluxCapT: 0.5 }, { ...reference, fluxBands: bands }, settings(), 'M-4', 21);
+    expect(own.steps?.find(step => step.key === 'bUsed')?.value).toBe(0.5);
+    expect(own.coreWidthMm).toBeGreaterThan(banded.coreWidthMm);
+  });
+  it('refuses a flux used above its trigger', () => {
+    expect(() => solve({ ...big, fluxTriggerT: 0.5, fluxCapT: 0.6 }, reference, settings(), 'M-4', 21)).toThrow(/no higher than the trigger/);
   });
 });

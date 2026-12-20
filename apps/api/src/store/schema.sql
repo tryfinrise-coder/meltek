@@ -65,6 +65,13 @@ CREATE TABLE IF NOT EXISTS slit_width (
   is_stocked boolean NOT NULL DEFAULT true
 );
 
+CREATE TABLE IF NOT EXISTS flux_band (
+  from_a    numeric PRIMARY KEY,
+  to_a      numeric NOT NULL,
+  trigger_t numeric NOT NULL,
+  cap_t     numeric NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS material_rate (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   material_type  text NOT NULL CHECK (material_type IN ('steel', 'copper')),

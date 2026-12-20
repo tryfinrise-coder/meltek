@@ -61,6 +61,13 @@ CREATE TABLE IF NOT EXISTS slit_width (
   is_stocked TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS flux_band (
+  from_a    DECIMAL(12,3) PRIMARY KEY,
+  to_a      DECIMAL(12,3) NOT NULL,
+  trigger_t DECIMAL(8,4) NOT NULL,
+  cap_t     DECIMAL(8,4) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS material_rate (
   id             CHAR(36) PRIMARY KEY,
   material_type  VARCHAR(20) NOT NULL,

@@ -215,7 +215,20 @@ export function transformerConstant(frequencyHz: number): number {
 }
 
 
+/** The minimum older snapshots were calculated with, before it became a setting. */
 export const MIN_SATURATION_FACTOR = 2.5;
+export const minSaturationFactorOf = (settings: Pick<ProcessSettings, 'minSaturationFactor'>) => settings.minSaturationFactor ?? MIN_SATURATION_FACTOR;
+
+/** Flux ceiling for a design: its own values first, then the band covering its primary current, then the settings. */
+export function fluxCeilingFor(inputs: Pick<DesignInputs, 'primaryCurrent' | 'fluxTriggerT' | 'fluxCapT'>, ref: Pick<ReferenceData, 'fluxBands'>, settings: Pick<ProcessSettings, 'saturationTriggerTesla' | 'saturationCapTesla'>) {
+  const band = (ref.fluxBands ?? []).find(b => inputs.primaryCurrent >= b.fromA && inputs.primaryCurrent <= b.toA);
+  return {
+    triggerT: inputs.fluxTriggerT ?? band?.triggerT ?? settings.saturationTriggerTesla,
+    capT: inputs.fluxCapT ?? band?.capT ?? settings.saturationCapTesla,
+    source: inputs.fluxTriggerT != null || inputs.fluxCapT != null ? 'design' as const : band ? 'band' as const : 'settings' as const,
+    band: band ?? null,
+  };
+}
 
 /** shortcut: saturation flux is the highest flux on the grade's own B–H curve, add a per-grade field if mills quote a different figure. */
 export function saturationFluxOf(curve: readonly BhPoint[]): number {
@@ -239,6 +252,10 @@ export function solve(
   options: SolveOptions = {},
 ): SolveResult {
   if (inputs.engineering) return solveEngineering(inputs, ref, settings, gradeCode, swg);
+  // Everything below reads the ceiling from settings, so the design/band values are put there once.
+  const ceiling = fluxCeilingFor(inputs, ref, settings);
+  if (!(ceiling.capT > 0) || ceiling.capT > ceiling.triggerT) throw new EngineError('INVALID_INPUT', 'The flux used once triggered must be above zero and no higher than the trigger.');
+  settings = { ...settings, saturationTriggerTesla: ceiling.triggerT, saturationCapTesla: ceiling.capT };
   if (inputs.ctType !== 'ring') {
     throw new EngineError('UNSUPPORTED_CT_TYPE', 'Only ring type CTs can be calculated at present. Wound primary is not yet supported.');
   }
@@ -373,7 +390,7 @@ export function solve(
   const offTwo = (ratio: number) => Math.abs(ratio - 2);
   const shaped = settings.coreWidthRoundingTolerancePercent !== undefined && wasCapped && steppedWidthMm > coreWidthMm
     && (ref.slitWidthsMm.length === 0 || ref.slitWidthsMm.some(w => Math.abs(w - lowerStepMm) < 1e-8))
-    && fluxAtLowerStepT <= Math.min(bRawT, saturationFluxOf(grade.curve) / MIN_SATURATION_FACTOR)
+    && fluxAtLowerStepT <= Math.min(bRawT, saturationFluxOf(grade.curve) / minSaturationFactorOf(settings))
     && offTwo(lowerStepMm / geometry.radialBuildMm) < offTwo(steppedWidthMm ** 2 / (coreWidthMm * geometry.radialBuildMm));
   const orderedWidthMm = shaped ? lowerStepMm : steppedWidthMm;
   const finalAreaCm2 = shaped ? (lowerStepMm / 10) * geometry.radialBuildCm : areaCm2;
@@ -381,7 +398,7 @@ export function solve(
   if (shaped) {
     warnings.push({
       code: 'WIDTH_SHAPED',
-      message: `Core width taken as ${lowerStepMm} mm instead of ${steppedWidthMm} mm to keep width : build-up nearer 2 : 1 on the same core ID and OD. The steel area is ${f((1 - lowerStepMm / coreWidthMm) * 100, 1)}% smaller than calculated, so the working flux is ${f(finalFluxT, 4)} T instead of ${f(bUsedT, 4)} T. The saturation factor stays at or above ${MIN_SATURATION_FACTOR}.`,
+      message: `Core width taken as ${lowerStepMm} mm instead of ${steppedWidthMm} mm to keep width : build-up nearer 2 : 1 on the same core ID and OD. The steel area is ${f((1 - lowerStepMm / coreWidthMm) * 100, 1)}% smaller than calculated, so the working flux is ${f(finalFluxT, 4)} T instead of ${f(bUsedT, 4)} T. The saturation factor stays at or above ${minSaturationFactorOf(settings)}.`,
       ref: 'Core sizing',
     });
   }
@@ -535,14 +552,14 @@ function buildSteps(
         ? `${f(r.bRawT, 4)} > ${s.saturationTriggerTesla} -> ${s.saturationCapTesla}`
         : `${f(r.bRawT, 4)} <= ${s.saturationTriggerTesla} -> uncapped`,
       value: orig.sizingFluxT, unit: 'T',
-      note: 'The ceiling applies to every grade, so the core will not saturate below roughly 2 to 2.5 times the working voltage.' },
+      note: 'The ceiling applies to every grade. It comes from the design, else the flux band for this primary current, else the process settings.' },
     { step: 12, key: 'area', label: 'Core area (converged)', formula: 'A = V / (4.44 x f x 1e-4 x N x B)',
       substituted: `${f(r.vTotal, 5)} / (${f(k, 5)} x ${g.turns} x ${f(orig.sizingFluxT, 4)}) = ${f(r.vTotal, 5)} / ${f(denominator, 6)}`,
       value: r.coreAreaCm2, unit: 'cm2',
       note: `${r.passes} passes; wire drop ${f(r.vDrop, 5)} V on ${f(r.wireLengthM, 3)} m of ${comboLabel || `SWG ${gauge.swg}`}.` },
     { step: 13, key: 'width', label: 'Core width', formula: 'A / radial build',
       substituted: `${f(r.coreAreaCm2, 4)} / ${f(orig.origRadialBuildCm, 4)} cm`, value: r.coreWidthMm, unit: 'mm' },
-    { step: 14, key: 'orderedWidth', label: 'Rounded core width', formula: s.coreWidthRoundingTolerancePercent === undefined ? 'nearest stocked slit width to core width' : `round to ${s.slitStepMm} mm steps; allow ${s.coreWidthRoundingTolerancePercent}% above the lower width; a core at the flux ceiling takes the lower step when that is nearer 2 : 1 and the saturation factor stays ≥ ${MIN_SATURATION_FACTOR}`,
+    { step: 14, key: 'orderedWidth', label: 'Rounded core width', formula: s.coreWidthRoundingTolerancePercent === undefined ? 'nearest stocked slit width to core width' : `round to ${s.slitStepMm} mm steps; allow ${s.coreWidthRoundingTolerancePercent}% above the lower width; a core at the flux ceiling takes the lower step when that is nearer 2 : 1 and the saturation factor stays ≥ ${minSaturationFactorOf(s)}`,
       substituted: s.coreWidthRoundingTolerancePercent !== undefined
         ? `${f(r.coreWidthMm)} mm → ${f(r.orderedWidthMm, 0)} mm; tolerance ${s.coreWidthRoundingTolerancePercent}% of lower step${ref.slitWidthsMm.length ? '; stocked step widths checked' : ''}`
         : ref.slitWidthsMm.length

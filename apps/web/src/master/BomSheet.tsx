@@ -112,7 +112,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
         <div>
           <h1>Bill of Materials - {record.code}</h1>
           <dl className="bom-facts">
-            {facts.map(([label, value]) => <div key={label}><dt>{label}:</dt><dd>{text(value) || '-'}</dd></div>)}
+            {facts.map(([label, value]) => <div key={label}><dt>{label}<span>:</span></dt><dd>{text(value) || '-'}</dd></div>)}
           </dl>
         </div>
         <img className="bom-seal" src={seal} alt="Meltek" width={96} height={96} />

@@ -689,3 +689,7 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .bom-table td, .bom-table th {font-family:inherit;font-size:12.5px;letter-spacing:normal;font-variant-numeric:tabular-nums;}
 .bom-table td.num {font-weight:inherit;}
 .bom-table tr.bom-total td {font-weight:700;}
+/* Item facts: labels in one column, colons lined up, values starting at one edge. */
+.bom-facts {grid-template-columns:max-content 1fr;column-gap:8px;}
+.bom-facts div {display:contents;}
+.bom-facts dt {display:flex;justify-content:space-between;gap:12px;}

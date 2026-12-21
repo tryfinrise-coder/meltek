@@ -32,6 +32,17 @@ export function bomTree(root: MasterRecord, items: MasterRecord[]) {
     }
   };
   walk(root, 0);
+  // How many of each item one root needs: quantities multiply down every path (3 × SFG-113 counts its parts 3 times).
+  const need = new Map<string, number>();
+  const count = (record: MasterRecord, times: number, path: Set<string>) => {
+    if (path.has(record.id)) return; // an item inside itself would never end
+    need.set(record.id, (need.get(record.id) ?? 0) + times);
+    for (const line of linesOf(record)) {
+      const child = byCode.get(text(line.item));
+      if (child?.kind === 'sfg' || child?.kind === 'fg') count(child, times * (Number(line.quantity) || 0), new Set(path).add(record.id));
+    }
+  };
+  count(root, 1, new Set());
   return nodes.map(({ record, level }) => {
     const rows = linesOf(record).map(line => {
       const item = byCode.get(text(line.item));
@@ -40,7 +51,7 @@ export function bomTree(root: MasterRecord, items: MasterRecord[]) {
       const rate = item?.kind === 'rm' ? stockRate(item) : 0;
       return { code: text(line.item), item, qty, rate, cost: qty * rate };
     });
-    return { record, level, rows, total: rows.reduce((sum, row) => sum + row.cost, 0) };
+    return { record, level, rows, total: rows.reduce((sum, row) => sum + row.cost, 0), need: need.get(record.id) ?? 0 };
   });
 }
 
@@ -96,7 +107,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   const nodes = bomTree(record, items);
-  const grand = nodes.reduce((sum, node) => sum + node.total, 0);
+  const grand = nodes.reduce((sum, node) => sum + node.total * node.need, 0);
   const kind = record.kind.toUpperCase();
   const d = record.data;
   const facts: [string, unknown][] = [
@@ -104,7 +115,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
     ['UOM', d.uom], ['Quality Inspection', d.qualityInspection], ['Location', d.location], ['Status', record.status === 'active' ? 'Active' : 'Inactive'],
   ];
   const tables: Record<string, Table> = {
-    tree: { cols: [12, 22, 66], head: <tr><th>Level</th><th>SKU Code</th><th>Item Name</th></tr> },
+    tree: { cols: [10, 18, 58, 14], head: <tr><th>Level</th><th>SKU Code</th><th>Item Name</th><th className="right">Qty needed</th></tr> },
   };
   const units: Unit[] = [
     { key: 'head', render: () => (
@@ -120,13 +131,13 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
     ) },
     { key: 'tree-title', keepNext: true, render: () => <h2>{kind} Hierarchy</h2> },
     ...nodes.map((node): Unit => ({ key: `tree-${node.record.id}`, table: 'tree',
-      render: key => <tr key={key} data-k={key}><td>L{node.level}</td><td>{node.record.code}</td><td>{text(node.record.data.itemName)}</td></tr> })),
+      render: key => <tr key={key} data-k={key}><td>L{node.level}</td><td>{node.record.code}</td><td>{text(node.record.data.itemName)}</td><td className="right num">{node.need.toFixed(4)}</td></tr> })),
     { key: 'grand', render: () => <div className="bom-grand"><span>Grand Total</span><small>Total Cost of All Components</small><strong className="num">₹{money(grand)}</strong></div> },
   ];
   for (const node of nodes) {
     const id = `c-${node.record.id}`;
     tables[id] = { cols: [4, 9, 22, 25, 5, 9, 9, 6, 11], head: <tr><th>#</th><th>SKU Code</th><th>Item Name</th><th>Description</th><th>Type</th><th className="right">Qty</th><th className="right">Base rate</th><th>UOM</th><th className="right">Cost</th></tr> };
-    units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level})</h2> });
+    units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level}){node.need !== 1 ? ` × ${node.need.toFixed(4).replace(/\.?0+$/, '')}` : ''}</h2> });
     if (!node.rows.length) units.push({ key: `${id}-none`, table: id, render: key => <tr key={key} data-k={key}><td colSpan={9} className="bom-empty">No components.</td></tr> });
     node.rows.forEach((row, index) => units.push({ key: `${id}-${index}`, table: id, render: key => (
       <tr key={key} data-k={key} className={row.item?.kind === 'sfg' || row.item?.kind === 'fg' ? 'bom-sub' : undefined}>
@@ -137,6 +148,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
       </tr>
     ) }));
     units.push({ key: `${id}-total`, table: id, render: key => <tr key={key} data-k={key} className="bom-total"><td colSpan={8} className="right">Total Cost:</td><td className="right num">{money(node.total)}</td></tr> });
+    if (node.need !== 1) units.push({ key: `${id}-need`, table: id, render: key => <tr key={key} data-k={key} className="bom-total"><td colSpan={8} className="right">Total Cost for {node.need.toFixed(4).replace(/\.?0+$/, '')} needed:</td><td className="right num">{money(node.total * node.need)}</td></tr> });
   }
 
   // Lay everything out once off-screen at the A4 text width, measure each piece, then cut into pages.

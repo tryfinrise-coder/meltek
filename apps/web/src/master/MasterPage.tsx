@@ -590,10 +590,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const queryClient = useQueryClient();
   const list = useQuery({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind) });
   const kinds = refKinds(def);
-  const refQueries = useQueries({ queries: kinds.map(k => ({ queryKey: ['master', k], queryFn: () => api.listMaster(k) })) });
   const company = useCompany();
-  // With a company chosen in the top bar, lists and dropdowns only offer what that company may use.
-  const refs: Refs = Object.fromEntries(kinds.map((k, i) => [k, (refQueries[i]?.data ?? []).filter(record => allowedFor(record, company))]));
 
   const [search, setSearch] = useState('');
   const [searchIn, setSearchIn] = useState('');
@@ -616,6 +613,13 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const [filters, setFilters] = useState<MasterFilters>({});
   const [filtering, setFiltering] = useState(false);
   const [helping, setHelping] = useState(false);
+  // Component lists (RM, SFG, FG) are big and only fill the BOM, so they load when a record, the BOM or a form is opened, not with the list.
+  const componentKinds = new Set((def.groups ?? []).flatMap(group => group.fields.flatMap(field => field.ref ?? [])));
+  const needComponents = Boolean(viewing || bomOf || editing || copying || importing);
+  const refQueries = useQueries({ queries: kinds.map(k => ({ queryKey: ['master', k], queryFn: () => api.listMaster(k), enabled: k === kind || !componentKinds.has(k) || needComponents })) });
+  const componentsReady = refQueries.every((query, i) => !componentKinds.has(kinds[i]!) || !query.isPending);
+  // With a company chosen in the top bar, lists and dropdowns only offer what that company may use.
+  const refs: Refs = Object.fromEntries(kinds.map((k, i) => [k, (refQueries[i]?.data ?? []).filter(record => allowedFor(record, company))]));
   const searchBox = useRef<HTMLInputElement>(null);
   const filterCount = Object.keys(filters).length;
   const hasBom = Boolean(def.groups?.some(group => group.key === 'components'));
@@ -978,7 +982,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }}
           {...(editing === 'new' ? { onAdded: () => void refresh() } : {})} />}
       </AnimatePresence>
-      {bomOf && <BomSheet record={bomOf} items={bomItems} onClose={() => setBomOf(null)} onExcel={() => downloadBom(bomOf)} />}
+      {bomOf && componentsReady && <BomSheet record={bomOf} items={bomItems} onClose={() => setBomOf(null)} onExcel={() => downloadBom(bomOf)} />}
       <FilterPanel def={def} records={records} filters={filters} shown={filtered.length} open={filtering}
         onChange={next => { setFilters(next); setPage(0); }} onClose={() => setFiltering(false)} />
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />

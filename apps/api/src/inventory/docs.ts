@@ -22,7 +22,7 @@ const VIEW: Record<DocKind, Permission> = { grn: 'inward.view', challan: 'return
 export class Refused extends Error {}
 
 /** Every new document belongs to the company chosen in the top bar; none chosen is refused once companies exist. */
-async function companyFor(req: Request, store: Store): Promise<string | null> {
+export async function companyFor(req: Request, store: Store): Promise<string | null> {
   const { selected } = companiesOf(req);
   if (!selected && (await store.listMaster('vertical')).length) throw new Refused('Choose the company you are working for in the top bar first.');
   return selected;

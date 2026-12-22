@@ -2,7 +2,7 @@ import express, { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   MASTERS, MASTER_KINDS, MASTER_FILE_MAX_BYTES, masterChanges, MASTER_FILE_TYPES, cleanMasterData, isMasterKind, masterRefValue, masterUses,
-  nextMasterCode, type MasterKind, type MasterRecord, can, masterPermission, type MasterAction, masterInScope,
+  nextMasterCode, type MasterKind, type MasterRecord, can, masterPermission, type MasterAction, type Permission, masterInScope,
 } from '@meltek/schema';
 import type { NextFunction } from 'express';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
@@ -35,6 +35,8 @@ const requireListView = (req: Request, res: Response, next: NextFunction): void 
 const requireAnyMaster = (...actions: MasterAction[]) => (req: Request, res: Response, next: NextFunction): void => {
   if (!req.user) { res.status(401).json({ error: 'Sign in to continue.', code: 'UNAUTHENTICATED' }); return; }
   if (MASTER_KINDS.some(kind => actions.some(action => can(req.user, masterPermission(kind, action))))) { next(); return; }
+  // Customer orders attach PO copies with the same file store.
+  if (actions.some(action => can(req.user, `cpo.${action}` as Permission))) { next(); return; }
   deny(res);
 };
 

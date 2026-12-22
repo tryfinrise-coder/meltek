@@ -8,7 +8,7 @@ export interface MasterHistoryEntry { id: string; action: string; at: string; ac
 export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
 import type { EngineeringSpec } from '@meltek/engine';
 import type { FluxBand, ProcessSettings, ReferenceData } from '@meltek/engine';
-import type { Permission, CustomRole, Role } from '@meltek/schema';
+import type { Permission, CustomRole, Role, CpoDoc, CpoDto } from '@meltek/schema';
 
 export interface SettingRow {
   key: keyof ProcessSettings;
@@ -247,6 +247,10 @@ export const api = {
   inspectGrn: (id: string, body: IqcDto) => request<InventoryDoc<GrnData>>(`/inventory/grn/${id}/iqc`, { method: 'POST', body: JSON.stringify(body) }),
   challans: () => request<InventoryDoc<ChallanData>[]>('/inventory/challan'),
   createChallan: (body: ChallanDto) => request<InventoryDoc<ChallanData>>('/inventory/challan', { method: 'POST', body: JSON.stringify(body) }),
+  cpos: () => request<CpoDoc[]>('/cpo'),
+  createCpo: (body: CpoDto) => request<CpoDoc>('/cpo', { method: 'POST', body: JSON.stringify(body) }),
+  updateCpo: (id: string, body: CpoDto) => request<CpoDoc>(`/cpo/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteCpo: (id: string) => requestVoid(`/cpo/${id}`, { method: 'DELETE' }),
   indents: () => request<InventoryDoc<IndentData>[]>('/inventory/indent'),
   createIndent: (body: IndentDto) => request<InventoryDoc<IndentData>>('/inventory/indent', { method: 'POST', body: JSON.stringify(body) }),
   issueIndent: (id: string, body: IssueDto) => request<InventoryDoc<IndentData>>(`/inventory/indent/${id}/issue`, { method: 'POST', body: JSON.stringify(body) }),

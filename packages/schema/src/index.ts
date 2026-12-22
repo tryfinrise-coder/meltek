@@ -190,3 +190,4 @@ export type GradeUpsertDto = z.infer<typeof gradeUpsertSchema>;
 export type GaugeUpsertDto = z.infer<typeof gaugeUpsertSchema>;
 export type DieUpsertDto = z.infer<typeof dieUpsertSchema>;
 export type DesignStatus = z.infer<typeof designStatusSchema>;
+export * from './cpo.js';

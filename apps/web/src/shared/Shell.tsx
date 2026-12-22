@@ -11,7 +11,7 @@ import {
   HiOutlineTruck, HiOutlineBadgeCheck, HiOutlineTrendingUp, HiOutlineClipboardList,
   HiOutlineChip, HiOutlineLogout, HiOutlineDocumentText, HiOutlineUserGroup,
   HiOutlineCalculator, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate, HiOutlineChartBar,
-  HiOutlineShoppingCart,
+  HiOutlineShoppingCart, HiOutlineDocumentReport, HiOutlineDocumentAdd,
 } from 'react-icons/hi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
@@ -72,6 +72,9 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     { to: '/inventory/excess', label: 'Vendor Excess', icon: HiOutlineTrendingUp, match: p => p === '/inventory/excess', permission: 'inward.view' },
     { to: '/inventory/indent', label: 'Consumable Indent', icon: HiOutlineClipboardList, match: p => p === '/inventory/indent', permission: 'indent.view' },
   ] },
+  { title: 'Customer Order', icon: HiOutlineDocumentReport, items: [
+    { to: '/customer-order', label: 'CPO Registration', icon: HiOutlineDocumentAdd, match: p => p === '/customer-order', permission: 'cpo.view' },
+  ] },
   { title: 'Purchase', icon: HiOutlineShoppingCart, items: [
     { to: '/purchase/compilation', label: 'Compilation', icon: HiOutlineCalculator, match: p => p === '/purchase/compilation', permission: 'purchase.view' },
     { to: '/purchase/draft', label: 'Draft PO', icon: HiOutlineClipboardCheck, match: p => p === '/purchase/draft', permission: 'purchase.view' },
@@ -91,7 +94,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
 
 /** Breadcrumb group and page title for the inventory and production pages. */
 const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
-  NAV_GROUPS.filter(group => ['Inventory', 'Purchase', 'Production'].includes(group.title))
+  NAV_GROUPS.filter(group => ['Inventory', 'Customer Order', 'Purchase', 'Production'].includes(group.title))
     .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]]))
     .concat([['/inventory/returns', ['Inventory', 'Return Challan']]]),
 );
@@ -150,12 +153,12 @@ export function Shell({ children }: { children: ReactNode }) {
   const [hovering, setHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // Menu groups the user opened (all start folded), remembered on this device.
+  // The one menu group the user opened (all start folded), remembered on this device. Opening one folds the others.
   const [unfolded, setUnfolded] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem('meltek-nav-open') ?? '[]') as string[]; } catch { return []; }
+    try { return (JSON.parse(localStorage.getItem('meltek-nav-open') ?? '[]') as string[]).slice(-1); } catch { return []; }
   });
   const toggleGroup = (title: string) => setUnfolded(previous => {
-    const next = previous.includes(title) ? previous.filter(t => t !== title) : [...previous, title];
+    const next = previous.includes(title) ? [] : [title];
     try { localStorage.setItem('meltek-nav-open', JSON.stringify(next)); } catch { /* private mode */ }
     return next;
   });

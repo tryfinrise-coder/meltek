@@ -74,6 +74,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
   ] },
   { title: 'Customer Order', icon: HiOutlineDocumentReport, items: [
     { to: '/customer-order', label: 'CPO Registration', icon: HiOutlineDocumentAdd, match: p => p === '/customer-order', permission: 'cpo.view' },
+    { to: '/customer-order/pendency', label: 'CPO Pendency', icon: HiOutlineClipboardList, match: p => p === '/customer-order/pendency', permission: 'cpo.view' },
   ] },
   { title: 'Purchase', icon: HiOutlineShoppingCart, items: [
     { to: '/purchase/compilation', label: 'Compilation', icon: HiOutlineCalculator, match: p => p === '/purchase/compilation', permission: 'purchase.view' },
@@ -96,7 +97,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
 const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
   NAV_GROUPS.filter(group => ['Inventory', 'Customer Order', 'Purchase', 'Production'].includes(group.title))
     .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]]))
-    .concat([['/inventory/returns', ['Inventory', 'Return Challan']]]),
+    .concat([['/inventory/returns', ['Inventory', 'Return Challan']], ['/customer-order/plan', ['Customer Order', 'Production Planning']]]),
 );
 
 const EXPANDED = 248;

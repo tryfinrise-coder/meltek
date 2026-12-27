@@ -30,8 +30,14 @@ export const planSchema = z.object({
   customerId: z.string().nullable().optional(),
   /** The customer's order number. */
   customerPo: docText(80),
+  /** The customer order line this plan is made for, from CPO Pendency's Plan Prod. */
+  cpo: z.object({ id: z.string().min(1), key: z.string().min(1).max(200) }).nullable().optional(),
   startDate: isoDate,
   dueDate: isoDate,
+  /** Production Planning's own dates, as in the old system. */
+  endDate: isoDate,
+  inspectionDate: isoDate,
+  dispatchDate: isoDate,
   note: docText(500),
 });
 export type PlanDto = z.infer<typeof planSchema>;
@@ -61,7 +67,8 @@ export type PlanCompleteDto = z.infer<typeof planCompleteSchema>;
 
 export interface PlanData {
   itemId: string; itemKind: 'sfg' | 'fg'; qty: number;
-  customerId: string | null; customerPo: string | null; startDate: string | null; dueDate: string | null; note: string | null;
+  customerId: string | null; customerPo: string | null; cpo?: { id: string; key: string } | null; startDate: string | null; dueDate: string | null;
+  endDate?: string | null; inspectionDate?: string | null; dispatchDate?: string | null; note: string | null;
   status: PlanStatus;
   /** The issue order number, e.g. MI-2026-0007. */
   issueCode: string;

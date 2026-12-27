@@ -8,7 +8,7 @@ export interface MasterHistoryEntry { id: string; action: string; at: string; ac
 export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
 import type { EngineeringSpec } from '@meltek/engine';
 import type { FluxBand, ProcessSettings, ReferenceData } from '@meltek/engine';
-import type { Permission, CustomRole, Role, CpoDoc, CpoDto } from '@meltek/schema';
+import type { Permission, CustomRole, Role, CpoDoc, CpoDto, PendencyRow } from '@meltek/schema';
 
 export interface SettingRow {
   key: keyof ProcessSettings;
@@ -248,6 +248,9 @@ export const api = {
   challans: () => request<InventoryDoc<ChallanData>[]>('/inventory/challan'),
   createChallan: (body: ChallanDto) => request<InventoryDoc<ChallanData>>('/inventory/challan', { method: 'POST', body: JSON.stringify(body) }),
   cpos: () => request<CpoDoc[]>('/cpo'),
+  cpoPendency: () => request<PendencyRow[]>('/cpo/pendency'),
+  cpoPlan: (id: string, key: string) => request<{ row: PendencyRow; stock: { physical: number; allocated: number; available: number } }>(`/cpo/${id}/plan?key=${encodeURIComponent(key)}`),
+  allocateCpo: (id: string, body: { key: string; qty: number }) => request<CpoDoc>(`/cpo/${id}/allocate`, { method: 'POST', body: JSON.stringify(body) }),
   createCpo: (body: CpoDto) => request<CpoDoc>('/cpo', { method: 'POST', body: JSON.stringify(body) }),
   updateCpo: (id: string, body: CpoDto) => request<CpoDoc>(`/cpo/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteCpo: (id: string) => requestVoid(`/cpo/${id}`, { method: 'DELETE' }),

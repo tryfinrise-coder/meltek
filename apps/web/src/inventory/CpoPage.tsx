@@ -15,7 +15,7 @@ import { Button, Callout, Skeleton } from '../shared/primitives';
 import { DocDialog, HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, money, text, today, when } from './common';
 
 type Line = { itemId: string; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
-type Release = { roNo: string; files?: MasterFile[]; itemIds: string[] };
+type Release = { roNo: string; files?: MasterFile[]; lines: Line[] };
 type Form = {
   type: CpoType; customerId: string; enquiryNo: string; poNo: string; value: string; poDate: string; rcValidity: string;
   pbgNo: string; pbgAmount: string; warrantyMonths: string; ldConditions: string; poFiles?: MasterFile[]; tsFiles?: MasterFile[];
@@ -38,7 +38,10 @@ function formOf(data: CpoData | null, type: CpoType = 'single'): Form {
       itemId: row.itemId, rate: str(row.rate), salesCategory: row.salesCategory, fiPerUnit: str(row.fiPerUnit), gstPercent: str(row.gstPercent),
       schQty: str(row.schQty), lastDelDate: row.lastDelDate ?? '', batchQtyTotal: str(row.batchQtyTotal),
     })),
-    releases: data.releases ?? [],
+    releases: (data.releases ?? []).map(ro => ({
+      roNo: ro.roNo, files: ro.files,
+      lines: (ro.lines ?? []).map(item => ({ ...blankLine(), itemId: item.itemId, rate: str(item.rate), fiPerUnit: str(item.fiPerUnit), gstPercent: str(item.gstPercent), schQty: str(item.schQty), lastDelDate: item.lastDelDate, batchQtyTotal: str(item.batchQtyTotal) })),
+    })),
   };
 }
 
@@ -52,7 +55,10 @@ function dtoOf(form: Form): CpoDto {
       itemId: row.itemId, rate: Number(row.rate), salesCategory: row.salesCategory as CpoDto['lines'][number]['salesCategory'],
       ...(rc ? {} : { fiPerUnit: numOrNull(row.fiPerUnit), gstPercent: numOrNull(row.gstPercent), schQty: numOrNull(row.schQty), lastDelDate: row.lastDelDate || null, batchQtyTotal: numOrNull(row.batchQtyTotal) }),
     })),
-    releases: rc ? form.releases : [],
+    releases: rc ? form.releases.map(ro => ({
+      roNo: ro.roNo, files: ro.files,
+      lines: ro.lines.map(item => ({ itemId: item.itemId, rate: Number(item.rate), fiPerUnit: Number(item.fiPerUnit), gstPercent: Number(item.gstPercent), schQty: Number(item.schQty), lastDelDate: item.lastDelDate, batchQtyTotal: Number(item.batchQtyTotal) })),
+    })) : [],
   };
 }
 
@@ -166,14 +172,16 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const qc = useQueryClient();
   const customers = useQuery({ queryKey: ['master', 'customer'], queryFn: () => api.listMaster('customer') });
   const fg = useQuery({ queryKey: ['master', 'fg'], queryFn: () => api.listMaster('fg') });
+  const sfg = useQuery({ queryKey: ['master', 'sfg'], queryFn: () => api.listMaster('sfg') });
   const customerOptions = useMemo(() => (customers.data ?? []).filter(record => record.status === 'active').map(record => ({ value: record.id, label: `${text(record.data.name)} (${record.code ?? ''})` })), [customers.data]);
-  const itemOptions = useMemo(() => (fg.data ?? []).filter(record => record.status === 'active').map(record => ({ value: record.id, label: masterRefLabel(record) })), [fg.data]);
+  const itemOptions = useMemo(() => [...(fg.data ?? []), ...(sfg.data ?? [])].filter(record => record.status === 'active').map(record => ({ value: record.id, label: masterRefLabel(record) })), [fg.data, sfg.data]);
   const itemLabel = (id: string) => itemOptions.find(option => option.value === id)?.label ?? 'Item no longer exists';
 
   const [start] = useState(() => formOf(existing?.data ?? null));
   const [form, setForm] = useState<Form>(start);
   const [confirm, setConfirm] = useState<'save' | 'leave' | null>(null);
-  const [release, setRelease] = useState<Release | null>(null);
+  // The release order being added (index null) or changed.
+  const [release, setRelease] = useState<{ index: number | null; ro: Release } | null>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
   const setLine = (index: number, patch: Partial<Line>) => set({ lines: form.lines.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
@@ -255,49 +263,90 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
       </div>
       <div className="flex gap-2">
         <Button variant="secondary" onClick={() => set({ lines: [...form.lines, blankLine()] })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add Item</Button>
-        {rc && <Button variant="secondary" onClick={() => setRelease({ roNo: '', itemIds: [] })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Release Order</Button>}
+        {rc && <Button variant="secondary" onClick={() => setRelease({ index: null, ro: { roNo: '', lines: [] } })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Release Order</Button>}
       </div>
 
       {rc && form.releases.length > 0 && (
         <div className="ux-card overflow-x-auto">
           <table className="ux-table st-table">
-            <thead><tr><th>RO No.</th><th>RO Copy</th><th>Items</th><th aria-label="Remove" /></tr></thead>
+            <thead><tr><th>RO No.</th><th>RO Copy</th><th>Item</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th aria-label="Actions" /></tr></thead>
             <tbody>
-              {form.releases.map((ro, index) => (
-                <tr key={index}>
-                  <td><b>{ro.roNo}</b></td>
-                  <td>{ro.files?.length ? ro.files.map(file => file.name).join(', ') : '—'}</td>
-                  <td>{ro.itemIds.map(itemLabel).join(', ')}</td>
-                  <td><button type="button" className="st-icon" aria-label={`Remove release order ${ro.roNo}`} onClick={() => set({ releases: form.releases.filter((_, i) => i !== index) })}><HiOutlineTrash aria-hidden="true" /></button></td>
+              {form.releases.flatMap((ro, index) => ro.lines.map((item, at) => (
+                <tr key={`${index}-${item.itemId}`}>
+                  {at === 0 && <td rowSpan={ro.lines.length}><b>{ro.roNo}</b></td>}
+                  {at === 0 && <td rowSpan={ro.lines.length}>{ro.files?.length ? ro.files.map(file => file.name).join(', ') : '—'}</td>}
+                  <td>{itemLabel(item.itemId)}</td>
+                  <td className="r num">{item.schQty}</td>
+                  <td className="whitespace-nowrap">{day(item.lastDelDate || null)}</td>
+                  {at === 0 && (
+                    <td rowSpan={ro.lines.length}><span className="flex gap-1">
+                      <button type="button" className="st-icon" aria-label={`Edit release order ${ro.roNo}`} onClick={() => setRelease({ index, ro })}><HiOutlinePencil aria-hidden="true" /></button>
+                      <button type="button" className="st-icon" aria-label={`Remove release order ${ro.roNo}`} onClick={() => set({ releases: form.releases.filter((_, i) => i !== index) })}><HiOutlineTrash aria-hidden="true" /></button>
+                    </span></td>
+                  )}
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>
       )}
-      {release && (
-        <section className="ux-card p-4 flex flex-col gap-3" aria-label="Add Release Order">
-          <h4 className="m-section-title">Add Release Order</h4>
-          <div className="grid gap-3 md:grid-cols-2">
-            <label className="ux-field"><span>RO No.<em className="text-[var(--brand)]"> *</em></span><input className="st-in" maxLength={80} value={release.roNo} onChange={event => setRelease({ ...release, roNo: event.target.value })} /></label>
-            <div className="ux-field"><span>RO Copy</span><FileField value={release.files} onChange={files => setRelease({ ...release, files })} /></div>
-          </div>
-          <fieldset className="ux-field"><span>Select Items<em className="text-[var(--brand)]"> *</em></span>
-            {form.lines.filter(row => row.itemId).map(row => (
-              <label key={row.itemId} className="flex items-center gap-2">
-                <input type="checkbox" checked={release.itemIds.includes(row.itemId)}
-                  onChange={event => setRelease({ ...release, itemIds: event.target.checked ? [...release.itemIds, row.itemId] : release.itemIds.filter(id => id !== row.itemId) })} />
-                {itemLabel(row.itemId)}
-              </label>
-            ))}
-            {!form.lines.some(row => row.itemId) && <small className="st-dim">Choose the items of the rate contract first.</small>}
-          </fieldset>
-          <div className="st-actions">
-            <Button variant="ghost" onClick={() => setRelease(null)}>Cancel</Button>
-            <Button variant="primary" disabled={!release.roNo.trim() || !release.itemIds.length} onClick={() => { set({ releases: [...form.releases, { ...release, roNo: release.roNo.trim() }] }); setRelease(null); }}>Submit RO</Button>
-          </div>
-        </section>
-      )}
+      {release && (() => {
+        const ro = release.ro;
+        const setRo = (patch: Partial<Release>) => setRelease({ ...release, ro: { ...ro, ...patch } });
+        const setItem = (itemId: string, patch: Partial<Line>) => setRo({ lines: ro.lines.map(item => (item.itemId === itemId ? { ...item, ...patch } : item)) });
+        const toggle = (row: Line, on: boolean) => setRo({ lines: on ? [...ro.lines, { ...blankLine(), itemId: row.itemId, rate: row.rate }] : ro.lines.filter(item => item.itemId !== row.itemId) });
+        const complete = ro.roNo.trim() && ro.lines.length > 0 && ro.lines.every(item => item.rate !== '' && item.fiPerUnit !== '' && item.gstPercent !== '' && item.schQty !== '' && item.lastDelDate && item.batchQtyTotal !== '');
+        const taken = form.releases.some((other, i) => i !== release.index && other.roNo.trim().toLowerCase() === ro.roNo.trim().toLowerCase());
+        return (
+          <section className="ux-card p-4 flex flex-col gap-3" aria-label="Release Order">
+            <h4 className="m-section-title">{release.index === null ? 'Add Release Order' : `Edit Release Order ${ro.roNo}`}</h4>
+            <div className="grid gap-3 md:grid-cols-2">
+              <label className="ux-field"><span>RO No.<em className="text-[var(--brand)]"> *</em></span><input className="st-in" maxLength={80} value={ro.roNo} onChange={event => setRo({ roNo: event.target.value })} /></label>
+              <div className="ux-field"><span>RO Copy</span><FileField value={ro.files} onChange={files => setRo({ files })} /></div>
+            </div>
+            <fieldset className="ux-field"><span>Select Items<em className="text-[var(--brand)]"> *</em></span>
+              <span className="flex flex-wrap gap-x-5 gap-y-1">
+                {form.lines.filter(row => row.itemId).map(row => (
+                  <label key={row.itemId} className="flex items-center gap-2">
+                    <input type="checkbox" checked={ro.lines.some(item => item.itemId === row.itemId)} onChange={event => toggle(row, event.target.checked)} />
+                    {itemLabel(row.itemId)}
+                  </label>
+                ))}
+              </span>
+              {!form.lines.some(row => row.itemId) && <small className="st-dim">Choose the items of the rate contract first.</small>}
+            </fieldset>
+            {ro.lines.length > 0 && (
+              <div className="ux-card overflow-x-auto">
+                <table className="ux-table st-table st-lines">
+                  <thead><tr><th style={{ minWidth: 220 }}>Item Code &amp; Name</th><th>Rate/Unit *</th><th>F&amp;I/Unit *</th><th>GST (%) *</th><th>Sch. Qty *</th><th>Last Del. Date *</th><th>Batch Qty Total *</th></tr></thead>
+                  <tbody>
+                    {ro.lines.map(item => {
+                      const cell = (key: keyof Line, label: string, type = 'number') => (
+                        <td><input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={event => setItem(item.itemId, { [key]: event.target.value })} /></td>
+                      );
+                      return (
+                        <tr key={item.itemId}>
+                          <td>{itemLabel(item.itemId)}</td>
+                          {cell('rate', 'RO rate per unit')}{cell('fiPerUnit', 'RO F&I per unit')}{cell('gstPercent', 'RO GST %')}{cell('schQty', 'RO schedule qty')}{cell('lastDelDate', 'RO last delivery date', 'date')}{cell('batchQtyTotal', 'RO batch qty total')}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {taken && <small className="st-dim">That RO No. is already on this rate contract.</small>}
+            <div className="st-actions">
+              <Button variant="ghost" onClick={() => setRelease(null)}>Cancel</Button>
+              <Button variant="primary" disabled={!complete || taken} onClick={() => {
+                const saved = { ...ro, roNo: ro.roNo.trim() };
+                set({ releases: release.index === null ? [...form.releases, saved] : form.releases.map((other, i) => (i === release.index ? saved : other)) });
+                setRelease(null);
+              }}>Submit RO</Button>
+            </div>
+          </section>
+        );
+      })()}
 
       {missing.length > 0 && <small className="st-dim">Still to fill in: {missing.join(', ')}.</small>}
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}

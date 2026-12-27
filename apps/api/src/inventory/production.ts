@@ -58,6 +58,10 @@ export function buildProductionRouter(): Router {
     const { selected: company } = companiesOf(req);
     if (!company && (await store.listMaster('vertical')).length) throw new Refused('Choose the company you are working for in the top bar first.');
     if (body.customerId && (await store.getMaster(body.customerId))?.kind !== 'customer') throw new Refused('Choose a customer from the Customer master.');
+    if (body.cpo) {
+      const cpo = await store.getMaster(body.cpo.id);
+      if (!cpo || (cpo.kind as string) !== 'cpo' || !docInScope(cpo, companiesOf(req).allowed)) throw new Refused('That customer order no longer exists.');
+    }
     // The BOM names components by code; turn them into item ids now, so later master edits do not change this plan.
     const byCode = new Map([...(await store.listMaster('rm')), ...(await store.listMaster('sfg'))].map(record => [record.code, record.id]));
     const components = Array.isArray(item.data.components) ? (item.data.components as { item?: unknown; quantity?: unknown }[]) : [];
@@ -75,7 +79,7 @@ export function buildProductionRouter(): Router {
     // shortcut: two plans saved in the same instant could take the same number; add a sequence table if that ever matters.
     const code = nextCode('PRD-', plans.map(plan => plan.code));
     const data: PlanData = {
-      itemId: item.id, itemKind: item.kind, qty: body.qty, customerId: body.customerId || null, customerPo: body.customerPo || null,
+      itemId: item.id, itemKind: item.kind, qty: body.qty, customerId: body.customerId || null, customerPo: body.customerPo || null, cpo: body.cpo ?? null, endDate: body.endDate || null, inspectionDate: body.inspectionDate || null, dispatchDate: body.dispatchDate || null,
       startDate: body.startDate || null, dueDate: body.dueDate || null, note: body.note || null, status: 'pending',
       issueCode: `MI-${new Date().getFullYear()}-${code.slice(4)}`, bom, jobOrder: null, issues: [], produced: null, completedAt: null, returned: {}, consumed: {},
     };

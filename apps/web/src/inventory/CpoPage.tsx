@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash } from 'react-icons/hi';
+import { HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash } from 'react-icons/hi';
 import {
   CPO_TYPES, CPO_TYPE_LABEL, SALES_CATEGORIES, masterRefLabel,
   type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile,
@@ -104,11 +104,11 @@ export function CpoPage() {
     <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineDocumentAdd} title="List of Customer Orders" />
       <dl className="st-cards kpis">
-        <Kpi label="Total orders" value={list.length} foot="All customer POs" />
-        <Kpi label="Single PO" tone="ok" value={count('single')} foot="Individual orders" />
-        <Kpi label="RC-PO" tone="info" value={count('rc')} foot="Rate contract orders" />
-        <Kpi label="Scatter PO" tone="hold" value={count('scatter')} foot="Scatter orders" />
-        <Kpi label="Total value" value={total} format={money} foot="Total order value" />
+        <Kpi label="Total orders" value={list.length} foot="All customer POs" icon={HiOutlineShoppingCart} />
+        <Kpi label="Single PO" tone="ok" value={count('single')} foot="Individual orders" icon={HiOutlineDocumentAdd} />
+        <Kpi label="RC-PO" tone="info" value={count('rc')} foot="Rate contract orders" icon={HiOutlineDocumentDuplicate} />
+        <Kpi label="Scatter PO" tone="hold" value={count('scatter')} foot="Scatter orders" icon={HiOutlineViewGrid} />
+        <Kpi label="Total value" tone="warn" value={total} format={money} foot="Total order value" icon={HiOutlineCurrencyRupee} />
       </dl>
       <section className="ux-card">
         <HeadTools>
@@ -121,7 +121,7 @@ export function CpoPage() {
         </HeadTools>
         {cpos.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
-            <table className="ux-table st-table">
+            <table className="ux-table st-table cpo-dense">
               <thead><tr>
                 <th className="r">S. No.</th><th>Created At</th><th>Updated At</th><th>POR No.</th><th>Customer Name</th><th>PO Type</th><th>PO/RC No.</th>
                 <th>PO Date</th><th className="r">PO/RC Value</th><th>PO/RC Link/File</th><th>Remarks</th><th>Created By</th><th>Action</th>
@@ -135,13 +135,13 @@ export function CpoPage() {
                       <td className="st-dim whitespace-nowrap">{when(cpo.createdAt)}</td>
                       <td className="st-dim whitespace-nowrap">{when(cpo.updatedAt)}</td>
                       <td className="num whitespace-nowrap"><b>{cpo.code}</b></td>
-                      <td>{customerName(cpo.data.customerId)}</td>
+                      <td className="wrap">{customerName(cpo.data.customerId)}</td>
                       <td className="whitespace-nowrap"><Tag tone={cpo.data.type === 'single' ? 'approved' : cpo.data.type === 'rc' ? 'pending' : 'partial'}>{CPO_TYPE_LABEL[cpo.data.type].replace('Rate Contract PO', 'RC PO')}</Tag></td>
                       <td className="whitespace-nowrap">{cpo.data.poNo}</td>
                       <td className="st-dim whitespace-nowrap">{day(cpo.data.poDate)}</td>
                       <td className="r num whitespace-nowrap">{money(cpo.data.value)}</td>
                       <td>{files.length ? <FileIcons files={files} onOpen={setGallery} /> : '—'}</td>
-                      <td className="st-dim">{cpo.data.remarks || '—'}</td>
+                      <td className="st-dim wrap">{cpo.data.remarks || '—'}</td>
                       <td className="st-dim">{cpo.createdBy}</td>
                       <td>
                         <span className="flex gap-1">

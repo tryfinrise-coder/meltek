@@ -139,8 +139,8 @@ export function ReconTabs({ current, onSection }: { current: 'count' | 'history'
 
 type Tone = 'info' | 'ok' | 'warn' | 'hold';
 /** A KPI card: the figure, then either a 30-day trend line with the change, or its share of the total. */
-export function Kpi({ label, value, tone = 'info', trend, goodWhenUp = true, share, foot, format = (n: number) => n.toLocaleString('en-IN') }: {
-  label: string; value: number; tone?: Tone; trend?: number[]; goodWhenUp?: boolean; share?: number; foot?: string; format?: (n: number) => string;
+export function Kpi({ label, value, tone = 'info', trend, goodWhenUp = true, share, foot, icon: Icon, format = (n: number) => n.toLocaleString('en-IN') }: {
+  label: string; value: number; tone?: Tone; icon?: IconType; trend?: number[]; goodWhenUp?: boolean; share?: number; foot?: string; format?: (n: number) => string;
 }) {
   const id = useId();
   let delta: ReactNode = null;
@@ -170,6 +170,7 @@ export function Kpi({ label, value, tone = 'info', trend, goodWhenUp = true, sha
   }
   return (
     <div className={`kpi ${tone}`}>
+      {Icon && <span className="kpi-icon" aria-hidden="true"><Icon /></span>}
       <dt>{label}</dt>
       <dd className="num">{format(value)}</dd>
       {spark}

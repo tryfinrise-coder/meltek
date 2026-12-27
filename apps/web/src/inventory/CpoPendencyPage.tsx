@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { HiOutlineClipboardList, HiOutlineDownload, HiOutlinePencil, HiOutlineSearch } from 'react-icons/hi';
+import { HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineDownload, HiOutlinePencil, HiOutlineSearch } from 'react-icons/hi';
 import { CPO_TYPES, CPO_TYPE_LABEL, type CpoType } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
@@ -69,16 +69,16 @@ export function CpoPendencyPage() {
         <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
       </HeadTools>
       <dl className="st-cards kpis">
-        <Kpi label="Total results" value={shown.length} foot="Matching filters" />
-        <Kpi label="Pending qty" tone="warn" value={shown.reduce((sum, row) => sum + row.pending, 0)} format={fmt} foot="Items awaiting production" />
-        <Kpi label="Single POs" tone="ok" value={count('single')} foot="Standard orders" />
-        <Kpi label="Scatter POs" tone="hold" value={count('scatter')} foot="Scattered deliveries" />
-        <Kpi label="RC POs" value={count('rc')} foot="Rate contracts" />
+        <Kpi label="Total results" value={shown.length} foot="Matching filters" icon={HiOutlineFilter} />
+        <Kpi label="Pending qty" tone="warn" value={shown.reduce((sum, row) => sum + row.pending, 0)} format={fmt} foot="Items awaiting production" icon={HiOutlineCube} />
+        <Kpi label="Single POs" tone="ok" value={count('single')} foot="Standard orders" icon={HiOutlineDocumentAdd} />
+        <Kpi label="Scatter POs" tone="hold" value={count('scatter')} foot="Scattered deliveries" icon={HiOutlineViewGrid} />
+        <Kpi label="RC POs" value={count('rc')} foot="Rate contracts" icon={HiOutlineDocumentDuplicate} />
       </dl>
       <section className="ux-card">
         {rows.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <div className="overflow-x-auto">
-            <table className="ux-table st-table">
+            <table className="ux-table st-table cpo-dense">
               <thead><tr>
                 <th className="r">#</th><th>POR No.</th><th>PO Type</th><th>Customer</th><th>Item Code</th><th>Item Name</th><th>Last Del. Date</th>
                 <th className="r">Schedule Qty</th><th className="r">Delivered Qty</th><th className="r">In Prod.</th><th className="r">Allocated Qty</th><th className="r">Pending Qty</th>{canPlan && <th>Plan Prod.</th>}
@@ -93,7 +93,7 @@ export function CpoPendencyPage() {
                       <td className="whitespace-nowrap"><Tag tone={TYPE_TAG[row.type][0]}>{CPO_TYPE_LABEL[row.type].replace('Rate Contract PO', 'RC PO')}</Tag></td>
                       <td>{text(byId.get(row.customerId)?.data.name) || '—'}</td>
                       <td className="num whitespace-nowrap">{item?.code ?? '—'}</td>
-                      <td>{item ? text(item.data.itemName) : 'Item no longer exists'}</td>
+                      <td className="wrap">{item ? text(item.data.itemName) : 'Item no longer exists'}</td>
                       <td className="whitespace-nowrap">{day(row.lastDelDate)}</td>
                       <td className="r num">{fmt(row.schedule)}</td>
                       <td className="r num st-pos">{fmt(row.delivered)}</td>

@@ -934,6 +934,8 @@ th.r .st-sort {flex-direction:row-reverse;}
 .st-cards dt {font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:var(--text-2);}
 .st-cards dd {margin:4px 0 0;font-size:22px;font-weight:700;letter-spacing:-.01em;line-height:1.15;color:var(--text-1);}
 .kpis > div {min-height:118px;}
+.kpi {position:relative;}
+.kpi-icon {position:absolute;top:50%;right:12px;transform:translateY(-50%);display:grid;place-items:center;width:34px;height:34px;border-radius:10px;font-size:18px;color:var(--tone);background:color-mix(in srgb,var(--tone) 11%,transparent);}
 .kpi-spark {display:block;width:100%;height:30px;margin-top:8px;color:var(--tone);overflow:visible;}
 .kpi-bar {height:6px;margin-top:auto;border-radius:999px;background:color-mix(in srgb,var(--tone) 12%,var(--surface-2));overflow:hidden;}
 .kpi-bar i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,color-mix(in srgb,var(--tone) 55%,#fff),var(--tone));}

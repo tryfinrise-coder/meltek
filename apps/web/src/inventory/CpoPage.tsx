@@ -1,6 +1,7 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineChevronDown, HiOutlineChevronRight, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash } from 'react-icons/hi';
+import { HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineChevronRight, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiX } from 'react-icons/hi';
 import {
   CPO_TYPES, CPO_TYPE_LABEL, SALES_CATEGORIES, masterRefLabel,
   type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile,
@@ -12,7 +13,8 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchSelect } from '../master/SearchSelect';
 import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master/Attachment';
 import { Button, Callout, Skeleton } from '../shared/primitives';
-import { DocDialog, HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, money, text, today, when } from './common';
+import { Rise } from '../master/ImportDialog';
+import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, text, today, when } from './common';
 
 type Line = { itemId: string; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
 type Release = { roNo: string; files?: MasterFile[]; lines: Line[] };
@@ -106,8 +108,8 @@ export function CpoPage() {
   }]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineDocumentAdd} title="List of Customer Orders" />
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineDocumentAdd} title="List of Customer Orders" count={list.length} />
       <dl className="st-cards kpis">
         <Kpi label="Total orders" value={list.length} foot="All customer POs" icon={HiOutlineShoppingCart} />
         <Kpi label="Single PO" tone="ok" value={count('single')} foot="Individual orders" icon={HiOutlineDocumentAdd} />
@@ -115,7 +117,7 @@ export function CpoPage() {
         <Kpi label="Scatter PO" tone="hold" value={count('scatter')} foot="Scatter orders" icon={HiOutlineViewGrid} />
         <Kpi label="Total value" tone="warn" value={total} format={money} foot="Total order value" icon={HiOutlineCurrencyRupee} />
       </dl>
-      <section className="ux-card">
+      <section className="master-card cpo-card">
         <HeadTools>
           <label className="ux-search">
             <HiOutlineSearch aria-hidden="true" />
@@ -129,36 +131,37 @@ export function CpoPage() {
           {canCreate && <Button variant="primary" onClick={() => setEditing('new')}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Customer Order</Button>}
         </HeadTools>
         {cpos.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table cpo-dense">
+          <>
+          <div className="master-scroll m-grid">
+            {shown.length > 0 && <table className="m-table cpo-dense">
               <thead><tr>
-                <th aria-label="Details" /><th className="r">S. No.</th><th>POR No.</th><th>Customer Name</th><th>PO Type</th><th>PO/RC No.</th>
-                <th>PO Date</th><th className="r">PO/RC Value</th><th className="r">Items</th><th>PO/RC Link/File</th><th>Remarks</th><th>Created</th><th>Updated At</th><th>Action</th>
+                <th aria-label="Details" className="m-fit" />{mTh('S. No.', 'right m-fit')}{mTh('POR No.')}{mTh('Customer Name')}{mTh('PO Type')}{mTh('PO/RC No.')}
+                {mTh('PO Date')}{mTh('PO/RC Value', 'right')}{mTh('Items', 'right')}{mTh('PO/RC Link/File')}{mTh('Remarks')}{mTh('Created')}{mTh('Updated At')}{mTh('Actions', 'right m-actions')}
               </tr></thead>
               <tbody>
                 {shown.map((cpo, i) => {
                   const files = [...(cpo.data.poFiles ?? []), ...(cpo.data.tsFiles ?? [])];
                   return (
                     <Fragment key={cpo.id}>
-                    <tr className={open === cpo.id ? 'cpo-open' : undefined}>
-                      <td><button type="button" className="st-icon" aria-expanded={open === cpo.id} aria-label={`Items of ${cpo.code}`} title="Show items" onClick={() => setOpen(open === cpo.id ? null : cpo.id)}>
-                        {open === cpo.id ? <HiOutlineChevronDown aria-hidden="true" /> : <HiOutlineChevronRight aria-hidden="true" />}</button></td>
-                      <td className="r num">{i + 1}</td>
+                    <tr className={open === cpo.id ? 'cpo-open' : undefined} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
+                      <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === cpo.id} aria-label={`Items of ${cpo.code}`} title="Show items" onClick={() => setOpen(open === cpo.id ? null : cpo.id)}>
+                        <HiOutlineChevronRight aria-hidden="true" /></button></td>
+                      <td className="right num">{i + 1}</td>
                       <td className="num whitespace-nowrap"><b>{cpo.code}</b></td>
                       <td className="wrap">{customerName(cpo.data.customerId)}</td>
                       <td className="whitespace-nowrap"><Tag tone={cpo.data.type === 'single' ? 'approved' : cpo.data.type === 'rc' ? 'pending' : 'partial'}>{CPO_TYPE_LABEL[cpo.data.type].replace('Rate Contract PO', 'RC PO')}</Tag></td>
                       <td className="whitespace-nowrap">{cpo.data.poNo}</td>
                       <td className="st-dim whitespace-nowrap">{day(cpo.data.poDate)}</td>
-                      <td className="r num whitespace-nowrap"><b>{money(cpo.data.value)}</b></td>
-                      <td className="r num">{cpo.data.lines.length}{cpo.data.type === 'rc' && <small className="st-dim"> · {(cpo.data.releases ?? []).length} RO</small>}</td>
+                      <td className="right num whitespace-nowrap"><b>{money(cpo.data.value)}</b></td>
+                      <td className="right num">{cpo.data.lines.length}{cpo.data.type === 'rc' && <small className="st-dim"> · {(cpo.data.releases ?? []).length} RO</small>}</td>
                       <td>{files.length ? <FileIcons files={files} onOpen={setGallery} /> : '—'}</td>
                       <td className="st-dim wrap">{cpo.data.remarks || '—'}</td>
                       <td className="st-dim">{when(cpo.createdAt)}<small className="block">{cpo.createdBy}</small></td>
                       <td className="st-dim">{when(cpo.updatedAt)}</td>
-                      <td>
-                        <span className="flex gap-1">
-                          {canEdit && <button type="button" className="st-icon" aria-label={`Edit ${cpo.code}`} title="Edit" onClick={() => setEditing(cpo)}><HiOutlinePencil aria-hidden="true" /></button>}
-                          {canDelete && <button type="button" className="st-icon" aria-label={`Delete ${cpo.code}`} title="Delete" onClick={() => setDeleting(cpo)}><HiOutlineTrash aria-hidden="true" /></button>}
+                      <td className="m-actions">
+                        <span className="m-row-actions">
+                          {canEdit && <button type="button" className="m-icon-btn" aria-label={`Edit ${cpo.code}`} title="Edit" onClick={() => setEditing(cpo)}><HiOutlinePencil aria-hidden="true" /></button>}
+                          {canDelete && <button type="button" className="m-icon-btn danger" aria-label={`Delete ${cpo.code}`} title="Delete" onClick={() => setDeleting(cpo)}><HiOutlineTrash aria-hidden="true" /></button>}
                         </span>
                       </td>
                     </tr>
@@ -167,19 +170,22 @@ export function CpoPage() {
                   );
                 })}
               </tbody>
-            </table>
+            </table>}
             {shown.length === 0 && (
-              <div className="st-empty cpo-empty">
-                <HiOutlineShoppingCart aria-hidden="true" />
-                <b>{list.length ? 'No order matches that search or type.' : 'No customer orders yet'}</b>
-                {!list.length && <span>Register the first customer PO to start tracking its pendency and production.</span>}
-                {!list.length && canCreate && <Button variant="primary" onClick={() => setEditing('new')}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Customer Order</Button>}
+              <div className="master-empty cpo-empty">
+                <span className="master-icon"><HiOutlineShoppingCart aria-hidden="true" /></span>
+                <strong>{list.length ? 'Nothing matches that search or type' : 'No customer orders yet'}</strong>
+                <span>{list.length ? 'Clear the search and choose All to see every order.' : 'Register the first customer PO to start tracking its pendency and production.'}</span>
+                {list.length > 0 && <button type="button" className="m-btn" onClick={() => { setSearch(''); setType(''); }}>Clear filters</button>}
+                {!list.length && canCreate && <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Customer Order</button>}
               </div>
             )}
           </div>
+          {shown.length > 0 && <div className="master-foot"><span>Showing <strong className="num">{shown.length}</strong> of <strong className="num">{list.length}</strong> orders</span><span>Value shown <strong className="num">{money(shown.reduce((sum, cpo) => sum + cpo.data.value, 0))}</strong></span></div>}
+          </>
         )}
       </section>
-      {editing && <CpoForm existing={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      <AnimatePresence>{editing && <CpoForm key="form" existing={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}</AnimatePresence>
       <ConfirmDialog open={Boolean(deleting)} onClose={() => { setDeleting(null); remove.reset(); }} title={`Delete ${deleting?.code ?? ''}?`} confirmLabel="Delete order"
         busy={remove.isPending} error={remove.error ? errorText(remove.error) : undefined} onConfirm={() => deleting && remove.mutate(deleting.id)}>
         <p>The customer order <strong>{deleting?.code}</strong> ({deleting ? customerName(deleting.data.customerId) : ''}) will be deleted. This cannot be undone.</p>
@@ -194,24 +200,24 @@ function CpoDetail({ data, itemLabel }: { data: CpoData; itemLabel: (id: string)
   const rc = data.type === 'rc';
   const fact = (label: string, value: string | number | null | undefined) => <div><dt>{label}</dt><dd>{value === null || value === undefined || value === '' ? '—' : value}</dd></div>;
   return (
-    <div className="flex flex-col gap-3">
+    <div className="cpo-detail-in flex flex-col gap-3">
       <dl className="cpo-facts">
         {fact('Enquiry Reg. No', data.enquiryNo)}{rc && fact('RC Validity', day(data.rcValidity ?? null))}{fact('PBG No.', data.pbgNo)}{fact('PBG/Security Amt', data.pbgAmount)}
         {fact('Warranty', `${data.warrantyMonths} months`)}{fact('LD Conditions', data.ldConditions)}
       </dl>
-      <table className="ux-table st-table cpo-dense cpo-inner">
-        <thead><tr><th>Item</th><th>Sales Category</th><th className="r">Rate/Unit</th>{!rc && <><th className="r">F&amp;I/Unit</th><th className="r">GST (%)</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th className="r">Batch Qty Total</th></>}</tr></thead>
+      <table className="m-table cpo-inner">
+        <thead><tr>{mTh('Item')}{mTh('Sales Category')}{mTh('Rate/Unit', 'right')}{!rc && <>{mTh('F&I/Unit', 'right')}{mTh('GST (%)', 'right')}{mTh('Sch. Qty', 'right')}{mTh('Last Del. Date')}{mTh('Batch Qty Total', 'right')}</>}</tr></thead>
         <tbody>{data.lines.map(row => (
-          <tr key={row.itemId}><td className="wrap">{itemLabel(row.itemId)}</td><td>{row.salesCategory}</td><td className="r num">{money(row.rate)}</td>
-            {!rc && <><td className="r num">{row.fiPerUnit ?? '—'}</td><td className="r num">{row.gstPercent ?? '—'}</td><td className="r num"><b>{row.schQty ?? '—'}</b></td><td>{day(row.lastDelDate ?? null)}</td><td className="r num">{row.batchQtyTotal ?? '—'}</td></>}</tr>
+          <tr key={row.itemId}><td className="wrap">{itemLabel(row.itemId)}</td><td>{row.salesCategory}</td><td className="right num">{money(row.rate)}</td>
+            {!rc && <><td className="right num">{row.fiPerUnit ?? '—'}</td><td className="right num">{row.gstPercent ?? '—'}</td><td className="right num"><b>{row.schQty ?? '—'}</b></td><td>{day(row.lastDelDate ?? null)}</td><td className="right num">{row.batchQtyTotal ?? '—'}</td></>}</tr>
         ))}</tbody>
       </table>
       {rc && (data.releases ?? []).length > 0 && (
-        <table className="ux-table st-table cpo-dense cpo-inner">
-          <thead><tr><th>RO No.</th><th>Item</th><th className="r">Rate/Unit</th><th className="r">F&amp;I/Unit</th><th className="r">GST (%)</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th className="r">Batch Qty Total</th></tr></thead>
+        <table className="m-table cpo-inner">
+          <thead><tr>{mTh('RO No.')}{mTh('Item')}{mTh('Rate/Unit', 'right')}{mTh('F&I/Unit', 'right')}{mTh('GST (%)', 'right')}{mTh('Sch. Qty', 'right')}{mTh('Last Del. Date')}{mTh('Batch Qty Total', 'right')}</tr></thead>
           <tbody>{(data.releases ?? []).flatMap(ro => ro.lines.map((item, at) => (
-            <tr key={`${ro.roNo}-${item.itemId}`}>{at === 0 && <td rowSpan={ro.lines.length}><b>{ro.roNo}</b></td>}<td className="wrap">{itemLabel(item.itemId)}</td><td className="r num">{money(item.rate)}</td>
-              <td className="r num">{item.fiPerUnit}</td><td className="r num">{item.gstPercent}</td><td className="r num"><b>{item.schQty}</b></td><td>{day(item.lastDelDate)}</td><td className="r num">{item.batchQtyTotal}</td></tr>
+            <tr key={`${ro.roNo}-${item.itemId}`}>{at === 0 && <td rowSpan={ro.lines.length}><b>{ro.roNo}</b></td>}<td className="wrap">{itemLabel(item.itemId)}</td><td className="right num">{money(item.rate)}</td>
+              <td className="right num">{item.fiPerUnit}</td><td className="right num">{item.gstPercent}</td><td className="right num"><b>{item.schQty}</b></td><td>{day(item.lastDelDate)}</td><td className="right num">{item.batchQtyTotal}</td></tr>
           )))}</tbody>
         </table>
       )}
@@ -238,6 +244,15 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
   const setLine = (index: number, patch: Partial<Line>) => set({ lines: form.lines.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
   const rc = form.type === 'rc';
+  const reduce = useReducedMotion();
+  const title = existing ? `Edit Customer Order ${existing.code}` : 'Add Customer Order';
+  let order = 0;
+  const sec = (heading: ReactNode, children: ReactNode, label?: string) => (
+    <motion.section className="m-form-section flex flex-col gap-3" aria-label={label} initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + order++ * 0.06, duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
+      {heading && <h4 className="m-section-title">{heading}</h4>}
+      {children}
+    </motion.section>
+  );
 
   const save = useMutation({
     mutationFn: () => (existing ? api.updateCpo(existing.id, dtoOf(form)) : api.createCpo(dtoOf(form))),
@@ -245,6 +260,11 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
     onSettled: () => setConfirm(null),
   });
   const tryClose = () => (dirty ? setConfirm('leave') : onClose());
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !confirm) tryClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const missing = [
     !form.customerId && 'Customer Name', !form.enquiryNo.trim() && 'Enquiry Registration No', !form.poNo.trim() && (rc ? 'RC No.' : 'PO No.'),
     form.value.trim() === '' && (rc ? 'RC Value' : 'PO Basic Amount'), !form.poDate && 'PO Date', rc && !form.rcValidity && 'RC Validity',
@@ -258,11 +278,24 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   );
 
   return (
-    <DocDialog icon={HiOutlineDocumentAdd} title={existing ? `Edit Customer Order ${existing.code}` : 'Add Customer Order'} sub={existing ? `POR No. ${existing.code}` : undefined} onClose={tryClose}>
-      <div className="uz-section" role="tablist" aria-label="Type of PO">
-        {CPO_TYPES.map(type => <button key={type} type="button" role="tab" aria-selected={form.type === type} onClick={() => set({ type })}>{CPO_TYPE_LABEL[type]}</button>)}
-      </div>
-      <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
+    <motion.div className="m-import-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
+      onMouseDown={event => { if (event.target === event.currentTarget) tryClose(); }}>
+      <motion.div className="m-record" role="dialog" aria-modal="true" aria-label={title}
+        initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 26 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 14 }} transition={{ type: 'spring', stiffness: 320, damping: 28 }}>
+        <header>
+          <span className="master-icon"><HiOutlineDocumentAdd aria-hidden="true" /></span>
+          <div className="m-record-title">
+            <h2><Rise by="letter" text={title} /></h2>
+            <p>{existing ? <><span>POR No.</span><span className="m-code">{existing.code}</span></> : 'The POR No. is assigned automatically when you save.'}</p>
+          </div>
+          <div className="uz-section" role="tablist" aria-label="Type of PO">
+            {CPO_TYPES.map(type => <button key={type} type="button" role="tab" aria-selected={form.type === type} onClick={() => set({ type })}>{CPO_TYPE_LABEL[type]}</button>)}
+          </div>
+          <button type="button" className="m-icon-btn" aria-label="Close" disabled={save.isPending} onClick={tryClose}><HiX aria-hidden="true" /></button>
+        </header>
+        <div className="m-record-body st-form flex flex-col gap-3">
+      {sec('Order details', <><div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
         <label className="ux-field"><span>POR No.</span><input className="st-in" value={existing?.code ?? 'Given on save'} disabled /></label>
         <div className="ux-field" style={{ gridColumn: 'span 2' }}><span>Customer Name<em className="text-[var(--brand)]"> *</em></span>
           <SearchSelect label="Customer Name" value={form.customerId} options={customerOptions} onChange={customerId => set({ customerId })} /></div>
@@ -276,15 +309,14 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
         {field('PBG/Security Amt', 'pbgAmount')}
         {field('Warranty Period (Months)', 'warrantyMonths', { type: 'number', placeholder: 'e.g. 12' })}
         {field('LD Conditions', 'ldConditions', { required: false })}
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
+      </div></>)}
+      {sec('Documents and remarks', <><div className="grid gap-3 md:grid-cols-2">
         <div className="ux-field"><span>Link PO Copy</span><FileField value={form.poFiles} onChange={poFiles => set({ poFiles })} /></div>
         <div className="ux-field"><span>Link to TS, DRG and GTP</span><FileField value={form.tsFiles} onChange={tsFiles => set({ tsFiles })} /></div>
       </div>
-      <label className="ux-field"><span>Remarks</span><textarea className="st-in" rows={2} maxLength={1000} value={form.remarks} onChange={event => set({ remarks: event.target.value })} /></label>
+      <label className="ux-field"><span>Remarks</span><textarea className="st-in" rows={2} maxLength={1000} value={form.remarks} onChange={event => set({ remarks: event.target.value })} /></label></>)}
 
-      <h4 className="m-section-title">{form.lines.length} Items</h4>
-      <div className="ux-card overflow-x-auto">
+      {sec(`Items (${form.lines.length})`, <><div className="ux-card overflow-x-auto">
         <table className="ux-table st-table st-lines">
           <thead><tr>
             <th style={{ minWidth: 260 }}>Item Name *</th><th>Rate/Unit *</th><th>Sales Category *</th>
@@ -316,9 +348,9 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
       <div className="flex gap-2">
         <Button variant="secondary" onClick={() => set({ lines: [...form.lines, blankLine()] })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add Item</Button>
         {rc && <Button variant="secondary" onClick={() => setRelease({ index: null, ro: { roNo: '', lines: [] } })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Release Order</Button>}
-      </div>
+      </div></>)}
 
-      {rc && form.releases.length > 0 && (
+      {rc && form.releases.length > 0 && sec(`Release orders (${form.releases.length})`,
         <div className="ux-card overflow-x-auto">
           <table className="ux-table st-table">
             <thead><tr><th>RO No.</th><th>RO Copy</th><th>Item</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th aria-label="Actions" /></tr></thead>
@@ -350,7 +382,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
         const complete = ro.roNo.trim() && ro.lines.length > 0 && ro.lines.every(item => item.rate !== '' && item.fiPerUnit !== '' && item.gstPercent !== '' && item.schQty !== '' && item.lastDelDate && item.batchQtyTotal !== '');
         const taken = form.releases.some((other, i) => i !== release.index && other.roNo.trim().toLowerCase() === ro.roNo.trim().toLowerCase());
         return (
-          <section className="ux-card p-4 flex flex-col gap-3" aria-label="Release Order">
+          <motion.section className="m-form-section cpo-ro flex flex-col gap-3" aria-label="Release Order" initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
             <h4 className="m-section-title">{release.index === null ? 'Add Release Order' : `Edit Release Order ${ro.roNo}`}</h4>
             <div className="grid gap-3 md:grid-cols-2">
               <label className="ux-field"><span>RO No.<em className="text-[var(--brand)]"> *</em></span><input className="st-in" maxLength={80} value={ro.roNo} onChange={event => setRo({ roNo: event.target.value })} /></label>
@@ -396,16 +428,18 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
                 setRelease(null);
               }}>Submit RO</Button>
             </div>
-          </section>
+          </motion.section>
         );
       })()}
 
-      {missing.length > 0 && <small className="st-dim">Still to fill in: {missing.join(', ')}.</small>}
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}
-      <div className="st-actions">
-        <Button variant="ghost" onClick={tryClose}>Close</Button>
-        <Button variant="primary" disabled={missing.length > 0 || save.isPending} onClick={() => setConfirm('save')}>{save.isPending ? 'Saving…' : 'Submit'}</Button>
-      </div>
+        </div>
+        <footer>
+          {missing.length > 0 && <small className="st-dim mr-auto">Still to fill in: {missing.join(', ')}.</small>}
+          <button type="button" className="m-btn quiet" disabled={save.isPending} onClick={tryClose}>Cancel</button>
+          <button type="button" className="m-btn primary" disabled={missing.length > 0 || save.isPending} onClick={() => setConfirm('save')}>{save.isPending ? 'Saving…' : existing ? 'Save changes' : 'Save Customer Order'}</button>
+        </footer>
+      </motion.div>
       <ConfirmDialog open={confirm === 'save'} onClose={() => setConfirm(null)} tone="primary" confirmLabel={existing ? 'Save changes' : 'Save order'} busy={save.isPending}
         title={existing ? `Save changes to ${existing.code}?` : 'Save this customer order?'} onConfirm={() => save.mutate()}>
         <p>{CPO_TYPE_LABEL[form.type]} for <strong>{customerOptions.find(option => option.value === form.customerId)?.label}</strong>, {form.lines.length} item{form.lines.length === 1 ? '' : 's'}.</p>
@@ -413,6 +447,6 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
       <ConfirmDialog open={confirm === 'leave'} onClose={() => setConfirm(null)} title="Discard your changes?" confirmLabel="Discard" onConfirm={() => { setConfirm(null); onClose(); }}>
         <p>What you entered in this order has not been saved.</p>
       </ConfirmDialog>
-    </DocDialog>
+    </motion.div>
   );
 }

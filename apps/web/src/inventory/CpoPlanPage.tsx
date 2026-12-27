@@ -76,7 +76,7 @@ export function CpoPlanPage() {
   );
 
   return (
-    <div className="flex flex-col gap-2">
+    <div className="cpo-page flex flex-col gap-2">
       <InvHero icon={HiOutlineChip} title={`Production Planning #${row.code}${row.roNo ? ` / ${row.roNo}` : ''}`}>
         <Link to="/customer-order/pendency" className="ux-tool"><HiOutlineArrowLeft className="mr-1 inline h-4 w-4" aria-hidden="true" />Back</Link>
       </InvHero>

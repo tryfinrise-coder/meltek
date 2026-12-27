@@ -72,6 +72,9 @@ export function Tag({ tone, children }: { tone: string; children: ReactNode }) {
   return <span className={`st-tag ${tone}`}>{children}</span>;
 }
 
+/** A column heading of the masters table style. */
+export const mTh = (label: string, cls?: string) => <th key={label} className={cls}><span className="m-th">{label}</span></th>;
+
 /** A large dialog with the same header as the rest of the app. */
 export function DocDialog({ icon: Icon, title, sub, onClose, children }: { icon: IconType; title: string; sub?: string; onClose: () => void; children: ReactNode }) {
   return (

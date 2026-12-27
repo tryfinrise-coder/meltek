@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineDownload, HiOutlinePencil, HiOutlineSearch } from 'react-icons/hi';
+import { HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch } from 'react-icons/hi';
 import { CPO_TYPES, CPO_TYPE_LABEL, type CpoType } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
@@ -26,13 +26,14 @@ export function CpoPendencyPage() {
   const [month, setMonth] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [pendingOnly, setPendingOnly] = useState(false);
   if (!canView) return <NoAccess page="CPO Pendency" />;
 
   const needle = search.trim().toLowerCase();
   const shown = (rows.data ?? []).filter(row => {
     const item = byId.get(row.itemId);
     const date = row.lastDelDate ?? '';
-    return (!type || row.type === type)
+    return (!type || row.type === type) && (!pendingOnly || row.pending > 0)
       && (!month || (date && Number(date.slice(5, 7)) === Number(month)))
       && (!from || (date && date >= from)) && (!to || (date && date <= to))
       && (!needle || `${row.code} ${text(byId.get(row.customerId)?.data.name)} ${item?.code ?? ''} ${text(item?.data.itemName)}`.toLowerCase().includes(needle));
@@ -66,6 +67,7 @@ export function CpoPendencyPage() {
         </select>
         <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Last delivery from" value={from} onChange={event => setFrom(event.target.value)} />
         <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Last delivery to" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} />
+        <label className="flex items-center gap-1.5 whitespace-nowrap text-[13px]"><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} />Pending only</label>
         <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
       </HeadTools>
       <dl className="st-cards kpis">
@@ -81,11 +83,14 @@ export function CpoPendencyPage() {
             <table className="ux-table st-table cpo-dense">
               <thead><tr>
                 <th className="r">#</th><th>POR No.</th><th>PO Type</th><th>Customer</th><th>Item Code</th><th>Item Name</th><th>Last Del. Date</th>
-                <th className="r">Schedule Qty</th><th className="r">Delivered Qty</th><th className="r">In Prod.</th><th className="r">Allocated Qty</th><th className="r">Pending Qty</th>{canPlan && <th>Plan Prod.</th>}
+                <th className="r">Schedule Qty</th><th className="r">Delivered Qty</th><th className="r">In Prod.</th><th className="r">Allocated Qty</th><th className="r">Pending Qty</th><th>Covered</th>{canPlan && <th>Plan Prod.</th>}
               </tr></thead>
               <tbody>
                 {shown.map((row, i) => {
                   const item = byId.get(row.itemId);
+                  const share = (qty: number) => `${row.schedule > 0 ? Math.min(100, (qty / row.schedule) * 100) : 0}%`;
+                  const covered = row.schedule > 0 ? Math.round(((row.schedule - row.pending) / row.schedule) * 100) : 0;
+                  const days = row.lastDelDate ? Math.round((Date.parse(row.lastDelDate) - Date.parse(today())) / 86400000) : null;
                   return (
                     <tr key={`${row.cpoId}#${row.key}`}>
                       <td className="r num">{i + 1}</td>
@@ -94,16 +99,20 @@ export function CpoPendencyPage() {
                       <td>{text(byId.get(row.customerId)?.data.name) || '—'}</td>
                       <td className="num whitespace-nowrap">{item?.code ?? '—'}</td>
                       <td className="wrap">{item ? text(item.data.itemName) : 'Item no longer exists'}</td>
-                      <td className="whitespace-nowrap">{day(row.lastDelDate)}</td>
+                      <td className="whitespace-nowrap">{day(row.lastDelDate)}
+                        {row.pending > 0 && days !== null && days <= 7 && <small className={`cpo-due ${days < 0 ? 'late' : ''}`}>{days < 0 ? `Overdue by ${-days} day${days === -1 ? '' : 's'}` : days === 0 ? 'Due today' : `Due in ${days} day${days === 1 ? '' : 's'}`}</small>}</td>
                       <td className="r num">{fmt(row.schedule)}</td>
                       <td className="r num st-pos">{fmt(row.delivered)}</td>
                       <td className="r num">{fmt(row.inProd)}</td>
                       <td className="r num">{fmt(row.allocated)}</td>
                       <td className={`r num ${row.pending ? 'st-neg' : 'st-zero'}`}><b>{fmt(row.pending)}</b></td>
+                      <td><span className="cpo-cover" title={`Delivered ${fmt(row.delivered)} · Allocated ${fmt(row.allocated)} · In production ${fmt(row.inProd)} · Pending ${fmt(row.pending)}`}>
+                        <span className="cpo-bar" role="img" aria-label={`${covered}% covered`}><i className="d" style={{ width: share(row.delivered) }} /><i className="a" style={{ width: share(row.allocated) }} /><i className="p" style={{ width: share(row.inProd) }} /></span>
+                        <small className="num">{covered}%</small></span></td>
                       {canPlan && (
                         <td>{row.pending > 0 && (
-                          <Link to="/customer-order/plan" search={{ cpo: row.cpoId, key: row.key }} className="st-icon" aria-label={`Plan production for ${row.code}, ${item?.code ?? ''}`} title="Plan production">
-                            <HiOutlinePencil aria-hidden="true" />
+                          <Link to="/customer-order/plan" search={{ cpo: row.cpoId, key: row.key }} className="ux-tool cpo-plan" aria-label={`Plan production for ${row.code}, ${item?.code ?? ''}`} title="Plan production">
+                            <HiOutlineChip aria-hidden="true" />Plan
                           </Link>
                         )}</td>
                       )}
@@ -112,6 +121,7 @@ export function CpoPendencyPage() {
                 })}
               </tbody>
             </table>
+            {shown.length > 0 && <p className="cpo-legend"><i className="d" />Delivered<i className="a" />Allocated from stock<i className="p" />In production</p>}
             {shown.length === 0 && <p className="st-empty">{rows.data?.length ? 'Nothing matches these filters.' : 'No customer order items yet.'}</p>}
           </div>
         )}

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash } from 'react-icons/hi';
+import { Fragment, useMemo, useState } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineChevronDown, HiOutlineChevronRight, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash } from 'react-icons/hi';
 import {
   CPO_TYPES, CPO_TYPE_LABEL, SALES_CATEGORIES, masterRefLabel,
   type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile,
@@ -76,6 +76,11 @@ export function CpoPage() {
     return (id: string) => byId.get(id) ?? '—';
   }, [customers.data]);
   const [search, setSearch] = useState('');
+  const [type, setType] = useState<CpoType | ''>('');
+  const [open, setOpen] = useState<string | null>(null);
+  // Item names are needed only inside an opened order, so they load then.
+  const items = useQueries({ queries: (['fg', 'sfg'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView && Boolean(open) })) });
+  const itemLabel = (id: string) => { const record = items.flatMap(query => query.data ?? []).find(found => found.id === id); return record ? masterRefLabel(record) : items.some(query => query.isLoading) ? 'Loading…' : 'Item no longer exists'; };
   const [editing, setEditing] = useState<CpoDoc | 'new' | null>(null);
   const [deleting, setDeleting] = useState<CpoDoc | null>(null);
   const [gallery, setGallery] = useState<Gallery | null>(null);
@@ -87,8 +92,8 @@ export function CpoPage() {
 
   const list = cpos.data ?? [];
   const needle = search.trim().toLowerCase();
-  const shown = needle ? list.filter(cpo => `${cpo.code} ${customerName(cpo.data.customerId)}`.toLowerCase().includes(needle)) : list;
-  const count = (type: CpoType) => list.filter(cpo => cpo.data.type === type).length;
+  const shown = list.filter(cpo => (!type || cpo.data.type === type) && (!needle || `${cpo.code} ${cpo.data.poNo} ${customerName(cpo.data.customerId)}`.toLowerCase().includes(needle)));
+  const count = (kind: CpoType) => list.filter(cpo => cpo.data.type === kind).length;
   const total = list.reduce((sum, cpo) => sum + cpo.data.value, 0);
 
   const exportExcel = () => saveWorkbook(`Meltek_customer_orders_${today()}.xlsx`, [{
@@ -114,8 +119,12 @@ export function CpoPage() {
         <HeadTools>
           <label className="ux-search">
             <HiOutlineSearch aria-hidden="true" />
-            <input type="search" placeholder="Search by POR No. or Customer Name" value={search} aria-label="Search customer orders" onChange={event => setSearch(event.target.value)} />
+            <input type="search" placeholder="Search by POR No., PO No. or Customer Name" value={search} aria-label="Search customer orders" onChange={event => setSearch(event.target.value)} />
           </label>
+          <div className="uz-section" role="tablist" aria-label="PO type">
+            <button type="button" role="tab" aria-selected={type === ''} onClick={() => setType('')}>All<span>{list.length}</span></button>
+            {CPO_TYPES.map(kind => <button key={kind} type="button" role="tab" aria-selected={type === kind} onClick={() => setType(kind)}>{CPO_TYPE_LABEL[kind].replace('Rate Contract PO', 'RC PO')}<span>{count(kind)}</span></button>)}
+          </div>
           <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
           {canCreate && <Button variant="primary" onClick={() => setEditing('new')}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Customer Order</Button>}
         </HeadTools>
@@ -123,26 +132,29 @@ export function CpoPage() {
           <div className="overflow-x-auto">
             <table className="ux-table st-table cpo-dense">
               <thead><tr>
-                <th className="r">S. No.</th><th>Created At</th><th>Updated At</th><th>POR No.</th><th>Customer Name</th><th>PO Type</th><th>PO/RC No.</th>
-                <th>PO Date</th><th className="r">PO/RC Value</th><th>PO/RC Link/File</th><th>Remarks</th><th>Created By</th><th>Action</th>
+                <th aria-label="Details" /><th className="r">S. No.</th><th>POR No.</th><th>Customer Name</th><th>PO Type</th><th>PO/RC No.</th>
+                <th>PO Date</th><th className="r">PO/RC Value</th><th className="r">Items</th><th>PO/RC Link/File</th><th>Remarks</th><th>Created</th><th>Updated At</th><th>Action</th>
               </tr></thead>
               <tbody>
                 {shown.map((cpo, i) => {
                   const files = [...(cpo.data.poFiles ?? []), ...(cpo.data.tsFiles ?? [])];
                   return (
-                    <tr key={cpo.id}>
+                    <Fragment key={cpo.id}>
+                    <tr className={open === cpo.id ? 'cpo-open' : undefined}>
+                      <td><button type="button" className="st-icon" aria-expanded={open === cpo.id} aria-label={`Items of ${cpo.code}`} title="Show items" onClick={() => setOpen(open === cpo.id ? null : cpo.id)}>
+                        {open === cpo.id ? <HiOutlineChevronDown aria-hidden="true" /> : <HiOutlineChevronRight aria-hidden="true" />}</button></td>
                       <td className="r num">{i + 1}</td>
-                      <td className="st-dim whitespace-nowrap">{when(cpo.createdAt)}</td>
-                      <td className="st-dim whitespace-nowrap">{when(cpo.updatedAt)}</td>
                       <td className="num whitespace-nowrap"><b>{cpo.code}</b></td>
                       <td className="wrap">{customerName(cpo.data.customerId)}</td>
                       <td className="whitespace-nowrap"><Tag tone={cpo.data.type === 'single' ? 'approved' : cpo.data.type === 'rc' ? 'pending' : 'partial'}>{CPO_TYPE_LABEL[cpo.data.type].replace('Rate Contract PO', 'RC PO')}</Tag></td>
                       <td className="whitespace-nowrap">{cpo.data.poNo}</td>
                       <td className="st-dim whitespace-nowrap">{day(cpo.data.poDate)}</td>
-                      <td className="r num whitespace-nowrap">{money(cpo.data.value)}</td>
+                      <td className="r num whitespace-nowrap"><b>{money(cpo.data.value)}</b></td>
+                      <td className="r num">{cpo.data.lines.length}{cpo.data.type === 'rc' && <small className="st-dim"> · {(cpo.data.releases ?? []).length} RO</small>}</td>
                       <td>{files.length ? <FileIcons files={files} onOpen={setGallery} /> : '—'}</td>
                       <td className="st-dim wrap">{cpo.data.remarks || '—'}</td>
-                      <td className="st-dim">{cpo.createdBy}</td>
+                      <td className="st-dim">{when(cpo.createdAt)}<small className="block">{cpo.createdBy}</small></td>
+                      <td className="st-dim">{when(cpo.updatedAt)}</td>
                       <td>
                         <span className="flex gap-1">
                           {canEdit && <button type="button" className="st-icon" aria-label={`Edit ${cpo.code}`} title="Edit" onClick={() => setEditing(cpo)}><HiOutlinePencil aria-hidden="true" /></button>}
@@ -150,11 +162,20 @@ export function CpoPage() {
                         </span>
                       </td>
                     </tr>
+                    {open === cpo.id && <tr className="cpo-detail"><td colSpan={14}><CpoDetail data={cpo.data} itemLabel={itemLabel} /></td></tr>}
+                    </Fragment>
                   );
                 })}
               </tbody>
             </table>
-            {shown.length === 0 && <p className="st-empty">{list.length ? 'No order matches that search.' : 'No customer orders yet.'}</p>}
+            {shown.length === 0 && (
+              <div className="st-empty cpo-empty">
+                <HiOutlineShoppingCart aria-hidden="true" />
+                <b>{list.length ? 'No order matches that search or type.' : 'No customer orders yet'}</b>
+                {!list.length && <span>Register the first customer PO to start tracking its pendency and production.</span>}
+                {!list.length && canCreate && <Button variant="primary" onClick={() => setEditing('new')}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Customer Order</Button>}
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -164,6 +185,37 @@ export function CpoPage() {
         <p>The customer order <strong>{deleting?.code}</strong> ({deleting ? customerName(deleting.data.customerId) : ''}) will be deleted. This cannot be undone.</p>
       </ConfirmDialog>
       <AttachmentPreview gallery={gallery} onClose={() => setGallery(null)} />
+    </div>
+  );
+}
+
+/** What is inside one order, shown under its row: the order facts, its items and, for a rate contract, its release orders. */
+function CpoDetail({ data, itemLabel }: { data: CpoData; itemLabel: (id: string) => string }) {
+  const rc = data.type === 'rc';
+  const fact = (label: string, value: string | number | null | undefined) => <div><dt>{label}</dt><dd>{value === null || value === undefined || value === '' ? '—' : value}</dd></div>;
+  return (
+    <div className="flex flex-col gap-3">
+      <dl className="cpo-facts">
+        {fact('Enquiry Reg. No', data.enquiryNo)}{rc && fact('RC Validity', day(data.rcValidity ?? null))}{fact('PBG No.', data.pbgNo)}{fact('PBG/Security Amt', data.pbgAmount)}
+        {fact('Warranty', `${data.warrantyMonths} months`)}{fact('LD Conditions', data.ldConditions)}
+      </dl>
+      <table className="ux-table st-table cpo-dense cpo-inner">
+        <thead><tr><th>Item</th><th>Sales Category</th><th className="r">Rate/Unit</th>{!rc && <><th className="r">F&amp;I/Unit</th><th className="r">GST (%)</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th className="r">Batch Qty Total</th></>}</tr></thead>
+        <tbody>{data.lines.map(row => (
+          <tr key={row.itemId}><td className="wrap">{itemLabel(row.itemId)}</td><td>{row.salesCategory}</td><td className="r num">{money(row.rate)}</td>
+            {!rc && <><td className="r num">{row.fiPerUnit ?? '—'}</td><td className="r num">{row.gstPercent ?? '—'}</td><td className="r num"><b>{row.schQty ?? '—'}</b></td><td>{day(row.lastDelDate ?? null)}</td><td className="r num">{row.batchQtyTotal ?? '—'}</td></>}</tr>
+        ))}</tbody>
+      </table>
+      {rc && (data.releases ?? []).length > 0 && (
+        <table className="ux-table st-table cpo-dense cpo-inner">
+          <thead><tr><th>RO No.</th><th>Item</th><th className="r">Rate/Unit</th><th className="r">F&amp;I/Unit</th><th className="r">GST (%)</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th className="r">Batch Qty Total</th></tr></thead>
+          <tbody>{(data.releases ?? []).flatMap(ro => ro.lines.map((item, at) => (
+            <tr key={`${ro.roNo}-${item.itemId}`}>{at === 0 && <td rowSpan={ro.lines.length}><b>{ro.roNo}</b></td>}<td className="wrap">{itemLabel(item.itemId)}</td><td className="r num">{money(item.rate)}</td>
+              <td className="r num">{item.fiPerUnit}</td><td className="r num">{item.gstPercent}</td><td className="r num"><b>{item.schQty}</b></td><td>{day(item.lastDelDate)}</td><td className="r num">{item.batchQtyTotal}</td></tr>
+          )))}</tbody>
+        </table>
+      )}
+      {rc && !(data.releases ?? []).length && <small className="st-dim">No release orders on this rate contract yet.</small>}
     </div>
   );
 }

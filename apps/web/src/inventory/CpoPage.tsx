@@ -1,20 +1,23 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import type { IconType } from 'react-icons';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineChevronRight, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiX } from 'react-icons/hi';
+import { HiOutlinePaperClip, HiOutlineCube, HiOutlineInformationCircle, HiOutlineOfficeBuilding, HiOutlineCalendar, HiOutlineClipboardCheck, HiOutlineUserGroup, HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineChevronRight, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiX } from 'react-icons/hi';
 import {
   CPO_TYPES, CPO_TYPE_LABEL, SALES_CATEGORIES, masterRefLabel,
-  type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile,
+  type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile, type MasterRecord,
 } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
+import { useCompany } from '../shared/company';
+import { useCompanies } from '../shared/useCompanies';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchSelect } from '../master/SearchSelect';
 import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master/Attachment';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { Rise } from '../master/ImportDialog';
-import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, text, today, when } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, text, today } from './common';
 
 type Line = { itemId: string; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
 type Release = { roNo: string; files?: MasterFile[]; lines: Line[] };
@@ -24,6 +27,11 @@ type Form = {
   remarks: string; lines: Line[]; releases: Release[];
 };
 
+/** 27-12-2026, 03:28 pm */
+const when = (iso: string) => {
+  const at = new Date(iso);
+  return `${[at.getDate(), at.getMonth() + 1].map(part => String(part).padStart(2, '0')).join('-')}-${at.getFullYear()}, ${at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+};
 const blankLine = (): Line => ({ itemId: '', rate: '', salesCategory: 'LT', fiPerUnit: '', gstPercent: '', schQty: '', lastDelDate: '', batchQtyTotal: '' });
 const str = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value));
 const numOrNull = (value: string) => (value.trim() === '' ? null : Number(value));
@@ -97,6 +105,7 @@ export function CpoPage() {
   const shown = list.filter(cpo => (!type || cpo.data.type === type) && (!needle || `${cpo.code} ${cpo.data.poNo} ${customerName(cpo.data.customerId)}`.toLowerCase().includes(needle)));
   const count = (kind: CpoType) => list.filter(cpo => cpo.data.type === kind).length;
   const total = list.reduce((sum, cpo) => sum + cpo.data.value, 0);
+  const thisMonth = list.filter(cpo => cpo.data.poDate.slice(0, 7) === today().slice(0, 7));
 
   const exportExcel = () => saveWorkbook(`Meltek_customer_orders_${today()}.xlsx`, [{
     name: 'Customer orders',
@@ -116,6 +125,9 @@ export function CpoPage() {
         <Kpi label="RC-PO" tone="info" value={count('rc')} foot="Rate contract orders" icon={HiOutlineDocumentDuplicate} />
         <Kpi label="Scatter PO" tone="hold" value={count('scatter')} foot="Scatter orders" icon={HiOutlineViewGrid} />
         <Kpi label="Total value" tone="warn" value={total} format={money} foot="Total order value" icon={HiOutlineCurrencyRupee} />
+        <Kpi label="This month" tone="ok" value={thisMonth.length} foot={`${money(thisMonth.reduce((sum, cpo) => sum + cpo.data.value, 0))} in value`} icon={HiOutlineCalendar} />
+        <Kpi label="Customers" value={new Set(list.map(cpo => cpo.data.customerId)).size} foot="With an order" icon={HiOutlineUserGroup} />
+        <Kpi label="Release orders" tone="hold" value={list.reduce((sum, cpo) => sum + (cpo.data.releases ?? []).length, 0)} foot="On rate contracts" icon={HiOutlineClipboardCheck} />
       </dl>
       <section className="master-card cpo-card">
         <HeadTools>
@@ -165,7 +177,7 @@ export function CpoPage() {
                         </span>
                       </td>
                     </tr>
-                    {open === cpo.id && <tr className="cpo-detail"><td colSpan={14}><CpoDetail data={cpo.data} itemLabel={itemLabel} /></td></tr>}
+                    {open === cpo.id && <tr className="cpo-detail"><td colSpan={14}><CpoDetail data={cpo.data} itemLabel={itemLabel} onOpen={setGallery} /></td></tr>}
                     </Fragment>
                   );
                 })}
@@ -195,33 +207,68 @@ export function CpoPage() {
   );
 }
 
-/** What is inside one order, shown under its row: the order facts, its items and, for a rate contract, its release orders. */
-function CpoDetail({ data, itemLabel }: { data: CpoData; itemLabel: (id: string) => string }) {
-  const rc = data.type === 'rc';
-  const fact = (label: string, value: string | number | null | undefined) => <div><dt>{label}</dt><dd>{value === null || value === undefined || value === '' ? '—' : value}</dd></div>;
+type DetailLine = { itemId: string; rate: number; salesCategory?: string; fiPerUnit?: number | null; gstPercent?: number | null; schQty?: number | null; lastDelDate?: string | null; batchQtyTotal?: number | null };
+const rupees = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `₹${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`);
+const qty = (value: number | null | undefined) => (value === null || value === undefined ? '—' : value.toLocaleString('en-IN'));
+
+/** The items of an order or of one release order. Without `schedule` (a rate contract's own items) only rate and category are known. */
+function DetailLines({ lines, itemLabel, schedule }: { lines: DetailLine[]; itemLabel: (id: string) => string; schedule: boolean }) {
+  const category = lines.some(row => row.salesCategory);
   return (
-    <div className="cpo-detail-in flex flex-col gap-3">
-      <dl className="cpo-facts">
-        {fact('Enquiry Reg. No', data.enquiryNo)}{rc && fact('RC Validity', day(data.rcValidity ?? null))}{fact('PBG No.', data.pbgNo)}{fact('PBG/Security Amt', data.pbgAmount)}
-        {fact('Warranty', `${data.warrantyMonths} months`)}{fact('LD Conditions', data.ldConditions)}
-      </dl>
+    <div className="master-scroll">
       <table className="m-table cpo-inner">
-        <thead><tr>{mTh('Item')}{mTh('Sales Category')}{mTh('Rate/Unit', 'right')}{!rc && <>{mTh('F&I/Unit', 'right')}{mTh('GST (%)', 'right')}{mTh('Sch. Qty', 'right')}{mTh('Last Del. Date')}{mTh('Batch Qty Total', 'right')}</>}</tr></thead>
-        <tbody>{data.lines.map(row => (
-          <tr key={row.itemId}><td className="wrap">{itemLabel(row.itemId)}</td><td>{row.salesCategory}</td><td className="right num">{money(row.rate)}</td>
-            {!rc && <><td className="right num">{row.fiPerUnit ?? '—'}</td><td className="right num">{row.gstPercent ?? '—'}</td><td className="right num"><b>{row.schQty ?? '—'}</b></td><td>{day(row.lastDelDate ?? null)}</td><td className="right num">{row.batchQtyTotal ?? '—'}</td></>}</tr>
-        ))}</tbody>
+        <thead><tr>{mTh('Item')}{category && mTh('Sales Category')}{mTh('Rate/Unit', 'right')}{schedule && <>{mTh('F&I/Unit', 'right')}{mTh('GST (%)', 'right')}{mTh('Sch. Qty', 'right')}{mTh('Batch Qty Total', 'right')}{mTh('Last Del. Date')}{mTh('Basic Amount', 'right')}</>}</tr></thead>
+        <tbody>{lines.map(row => {
+          const [code, ...name] = itemLabel(row.itemId).split(' — ');
+          return (
+            <tr key={row.itemId}>
+              <td className="wrap"><span className="cpo-item">{name.length ? <><span className="m-code">{code}</span><span>{name.join(' — ')}</span></> : code}</span></td>
+              {category && <td><span className="m-chip">{row.salesCategory}</span></td>}
+              <td className="right num">{rupees(row.rate)}</td>
+              {schedule && <><td className="right num">{rupees(row.fiPerUnit)}</td><td className="right num">{row.gstPercent ?? '—'}</td><td className="right num"><b>{qty(row.schQty)}</b></td>
+                <td className="right num">{qty(row.batchQtyTotal)}</td><td>{day(row.lastDelDate ?? null)}</td><td className="right num"><b>{rupees(row.rate * (row.schQty ?? 0))}</b></td></>}
+            </tr>
+          );
+        })}</tbody>
       </table>
-      {rc && (data.releases ?? []).length > 0 && (
-        <table className="m-table cpo-inner">
-          <thead><tr>{mTh('RO No.')}{mTh('Item')}{mTh('Rate/Unit', 'right')}{mTh('F&I/Unit', 'right')}{mTh('GST (%)', 'right')}{mTh('Sch. Qty', 'right')}{mTh('Last Del. Date')}{mTh('Batch Qty Total', 'right')}</tr></thead>
-          <tbody>{(data.releases ?? []).flatMap(ro => ro.lines.map((item, at) => (
-            <tr key={`${ro.roNo}-${item.itemId}`}>{at === 0 && <td rowSpan={ro.lines.length}><b>{ro.roNo}</b></td>}<td className="wrap">{itemLabel(item.itemId)}</td><td className="right num">{money(item.rate)}</td>
-              <td className="right num">{item.fiPerUnit}</td><td className="right num">{item.gstPercent}</td><td className="right num"><b>{item.schQty}</b></td><td>{day(item.lastDelDate)}</td><td className="right num">{item.batchQtyTotal}</td></tr>
-          )))}</tbody>
-        </table>
-      )}
-      {rc && !(data.releases ?? []).length && <small className="st-dim">No release orders on this rate contract yet.</small>}
+    </div>
+  );
+}
+
+/** What is inside one order, shown under its row: the order facts beside its items and, for a rate contract, its release orders. */
+function CpoDetail({ data, itemLabel, onOpen }: { data: CpoData; itemLabel: (id: string) => string; onOpen: (gallery: Gallery) => void }) {
+  const rc = data.type === 'rc';
+  const releases = data.releases ?? [];
+  const fact = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value || '—'}</dd></div>;
+  const totals = (lines: DetailLine[]) => (
+    <span className="cpo-totals"><span>Qty <b className="num">{qty(lines.reduce((sum, row) => sum + (row.schQty ?? 0), 0))}</b></span>
+      <span>Basic <b className="num">{rupees(lines.reduce((sum, row) => sum + row.rate * (row.schQty ?? 0), 0))}</b></span></span>
+  );
+  return (
+    <div className="cpo-detail-in">
+      <section className="cpo-panel cpo-side">
+        <header><HiOutlineInformationCircle aria-hidden="true" /><h4>Order details</h4></header>
+        <dl className="cpo-facts">
+          {fact('Company', data.company)}{fact('Enquiry Reg. No', data.enquiryNo)}{rc && fact('RC Validity', day(data.rcValidity ?? null))}{fact('PBG No.', data.pbgNo)}{fact('PBG/Security Amt', data.pbgAmount)}
+          {fact('Warranty', `${data.warrantyMonths} months`)}{fact('LD Conditions', data.ldConditions)}
+          {fact('PO Copy', data.poFiles?.length ? <FileIcons files={data.poFiles} onOpen={onOpen} /> : null)}
+          {fact('TS, DRG and GTP', data.tsFiles?.length ? <FileIcons files={data.tsFiles} onOpen={onOpen} /> : null)}
+        </dl>
+      </section>
+      <div className="cpo-main">
+        <section className="cpo-panel">
+          <header><HiOutlineCube aria-hidden="true" /><h4>{rc ? 'Contract items' : 'Items'}</h4><span className="m-count">{data.lines.length}</span>{!rc && totals(data.lines)}</header>
+          <DetailLines lines={data.lines} itemLabel={itemLabel} schedule={!rc} />
+        </section>
+        {releases.map(ro => (
+          <section key={ro.roNo} className="cpo-panel">
+            <header><HiOutlineClipboardCheck aria-hidden="true" /><h4>Release order <span className="m-code">{ro.roNo}</span></h4>
+              {ro.files?.length ? <FileIcons files={ro.files} onOpen={onOpen} /> : null}{totals(ro.lines)}</header>
+            <DetailLines lines={ro.lines} itemLabel={itemLabel} schedule />
+          </section>
+        ))}
+        {rc && !releases.length && <p className="cpo-none">No release orders on this rate contract yet. Add them from Edit.</p>}
+      </div>
     </div>
   );
 }
@@ -231,8 +278,22 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const customers = useQuery({ queryKey: ['master', 'customer'], queryFn: () => api.listMaster('customer') });
   const fg = useQuery({ queryKey: ['master', 'fg'], queryFn: () => api.listMaster('fg') });
   const sfg = useQuery({ queryKey: ['master', 'sfg'], queryFn: () => api.listMaster('sfg') });
-  const customerOptions = useMemo(() => (customers.data ?? []).filter(record => record.status === 'active').map(record => ({ value: record.id, label: `${text(record.data.name)} (${record.code ?? ''})` })), [customers.data]);
-  const itemOptions = useMemo(() => [...(fg.data ?? []), ...(sfg.data ?? [])].filter(record => record.status === 'active').map(record => ({ value: record.id, label: masterRefLabel(record) })), [fg.data, sfg.data]);
+  // A new order belongs to one company. With All companies in the top bar and more than one to choose from, this window asks first.
+  const barCompany = useCompany();
+  const companies = useCompanies();
+  const [picked, setPicked] = useState('');
+  const [picking, setPicking] = useState(false);
+  const asks = !existing && !barCompany && companies.names.length > 1;
+  const company = existing ? '' : barCompany || picked || (companies.names.length === 1 ? companies.names[0]! : '');
+  const choosing = !existing && !barCompany && (companies.loading || (asks && (!picked || picking)));
+  // A record ticked only for another company is left out; one with no company ticked can be used by any.
+  const fits = (record: MasterRecord, name: string) => { const ticked = record.data.companies; return !asks || !name || !Array.isArray(ticked) || !ticked.length || ticked.includes(name); };
+  const customerOptions = useMemo(() => (customers.data ?? []).filter(record => record.status === 'active' && fits(record, picked)).map(record => ({ value: record.id, label: `${text(record.data.name)} (${record.code ?? ''})` })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [customers.data, picked, asks]);
+  const itemOptions = useMemo(() => [...(fg.data ?? []), ...(sfg.data ?? [])].filter(record => record.status === 'active' && fits(record, picked)).map(record => ({ value: record.id, label: masterRefLabel(record) })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fg.data, sfg.data, picked, asks]);
   const itemLabel = (id: string) => itemOptions.find(option => option.value === id)?.label ?? 'Item no longer exists';
 
   const [start] = useState(() => formOf(existing?.data ?? null));
@@ -243,19 +304,34 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
   const setLine = (index: number, patch: Partial<Line>) => set({ lines: form.lines.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+  const pick = (name: string) => {
+    // Changing the company drops only what the new one cannot use.
+    const records = new Map([...(customers.data ?? []), ...(fg.data ?? []), ...(sfg.data ?? [])].map(record => [record.id, record]));
+    const ok = (id: string) => { const record = records.get(id); return !record || fits(record, name); };
+    if (name !== picked) {
+      set({
+        customerId: ok(form.customerId) ? form.customerId : '',
+        lines: form.lines.map(row => (ok(row.itemId) ? row : { ...row, itemId: '' })),
+        releases: form.releases.map(ro => ({ ...ro, lines: ro.lines.filter(row => ok(row.itemId)) })).filter(ro => ro.lines.length > 0),
+      });
+      setRelease(null);
+    }
+    setPicked(name);
+    setPicking(false);
+  };
   const rc = form.type === 'rc';
   const reduce = useReducedMotion();
   const title = existing ? `Edit Customer Order ${existing.code}` : 'Add Customer Order';
   let order = 0;
-  const sec = (heading: ReactNode, children: ReactNode, label?: string) => (
-    <motion.section className="m-form-section flex flex-col gap-3" aria-label={label} initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + order++ * 0.06, duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
-      {heading && <h4 className="m-section-title">{heading}</h4>}
-      {children}
+  const sec = (Icon: IconType, heading: ReactNode, children: ReactNode, tools?: ReactNode) => (
+    <motion.section className="m-form-section cpo-sec" initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + order++ * 0.06, duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
+      <header><Icon aria-hidden="true" /><h4>{heading}</h4>{tools}</header>
+      <div className="cpo-sec-body">{children}</div>
     </motion.section>
   );
 
   const save = useMutation({
-    mutationFn: () => (existing ? api.updateCpo(existing.id, dtoOf(form)) : api.createCpo(dtoOf(form))),
+    mutationFn: () => (existing ? api.updateCpo(existing.id, dtoOf(form)) : api.createCpo(dtoOf(form), company)),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['cpo'] }); onClose(); },
     onSettled: () => setConfirm(null),
   });
@@ -271,53 +347,68 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
     !form.pbgNo.trim() && 'PBG No.', !form.pbgAmount.trim() && 'PBG/Security Amt', form.warrantyMonths.trim() === '' && 'Warranty Period',
     form.lines.some(row => !row.itemId || row.rate === '' || (!rc && (row.fiPerUnit === '' || row.gstPercent === '' || row.schQty === '' || !row.lastDelDate || row.batchQtyTotal === ''))) && 'every item column',
   ].filter(Boolean) as string[];
-  const field = (label: string, key: keyof Form, props: { type?: string; placeholder?: string; required?: boolean } = {}) => (
+  const field = (label: string, key: keyof Form, props: { type?: string; placeholder?: string; required?: boolean; before?: string; after?: string } = {}) => (
     <label className="ux-field"><span>{label}{props.required !== false && <em className="text-[var(--brand)]"> *</em>}</span>
-      <input className="st-in" type={props.type ?? 'text'} placeholder={props.placeholder} value={form[key] as string} maxLength={props.type ? undefined : 80}
-        onChange={event => set({ [key]: event.target.value } as Partial<Form>)} /></label>
+      <span className="cpo-unit">{props.before && <i>{props.before}</i>}
+        <input className="st-in" type={props.type ?? 'text'} placeholder={props.placeholder} value={form[key] as string} maxLength={props.type ? undefined : 80}
+          onChange={event => set({ [key]: event.target.value } as Partial<Form>)} />{props.after && <i>{props.after}</i>}</span></label>
   );
 
   return (
     <motion.div className="m-import-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
       onMouseDown={event => { if (event.target === event.currentTarget) tryClose(); }}>
-      <motion.div className="m-record" role="dialog" aria-modal="true" aria-label={title}
+      <motion.div className="m-record cpo-record" role="dialog" aria-modal="true" aria-label={title}
         initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: 26 }} animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 14 }} transition={{ type: 'spring', stiffness: 320, damping: 28 }}>
         <header>
           <span className="master-icon"><HiOutlineDocumentAdd aria-hidden="true" /></span>
           <div className="m-record-title">
             <h2><Rise by="letter" text={title} /></h2>
-            <p>{existing ? <><span>POR No.</span><span className="m-code">{existing.code}</span></> : 'The POR No. is assigned automatically when you save.'}</p>
+            <p>{existing ? <><span>POR No.</span><span className="m-code">{existing.code}</span></> : choosing ? 'Choose the company first.' : company ? <><span>Company</span><span className="m-code">{company}</span>{asks && <button type="button" className="cpo-change" onClick={() => setPicking(true)}>Change</button>}</> : 'The POR No. is assigned automatically when you save.'}</p>
           </div>
-          <div className="uz-section" role="tablist" aria-label="Type of PO">
+          {!choosing && <div className="uz-section" role="tablist" aria-label="Type of PO">
             {CPO_TYPES.map(type => <button key={type} type="button" role="tab" aria-selected={form.type === type} onClick={() => set({ type })}>{CPO_TYPE_LABEL[type]}</button>)}
-          </div>
+          </div>}
           <button type="button" className="m-icon-btn" aria-label="Close" disabled={save.isPending} onClick={tryClose}><HiX aria-hidden="true" /></button>
         </header>
+        {choosing ? (
+          <div className="m-record-body cpo-choose">
+            {companies.loading ? <Skeleton className="h-24 w-full" /> : <>
+              <h3>Which company is this order for?</h3>
+              <p>The top bar is on All companies, and every order is kept under one company.</p>
+              <div className="cpo-companies" role="group" aria-label="Company">
+                {companies.names.map((name, i) => (
+                  <motion.button key={name} type="button" className="cpo-company" autoFocus={name === picked || (!picked && i === 0)} aria-pressed={name === picked} onClick={() => pick(name)}
+                    initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 + i * 0.05, duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
+                    <span className="master-icon"><HiOutlineOfficeBuilding aria-hidden="true" /></span><span>{name}</span><HiOutlineChevronRight aria-hidden="true" />
+                  </motion.button>
+                ))}
+              </div>
+            </>}
+          </div>
+        ) : <>
         <div className="m-record-body st-form flex flex-col gap-3">
-      {sec('Order details', <><div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))' }}>
-        <label className="ux-field"><span>POR No.</span><input className="st-in" value={existing?.code ?? 'Given on save'} disabled /></label>
-        <div className="ux-field" style={{ gridColumn: 'span 2' }}><span>Customer Name<em className="text-[var(--brand)]"> *</em></span>
+      {sec(HiOutlineInformationCircle, 'Order details', <div className="cpo-grid">
+        <div className="ux-field cpo-wide"><span>Customer Name<em className="text-[var(--brand)]"> *</em></span>
           <SearchSelect label="Customer Name" value={form.customerId} options={customerOptions} onChange={customerId => set({ customerId })} /></div>
         {field('Enquiry Registration No', 'enquiryNo')}
-        <label className="ux-field"><span>Type of PO</span><input className="st-in" value={CPO_TYPE_LABEL[form.type]} disabled /></label>
         {field(rc ? 'RC No.' : 'PO No.', 'poNo')}
-        {field(rc ? 'RC Value' : 'PO Basic Amount', 'value', { type: 'number' })}
+        {field(rc ? 'RC Value' : 'PO Basic Amount', 'value', { type: 'number', before: '₹' })}
         {field('PO Date', 'poDate', { type: 'date' })}
         {rc && field('RC Validity', 'rcValidity', { type: 'date' })}
         {field('PBG No.', 'pbgNo')}
         {field('PBG/Security Amt', 'pbgAmount')}
-        {field('Warranty Period (Months)', 'warrantyMonths', { type: 'number', placeholder: 'e.g. 12' })}
-        {field('LD Conditions', 'ldConditions', { required: false })}
-      </div></>)}
-      {sec('Documents and remarks', <><div className="grid gap-3 md:grid-cols-2">
+        {field('Warranty Period', 'warrantyMonths', { type: 'number', placeholder: 'e.g. 12', after: 'months' })}
+        {field('LD Conditions', 'ldConditions', { required: false, placeholder: 'e.g. 0.5% per week' })}
+      </div>)}
+      {sec(HiOutlinePaperClip, 'Documents and remarks', <div className="cpo-docs">
         <div className="ux-field"><span>Link PO Copy</span><FileField value={form.poFiles} onChange={poFiles => set({ poFiles })} /></div>
         <div className="ux-field"><span>Link to TS, DRG and GTP</span><FileField value={form.tsFiles} onChange={tsFiles => set({ tsFiles })} /></div>
-      </div>
-      <label className="ux-field"><span>Remarks</span><textarea className="st-in" rows={2} maxLength={1000} value={form.remarks} onChange={event => set({ remarks: event.target.value })} /></label></>)}
+        <label className="ux-field"><span>Remarks</span><textarea className="st-in" rows={2} maxLength={1000} placeholder="Anything to note about this order" value={form.remarks} onChange={event => set({ remarks: event.target.value })} /></label>
+      </div>)}
 
-      {sec(`Items (${form.lines.length})`, <><div className="ux-card overflow-x-auto">
-        <table className="ux-table st-table st-lines">
+      {sec(HiOutlineCube, <>{rc ? 'Contract items' : 'Items'}<span className="m-count">{form.lines.length}</span></>, <div className="overflow-x-auto">
+        <table className="ux-table st-table st-lines cpo-lines">
           <thead><tr>
             <th style={{ minWidth: 260 }}>Item Name *</th><th>Rate/Unit *</th><th>Sales Category *</th>
             {!rc && <><th>F&amp;I/Unit *</th><th>GST (%) *</th><th>Sch. Qty *</th><th>Last Del. Date *</th><th>Batch Qty Total *</th></>}
@@ -344,15 +435,14 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
             })}
           </tbody>
         </table>
-      </div>
-      <div className="flex gap-2">
-        <Button variant="secondary" onClick={() => set({ lines: [...form.lines, blankLine()] })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Add Item</Button>
-        {rc && <Button variant="secondary" onClick={() => setRelease({ index: null, ro: { roNo: '', lines: [] } })}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Release Order</Button>}
-      </div></>)}
+      </div>, <span className="cpo-tools">
+        <button type="button" className="m-btn" onClick={() => set({ lines: [...form.lines, blankLine()] })}><HiOutlinePlus aria-hidden="true" />Add Item</button>
+        {rc && <button type="button" className="m-btn" onClick={() => setRelease({ index: null, ro: { roNo: '', lines: [] } })}><HiOutlinePlus aria-hidden="true" />Release Order</button>}
+      </span>)}
 
-      {rc && form.releases.length > 0 && sec(`Release orders (${form.releases.length})`,
-        <div className="ux-card overflow-x-auto">
-          <table className="ux-table st-table">
+      {rc && form.releases.length > 0 && sec(HiOutlineClipboardCheck, <>Release orders<span className="m-count">{form.releases.length}</span></>,
+        <div className="overflow-x-auto">
+          <table className="ux-table st-table cpo-lines">
             <thead><tr><th>RO No.</th><th>RO Copy</th><th>Item</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th aria-label="Actions" /></tr></thead>
             <tbody>
               {form.releases.flatMap((ro, index) => ro.lines.map((item, at) => (
@@ -401,7 +491,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
             </fieldset>
             {ro.lines.length > 0 && (
               <div className="ux-card overflow-x-auto">
-                <table className="ux-table st-table st-lines">
+                <table className="ux-table st-table st-lines cpo-lines">
                   <thead><tr><th style={{ minWidth: 220 }}>Item Code &amp; Name</th><th>Rate/Unit *</th><th>F&amp;I/Unit *</th><th>GST (%) *</th><th>Sch. Qty *</th><th>Last Del. Date *</th><th>Batch Qty Total *</th></tr></thead>
                   <tbody>
                     {ro.lines.map(item => {
@@ -439,10 +529,11 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
           <button type="button" className="m-btn quiet" disabled={save.isPending} onClick={tryClose}>Cancel</button>
           <button type="button" className="m-btn primary" disabled={missing.length > 0 || save.isPending} onClick={() => setConfirm('save')}>{save.isPending ? 'Saving…' : existing ? 'Save changes' : 'Save Customer Order'}</button>
         </footer>
+        </>}
       </motion.div>
       <ConfirmDialog open={confirm === 'save'} onClose={() => setConfirm(null)} tone="primary" confirmLabel={existing ? 'Save changes' : 'Save order'} busy={save.isPending}
         title={existing ? `Save changes to ${existing.code}?` : 'Save this customer order?'} onConfirm={() => save.mutate()}>
-        <p>{CPO_TYPE_LABEL[form.type]} for <strong>{customerOptions.find(option => option.value === form.customerId)?.label}</strong>, {form.lines.length} item{form.lines.length === 1 ? '' : 's'}.</p>
+        <p>{CPO_TYPE_LABEL[form.type]} for <strong>{customerOptions.find(option => option.value === form.customerId)?.label}</strong>, {form.lines.length} item{form.lines.length === 1 ? '' : 's'}{company && <>, under <strong>{company}</strong></>}.</p>
       </ConfirmDialog>
       <ConfirmDialog open={confirm === 'leave'} onClose={() => setConfirm(null)} title="Discard your changes?" confirmLabel="Discard" onConfirm={() => { setConfirm(null); onClose(); }}>
         <p>What you entered in this order has not been saved.</p>

@@ -251,7 +251,8 @@ export const api = {
   cpoPendency: () => request<PendencyRow[]>('/cpo/pendency'),
   cpoPlan: (id: string, key: string) => request<{ row: PendencyRow; stock: { physical: number; allocated: number; available: number } }>(`/cpo/${id}/plan?key=${encodeURIComponent(key)}`),
   allocateCpo: (id: string, body: { key: string; qty: number }) => request<CpoDoc>(`/cpo/${id}/allocate`, { method: 'POST', body: JSON.stringify(body) }),
-  createCpo: (body: CpoDto) => request<CpoDoc>('/cpo', { method: 'POST', body: JSON.stringify(body) }),
+  /** `company`: the one chosen in the order window, when the top bar is on All companies. */
+  createCpo: (body: CpoDto, company?: string) => request<CpoDoc>('/cpo', { method: 'POST', body: JSON.stringify(body), ...(company ? { headers: { 'x-company': encodeURIComponent(company) } } : {}) }),
   updateCpo: (id: string, body: CpoDto) => request<CpoDoc>(`/cpo/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteCpo: (id: string) => requestVoid(`/cpo/${id}`, { method: 'DELETE' }),
   indents: () => request<InventoryDoc<IndentData>[]>('/inventory/indent'),

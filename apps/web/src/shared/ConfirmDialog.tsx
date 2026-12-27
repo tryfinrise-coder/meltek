@@ -1,5 +1,8 @@
-import { Modal, ModalBody, ModalFooter, ModalHeader, TextInput } from 'flowbite-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { TextInput } from 'flowbite-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { HiOutlineExclamation, HiOutlineQuestionMarkCircle, HiX } from 'react-icons/hi';
 import { Button, Callout } from './primitives';
 
 /**
@@ -27,38 +30,67 @@ export function ConfirmDialog({
 }) {
   const [typed, setTyped] = useState('');
   useEffect(() => { if (open) setTyped(''); }, [open]);
+  const reduce = useReducedMotion();
+  const titleId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  // Escape closes only this window, and Tab stays inside it.
+  useEffect(() => {
+    if (!open) return;
+    const before = document.activeElement as HTMLElement | null;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.stopPropagation(); close.current(); }
+      if (event.key !== 'Tab' || !box.current) return;
+      const stops = [...box.current.querySelectorAll<HTMLElement>('button:not(:disabled), input')];
+      const first = stops[0], last = stops[stops.length - 1];
+      if (!box.current.contains(document.activeElement)) { event.preventDefault(); first?.focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    };
+    // Cancel takes the focus, so Enter never confirms by accident.
+    if (!typeToConfirm) box.current?.querySelector<HTMLElement>('.cf-actions button')?.focus();
+    document.addEventListener('keydown', onKey, true);
+    return () => { document.removeEventListener('keydown', onKey, true); before?.focus?.(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   const armed = !typeToConfirm || typed.trim() === typeToConfirm;
+  const Icon = tone === 'warning' ? HiOutlineExclamation : HiOutlineQuestionMarkCircle;
 
-  return (
-    <Modal show={open} onClose={onClose} size="md" dismissible className="z-[80]">
-      <ModalHeader className="border-[var(--line)] [&>h3]:text-[15px] [&>h3]:font-semibold">
-        {title}
-      </ModalHeader>
-      <ModalBody className="bg-[var(--surface-1)]">
-        <div className="flex flex-col gap-4 text-[14px] text-[var(--text-2)]">
-          {children}
-          {typeToConfirm && (
-            <label className="flex flex-col gap-1.5">
-              <span className="label">
-                Type <span className="mono text-[var(--text)]">{typeToConfirm}</span> to confirm
-              </span>
-              <TextInput value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
-            </label>
-          )}
-          {error && <Callout tone="warn" title="That did not work">{error}</Callout>}
-        </div>
-      </ModalBody>
-      <ModalFooter className="justify-end border-[var(--line)] bg-[var(--surface-1)]">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button
-          variant={tone === 'warning' ? 'primary' : 'primary'}
-          onClick={onConfirm}
-          disabled={busy || !armed}
-        >
-          {busy ? 'Working…' : confirmLabel}
-        </Button>
-      </ModalFooter>
-    </Modal>
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div className="cf-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+          onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
+          <motion.div ref={box} className={`cf-box ${tone}`} role="alertdialog" aria-modal="true" aria-labelledby={titleId}
+            initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 18 }} animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, ...(reduce ? {} : { scale: 0.96, y: 8 }), transition: { duration: 0.12 } }} transition={{ type: 'spring', stiffness: 420, damping: 30 }}>
+            <button type="button" className="cf-close" aria-label="Close" disabled={busy} onClick={onClose}><HiX aria-hidden="true" /></button>
+            <motion.span className="cf-icon" aria-hidden="true" initial={reduce ? false : { scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 16, delay: 0.06 }}><Icon /></motion.span>
+            <h3 id={titleId}>{title}</h3>
+            <div className="cf-body">
+              {children}
+              {typeToConfirm && (
+                <label className="flex flex-col gap-1.5 text-left">
+                  <span className="label">
+                    Type <span className="mono text-[var(--text)]">{typeToConfirm}</span> to confirm
+                  </span>
+                  <TextInput value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
+                </label>
+              )}
+              {error && <Callout tone="warn" title="That did not work">{error}</Callout>}
+            </div>
+            <div className="cf-actions">
+              <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+              <Button variant="primary" onClick={onConfirm} disabled={busy || !armed}>{busy ? 'Working…' : confirmLabel}</Button>
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body,
   );
 }

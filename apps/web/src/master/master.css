@@ -710,6 +710,10 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .cpo-page .kpis > div { animation: cpo-in .45s cubic-bezier(.2, .8, .2, 1) both; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .cpo-page .kpis > div:nth-child(2) { animation-delay: .05s; } .cpo-page .kpis > div:nth-child(3) { animation-delay: .1s; }
 .cpo-page .kpis > div:nth-child(4) { animation-delay: .15s; } .cpo-page .kpis > div:nth-child(5) { animation-delay: .2s; }
+.cpo-page .kpis > div:nth-child(6) { animation-delay: .25s; } .cpo-page .kpis > div:nth-child(7) { animation-delay: .3s; } .cpo-page .kpis > div:nth-child(8) { animation-delay: .35s; }
+/* The cards line up with the header and the list: no side inset. */
+.cpo-page .st-cards.kpis { padding: 0; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+.cpo-page .kpis dt, .cpo-page .kpis .kpi-foot { padding-right: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cpo-page .kpis > div:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--tone) 40%, var(--line)); box-shadow: 0 10px 22px -16px var(--tone); }
 .cpo-page .kpi-icon { transition: transform .25s cubic-bezier(.2, .8, .2, 1); }
 .cpo-page .kpis > div:hover .kpi-icon { transform: translateY(-50%) scale(1.12) rotate(-6deg); }
@@ -724,19 +728,33 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .cpo-toggle svg { transition: transform .22s cubic-bezier(.2, .8, .2, 1); }
 .cpo-toggle[aria-expanded='true'] { color: var(--brand); background: var(--brand-wash); }
 .cpo-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
-.m-table.cpo-dense > tbody > tr.cpo-open, .m-table.cpo-dense > tbody > tr.cpo-detail { background: color-mix(in srgb, var(--brand) 4%, var(--surface-1)); }
+.m-table.cpo-dense > tbody > tr.cpo-open { background: color-mix(in srgb, var(--brand) 5%, var(--surface-1)); }
+.m-table.cpo-dense > tbody > tr.cpo-detail { background: var(--surface-2); }
 .m-table.cpo-dense tr.cpo-open > td { border-bottom-color: transparent; }
 .m-table.cpo-dense tr.cpo-open > td:first-child, .m-table.cpo-dense tr.cpo-detail > td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
 .m-table.cpo-dense tr.cpo-detail { animation: none; }
-.m-table.cpo-dense tr.cpo-detail > td { height: auto; padding: 4px 16px 16px 44px; white-space: normal; }
-.cpo-detail-in { animation: cpo-in .3s cubic-bezier(.2, .8, .2, 1) both; }
-.m-table.cpo-inner { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.m-table.cpo-dense tr.cpo-detail > td { height: auto; padding: 14px 16px 16px 18px; white-space: normal; }
+.cpo-detail-in { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 12px; align-items: start; animation: cpo-in .3s cubic-bezier(.2, .8, .2, 1) both; }
+@media (max-width: 1100px) { .cpo-detail-in { grid-template-columns: minmax(0, 1fr); } }
+.cpo-main { display: grid; gap: 12px; min-width: 0; }
+.cpo-panel { min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); box-shadow: var(--shadow-sm); overflow: hidden; }
+.cpo-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.cpo-panel > header > svg { width: 17px; height: 17px; flex: none; color: var(--brand); }
+.cpo-panel h4 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 650; color: var(--text); }
+.cpo-totals { display: inline-flex; gap: 16px; margin-left: auto; font-size: 12px; color: var(--text-2); }
+.cpo-totals b { color: var(--text); font-size: 13px; }
+.cpo-item { display: inline-flex; align-items: center; gap: 8px; }
+.cpo-item .m-code { flex: none; }
+.cpo-none { margin: 0; padding: 14px; border: 1px dashed var(--line-strong); border-radius: 12px; text-align: center; color: var(--text-2); }
+.m-table.cpo-inner tbody tr { background: var(--surface-1); }
 .m-table.cpo-inner thead th { position: static; }
 .m-record .cpo-ro { border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
 .m-record > header .uz-section button { height: 30px; }
-.cpo-facts { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; }
-.cpo-facts dt { font-size: 10.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--text-2); }
-.cpo-facts dd { margin: 0; font-size: 13px; color: var(--text-1); }
+.cpo-facts { margin: 0; padding: 4px 12px; }
+.cpo-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 7px 0; }
+.cpo-facts > div + div { border-top: 1px dashed var(--line); }
+.cpo-facts dt { flex: none; font-size: 12px; color: var(--text-2); }
+.cpo-facts dd { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); text-align: right; overflow-wrap: anywhere; }
 .cpo-cover { display: inline-flex; align-items: center; gap: 8px; }
 .cpo-bar { display: flex; width: 96px; height: 7px; border-radius: 999px; background: var(--surface-3); overflow: hidden; transform-origin: left; animation: cpo-grow .8s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(.3s + var(--i, 0) * 32ms); }
 .cpo-bar i, .cpo-legend i { display: block; height: 100%; }
@@ -754,3 +772,53 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
   .cpo-page .kpis > div, .cpo-page .kpi-icon, .cpo-toggle svg, .ux-tool.cpo-plan { transition: none; }
 }
 .m-table.cpo-dense td.st-pos { color: #15803d; } .m-table.cpo-dense td.st-neg { color: #dc2626; } .m-table.cpo-dense td.st-zero { color: var(--text-2); }
+.m-record.cpo-record { width: min(1560px, 100%); }
+.m-record.cpo-record > footer { flex-wrap: nowrap; } .m-record.cpo-record > footer small { min-width: 0; } .m-record.cpo-record > footer .m-btn { flex: none; }
+/* The company step of a new customer order. */
+.m-record.cpo-record:has(.cpo-choose) { width: min(640px, 100%); }
+.cpo-choose { padding: 26px 24px 30px; text-align: center; }
+.cpo-choose h3 { margin: 0; font-size: 17px; font-weight: 650; color: var(--text); }
+.cpo-choose p { margin: 6px 0 18px; font-size: 13px; color: var(--text-2); }
+.cpo-companies { display: grid; gap: 10px; }
+.cpo-company { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface-1); color: var(--text); font: 600 14px var(--font-body); text-align: left; cursor: pointer; transition: border-color .15s ease, box-shadow .15s ease; }
+.cpo-company > span:nth-child(2) { flex: 1; min-width: 0; }
+.cpo-company > svg { width: 18px; height: 18px; flex: none; color: var(--text-3); transition: transform .2s ease, color .2s ease; }
+.cpo-company:hover, .cpo-company[aria-pressed='true'] { border-color: var(--brand); box-shadow: 0 10px 22px -18px var(--brand); }
+.cpo-company:hover > svg { transform: translateX(3px); color: var(--brand); }
+.cpo-company:focus-visible, .cpo-change:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.cpo-change { border: 0; background: transparent; color: var(--brand); font: 600 12px var(--font-body); text-decoration: underline; cursor: pointer; }
+@media (max-width: 640px) { .m-record.cpo-record > footer { flex-wrap: wrap; } }
+
+/* The customer order form: compact fields in titled sections. Phones keep the shell's larger inputs. */
+.cpo-record .cpo-sec { padding: 0; overflow: clip; }
+.cpo-sec > header { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, var(--surface-1)); }
+.cpo-sec > header > svg { width: 16px; height: 16px; flex: none; color: var(--brand); }
+.cpo-sec > header h4 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 650; color: var(--text); }
+.cpo-sec-body { padding: 12px; }
+.cpo-sec-body:has(> .overflow-x-auto) { padding: 0; }
+.cpo-tools { display: inline-flex; gap: 6px; margin-left: auto; }
+.cpo-tools .m-btn { min-height: 28px; font-size: 12px; }
+.cpo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.cpo-docs { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 12px; }
+.cpo-record .ux-field { gap: 4px; }
+.cpo-record .ux-field > span:first-child { font-size: 11.5px; font-weight: 550; color: var(--text-2); }
+.cpo-unit { display: flex; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface-1); overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease; }
+.cpo-unit > i { display: grid; place-items: center; padding: 0 9px; font-style: normal; font-size: 12px; color: var(--text-2); background: var(--surface-2); }
+.app-shell .cpo-record .cpo-unit > input { flex: 1; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.cpo-record .st-in, .cpo-record .m-combo .m-input { border-color: var(--line-strong); transition: border-color .15s ease, box-shadow .15s ease; }
+.cpo-unit:hover, .cpo-record .st-in:hover, .cpo-record .m-combo .m-input:hover { border-color: var(--text-3); }
+.cpo-unit:focus-within, .cpo-record .st-in:focus, .cpo-record .m-combo .m-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-wash); }
+.cpo-record textarea.st-in { height: auto; min-height: 54px; padding: 7px 10px; line-height: 1.4; resize: vertical; }
+.cpo-record .cpo-lines th { padding: 7px 8px; font-size: 10.5px; white-space: nowrap; }
+.cpo-record .cpo-lines td { padding: 6px 8px; font-size: 12.5px; }
+.cpo-record .cpo-lines .st-in { min-width: 90px; }
+.cpo-record .cpo-lines .st-in.num { width: 100%; }
+.cpo-record .cpo-lines .st-in[type='date'] { min-width: 132px; }
+.cpo-record > header .uz-section button { font-size: 12px; }
+@media (min-width: 641px) {
+  .cpo-wide { grid-column: span 2; }
+  .app-shell .cpo-record input:not([type='range']):not([type='checkbox']), .app-shell .cpo-record select { height: 32px; min-height: 32px; font-size: 12.5px; }
+  .app-shell .cpo-record :is(input:not([type='checkbox']), select) { border-radius: 8px; }
+  .cpo-record textarea.st-in { font-size: 12.5px; }
+}
+@media (max-width: 900px) { .cpo-docs { grid-template-columns: 1fr; } }

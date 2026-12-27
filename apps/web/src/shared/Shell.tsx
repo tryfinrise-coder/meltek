@@ -13,9 +13,9 @@ import {
   HiOutlineCalculator, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate, HiOutlineChartBar,
   HiOutlineShoppingCart, HiOutlineDocumentReport, HiOutlineDocumentAdd,
 } from 'react-icons/hi';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from './api';
+import { useQueryClient } from '@tanstack/react-query';
 import { setCompany, useCompany } from './company';
+import { useCompanies } from './useCompanies';
 import { Avatar } from './Avatar';
 import type { IconType } from 'react-icons';
 import { MASTER_ICON } from '../master/icons';
@@ -23,7 +23,7 @@ import { CalculatorStatusContext, type CalculatorStatus } from './CalculatorStat
 import { MASTERS, ROLE_LABEL, isMasterKind, masterPermission, type MasterKind, type Permission } from '@meltek/schema';
 
 import { duration, ease } from './motion';
-import { useCurrentUser, usePermission, useSession, useSignOut } from '../auth/session';
+import { useCurrentUser, useSession, useSignOut } from '../auth/session';
 import { useReference } from '../design/useCalculator';
 import { useNotifications } from './useNotifications';
 import { ChangePasswordDialog } from '../auth/ChangePasswordDialog';
@@ -412,14 +412,9 @@ function BreadcrumbForPath({ path }: { path: string }) {
 
 /** Which company the master lists show. Hidden until at least one company exists in Vertical Master. */
 function CompanySwitcher() {
-  const canView = usePermission('master.vertical.view');
   const company = useCompany();
-  const verticals = useQuery({ queryKey: ['master', 'vertical'], queryFn: () => api.listMaster('vertical'), enabled: canView });
-  const user = useCurrentUser();
   const queryClient = useQueryClient();
-  const allowed = user?.companies?.length ? user.companies : null;
-  const names = allowed ?? (verticals.data ?? []).filter(record => record.status === 'active').map(record => String(record.data.name ?? '')).filter(Boolean);
-  const known = Boolean(allowed || verticals.data);
+  const { allowed, names, known } = useCompanies();
   // A company that was renamed, deactivated, deleted or taken away falls back to all; an account with one company always works for it.
   useEffect(() => {
     if (!known) return;

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch } from 'react-icons/hi';
+import { HiOutlineArchive, HiOutlineCog, HiOutlineExclamation, HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch } from 'react-icons/hi';
 import { CPO_TYPES, CPO_TYPE_LABEL, type CpoType } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
@@ -72,10 +72,13 @@ export function CpoPendencyPage() {
       </HeadTools>
       <dl className="st-cards kpis">
         <Kpi label="Total results" value={shown.length} foot="Matching filters" icon={HiOutlineFilter} />
-        <Kpi label="Pending qty" tone="warn" value={shown.reduce((sum, row) => sum + row.pending, 0)} format={fmt} foot="Items awaiting production" icon={HiOutlineCube} />
+        <Kpi label="Pending qty" tone="warn" value={shown.reduce((sum, row) => sum + row.pending, 0)} format={fmt} foot="Awaiting production" icon={HiOutlineCube} />
         <Kpi label="Single POs" tone="ok" value={count('single')} foot="Standard orders" icon={HiOutlineDocumentAdd} />
         <Kpi label="Scatter POs" tone="hold" value={count('scatter')} foot="Scattered deliveries" icon={HiOutlineViewGrid} />
         <Kpi label="RC POs" value={count('rc')} foot="Rate contracts" icon={HiOutlineDocumentDuplicate} />
+        <Kpi label="In production" tone="hold" value={shown.reduce((sum, row) => sum + row.inProd, 0)} format={fmt} foot="On open plans" icon={HiOutlineCog} />
+        <Kpi label="Allocated" value={shown.reduce((sum, row) => sum + row.allocated, 0)} format={fmt} foot="Set aside or made" icon={HiOutlineArchive} />
+        <Kpi label="Overdue lines" tone="warn" value={shown.filter(row => row.pending > 0 && row.lastDelDate !== null && row.lastDelDate < today()).length} foot="Past last del. date" icon={HiOutlineExclamation} />
       </dl>
       <section className="master-card cpo-card">
         {rows.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (

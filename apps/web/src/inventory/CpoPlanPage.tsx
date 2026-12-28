@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
-  HiOutlineArrowLeft, HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChevronRight, HiOutlineChip, HiOutlineCollection, HiOutlineDocumentText,
+  HiOutlineArrowLeft, HiOutlineCalendar, HiOutlineChevronRight, HiOutlineChip, HiOutlineCollection, HiOutlineDocumentText,
   HiOutlineExclamation, HiOutlineInformationCircle, HiOutlineSave, HiOutlineSearch, HiOutlineTemplate,
 } from 'react-icons/hi';
 import { CPO_TYPE_LABEL, round } from '@meltek/schema';
@@ -130,6 +130,7 @@ export function CpoPlanPage() {
         </div>
         <div className="cpo-panel plan-form st-form">
           <header><HiOutlineCalendar aria-hidden="true" /><h4>Plan</h4>
+            <span role="status">{(problem ?? late) && <span className="plan-hint" data-bad={problem ? true : undefined}><HiOutlineExclamation aria-hidden="true" />{problem ?? late}</span>}</span>
             <span className="cpo-totals"><span>Pending <b className="num">{fmt(row.pending)}</b> {unit}</span><span>After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered</span></span></header>
           <div className="plan-body">
             <fieldset className="plan-group"><legend>Quantity</legend>
@@ -145,13 +146,11 @@ export function CpoPlanPage() {
               {dateField('End', end, setEnd, start || undefined)}
               {dateField('Inspection', inspection, setInspection, start || undefined)}
               {dateField('Dispatch', dispatch, setDispatch, start || undefined)}
-              {dateField('Expected Delivery', due, setDelivery)}
+              <label className="ux-field"><span>Expected Delivery</span><DateInput value={due} onChange={setDelivery} /></label>
+              <div className="ux-field plan-save"><span aria-hidden="true">&nbsp;</span>
+                <Button variant="primary" disabled={Boolean(problem) || save.isPending} onClick={() => setAsking(true)}><HiOutlineSave className="mr-1.5 h-4 w-4" aria-hidden="true" />{save.isPending ? 'Saving…' : 'Save plan'}</Button></div>
             </fieldset>
           </div>
-          <footer className="plan-foot">
-            <span aria-live="polite" data-bad={problem ? true : undefined}>{problem ? <><HiOutlineExclamation aria-hidden="true" />{problem}</> : late ? <><HiOutlineExclamation aria-hidden="true" />{late}</> : <><HiOutlineCheckCircle className="ok" aria-hidden="true" />Ready to save</>}</span>
-            <Button variant="primary" disabled={Boolean(problem) || save.isPending} onClick={() => setAsking(true)}><HiOutlineSave className="mr-1.5 h-4 w-4" aria-hidden="true" />{save.isPending ? 'Saving…' : 'Save plan'}</Button>
-          </footer>
         </div>
       </section>
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}

@@ -13,6 +13,7 @@ import { SelectField, TextField } from '../shared/fields';
 import { useDebouncedValue } from '../shared/useDebouncedValue';
 import { useReference } from '../design/useCalculator';
 import { duration, ease, stagger } from '../shared/motion';
+import { useKept } from '../shared/useKept';
 
 const STATUS_TONE: Record<Design['status'], 'ok' | 'neutral' | 'info' | 'warn'> = {
   draft: 'neutral',
@@ -41,9 +42,9 @@ export function Register() {
   const canCreate = usePermission('designs.create');
   const canArchive = usePermission('designs.archive');
   const canDelete = usePermission('designs.delete');
-  const [view, setView] = useState<'table' | 'cards'>(() => window.matchMedia('(max-width: 700px)').matches ? 'cards' : 'table');
+  const [view, setView] = useKept<'table' | 'cards'>('view', () => window.matchMedia('(max-width: 700px)').matches ? 'cards' : 'table');
   const [pendingDelete, setPendingDelete] = useState<Design | null>(null);
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useKept('filters', {
     q: '', customer: '', status: '', accuracyClass: '', ratio: '', burdenVA: '', minId: '', maxOd: '',
   });
 

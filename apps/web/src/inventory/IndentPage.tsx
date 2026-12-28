@@ -10,6 +10,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, today, uomOf, useItems, when } from './common';
 
 type Indent = InventoryDoc<IndentData>;
@@ -20,7 +21,7 @@ export function IndentPage() {
   const canView = usePermission('indent.view');
   const canCreate = usePermission('indent.create');
   const canIssue = usePermission('indent.issue');
-  const [section, setSection] = useState<Section>(canCreate ? 'new' : 'history');
+  const [section, setSection] = useKept<Section>('section', canCreate ? 'new' : 'history');
   const indents = useQuery({ queryKey: ['inventory', 'indent'], queryFn: api.indents, enabled: canView });
   const stock = useQuery({ queryKey: ['stock'], queryFn: api.stock, enabled: usePermission('stock.view') });
   const physical = useMemo(() => new Map((stock.data?.rows ?? []).map(row => [row.itemId, row.qty.physical])), [stock.data]);

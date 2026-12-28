@@ -11,6 +11,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, fmt, mTh, nameOf, stamp, text, today, uomOf, useVendors } from './common';
 
 type Plan = InventoryDoc<PlanData>;
@@ -44,10 +45,10 @@ function useProduction(enabled: boolean) {
 export function ProductionListPage() {
   const canView = usePermission('production.view');
   const { plans, byId, loading, customer, por, ro, jobWork } = useProduction(canView);
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<PlanStatus | ''>('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [search, setSearch] = useKept('search', '');
+  const [status, setStatus] = useKept<PlanStatus | ''>('status', '');
+  const [from, setFrom] = useKept('from', '');
+  const [to, setTo] = useKept('to', '');
   if (!canView) return <NoAccess page="Production List" />;
 
   const list = plans.data ?? [];

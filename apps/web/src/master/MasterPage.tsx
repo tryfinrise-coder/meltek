@@ -17,6 +17,7 @@ import { useCurrentUser, usePermission, useSession } from '../auth/session';
 import { api } from '../shared/api';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import { MASTER_BLURB, MASTER_ICON } from './icons';
 import { ImportDialog, Rise } from './ImportDialog';
 import { SearchSelect } from './SearchSelect';
@@ -592,14 +593,14 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const kinds = refKinds(def);
   const company = useCompany();
 
-  const [search, setSearch] = useState('');
-  const [searchIn, setSearchIn] = useState('');
+  const [search, setSearch] = useKept('search', '');
+  const [searchIn, setSearchIn] = useKept('searchIn', '');
   // Lists open on active records; Inactive (or clicking Active again for all) is one click away.
   const defaultStatus = def.hasStatus ? 'active' as const : 'all' as const;
-  const [status, setStatus] = useState<'all' | 'active' | 'inactive'>(defaultStatus);
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 }>({ key: '', dir: 1 });
-  const [size, setSize] = useState(25);
-  const [page, setPage] = useState(0);
+  const [status, setStatus] = useKept<'all' | 'active' | 'inactive'>('status', defaultStatus);
+  const [sort, setSort] = useKept<{ key: string; dir: 1 | -1 }>('sort', { key: '', dir: 1 });
+  const [size, setSize] = useKept('size', 25);
+  const [page, setPage] = useKept('page', 0);
   const [viewing, setViewing] = useState<string | null>(null);
   const [bomOf, setBomOf] = useState<MasterRecord | null>(null);
   const [editing, setEditing] = useState<MasterRecord | 'new' | null>(null);
@@ -610,7 +611,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'warn'; text: string } | null>(null);
   const [importing, setImporting] = useState(false);
   const [preview, setPreview] = useState<Gallery | null>(null);
-  const [filters, setFilters] = useState<MasterFilters>({});
+  const [filters, setFilters] = useKept<MasterFilters>('filters', {});
   const [filtering, setFiltering] = useState(false);
   const [helping, setHelping] = useState(false);
   // Component lists (RM, SFG, FG) are big and only fill the BOM, so they load when a record, the BOM or a form is opened, not with the list.
@@ -660,7 +661,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
     return new Set(records.filter(record => (seen.get(dupKey(record)) ?? 0) > 1).map(record => record.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [records, def]);
-  const [dupsOnly, setDupsOnly] = useState(false);
+  const [dupsOnly, setDupsOnly] = useKept('dupsOnly', false);
   const mark = (value: string): ReactNode => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length || !value) return value;
@@ -766,7 +767,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
     </th>
   );
   const pickStatus = (next: typeof status) => { setStatus(next); setPage(0); };
-  const resetAll = () => { setSearch(''); setSearchIn(''); setSort({ key: '', dir: 1 }); setFilters({}); pickStatus(defaultStatus);
+  const resetAll = () => { setSearch(''); setSearchIn(''); setSort({ key: '', dir: 1 }); setFilters({}); setDupsOnly(false); pickStatus(defaultStatus);
     // Also back to the first column and row, so the button always visibly does something.
     requestAnimationFrame(() => scroller.current?.scrollTo({ left: 0, top: 0 }));
   };

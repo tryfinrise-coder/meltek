@@ -12,6 +12,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import {
   DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
 } from './common';
@@ -32,7 +33,7 @@ export function InwardPage() {
   const grns = useGrns(canView);
   const vendors = useVendors();
   const { byId } = useItems();
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useKept('search', '');
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<Grn | null>(null);
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -273,7 +274,7 @@ export function IqcPage() {
   const grns = useGrns(canView);
   const vendors = useVendors();
   const { byId } = useItems();
-  const [tab, setTab] = useState<'pending' | 'done'>('pending');
+  const [tab, setTab] = useKept<'pending' | 'done'>('tab', 'pending');
   const [open, setOpen] = useState<Grn | null>(null);
   if (!canView) return <NoAccess page="IQC" />;
   const needing = (grns.data ?? []).filter(grn => grn.data.iqc !== 'not-needed');
@@ -378,7 +379,7 @@ export function ExcessPage() {
   const grns = useGrns(canView);
   const vendors = useVendors();
   const { byId } = useItems();
-  const [vendorId, setVendorId] = useState('');
+  const [vendorId, setVendorId] = useKept('vendorId', '');
   const rows = useMemo(() => {
     const sums = new Map<string, { vendorId: string; itemId: string; qty: number; last: string; refs: string[] }>();
     for (const grn of grns.data ?? []) {

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { HiOutlineArchive, HiOutlineCog, HiOutlineExclamation, HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch } from 'react-icons/hi';
@@ -7,6 +7,7 @@ import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, fmt, mTh, text, today } from './common';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -21,12 +22,12 @@ export function CpoPendencyPage() {
   const byId = useMemo(() => new Map(masters.flatMap(query => query.data ?? []).map(record => [record.id, record])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     masters.map(query => query.data));
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState<CpoType | ''>('');
-  const [month, setMonth] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [pendingOnly, setPendingOnly] = useState(false);
+  const [search, setSearch] = useKept('search', '');
+  const [type, setType] = useKept<CpoType | ''>('type', '');
+  const [month, setMonth] = useKept('month', '');
+  const [from, setFrom] = useKept('from', '');
+  const [to, setTo] = useKept('to', '');
+  const [pendingOnly, setPendingOnly] = useKept('pendingOnly', false);
   if (!canView) return <NoAccess page="CPO Pendency" />;
 
   const needle = search.trim().toLowerCase();

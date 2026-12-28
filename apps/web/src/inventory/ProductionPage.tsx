@@ -12,6 +12,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
 
 type Plan = InventoryDoc<PlanData>;
@@ -49,8 +50,8 @@ function PlanCards({ plans }: { plans: Plan[] }) {
 function PlanTable({ plans, loading, byId, customerName, onOpen, action }: {
   plans: Plan[]; loading: boolean; byId: Map<string, MasterRecord>; customerName: (id: string | null) => string; onOpen: (plan: Plan) => void; action?: string;
 }) {
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<PlanStatus | 'all'>('all');
+  const [search, setSearch] = useKept('search', '');
+  const [status, setStatus] = useKept<PlanStatus | 'all'>('status', 'all');
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = plans.filter(plan => {
     if (status !== 'all' && plan.data.status !== status) return false;
@@ -358,8 +359,8 @@ export function IssuedPage() {
   const canView = usePermission('production.view');
   const plans = usePlans(canView);
   const { byId } = useItems();
-  const [view, setView] = useState<'plan' | 'item'>('plan');
-  const [search, setSearch] = useState('');
+  const [view, setView] = useKept<'plan' | 'item'>('view', 'plan');
+  const [search, setSearch] = useKept('search', '');
   if (!canView) return <NoAccess page="Issued history" />;
   const issued = (plans.data ?? []).filter(plan => plan.data.issues.length > 0);
   const items = issued.flatMap(plan => plan.data.issues.flatMap(issue => issue.lines.map(line => ({ plan, issue, line }))))
@@ -448,7 +449,7 @@ export function JobWorkPage() {
   const plans = usePlans(canView);
   const vendors = useVendors();
   const { byId } = useItems();
-  const [vendorId, setVendorId] = useState('');
+  const [vendorId, setVendorId] = useKept('vendorId', '');
   if (!canView) return <NoAccess page="Job work stock" />;
   const rows = (plans.data ?? []).filter(plan => plan.data.jobOrder?.type === 'jobwork' && (!vendorId || plan.data.jobOrder.vendorId === vendorId))
     .flatMap(plan => planLines(plan.data).map(line => ({ plan, line })));

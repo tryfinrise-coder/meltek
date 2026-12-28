@@ -67,6 +67,7 @@ export function useSignOut() {
   return async () => {
     await api.logout().catch(() => undefined);
     qc.clear();
+    try { sessionStorage.clear(); } catch { /* private window */ } // the kept searches and filters
     window.location.assign('/');
   };
 }

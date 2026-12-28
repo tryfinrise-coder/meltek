@@ -16,6 +16,7 @@ import { HeadTools, InvHero, Kpi, ReconTabs, KINDS, useSort, day, fmt, money, na
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 
 const EMPTY: Record<StockBucket, number> = { physical: 0, inspection: 0, wip: 0, damaged: 0, lost: 0, rejected: 0 };
 type Level = 'all' | 'in' | 'out';
@@ -53,7 +54,7 @@ export function ReconPage() {
   const { canView, items, byId, rows } = useStock();
   const canAdjust = usePermission('stock.adjust');
   const search = useSearch({ strict: false }) as { item?: string };
-  const [section, setSection] = useState<'count' | 'history'>('count');
+  const [section, setSection] = useKept<'count' | 'history'>(search.item ? null : 'section', 'count');
   const [countFor, setCountFor] = useState<string>(search.item ?? '');
   const [ledgerFor, setLedgerFor] = useState<MasterRecord | null>(null);
   if (!canView) return noStock;
@@ -75,9 +76,9 @@ function Register({ items, rows, loading, onOpen }: {
   items: MasterRecord[]; rows: Map<string, StockRow>; loading: boolean;
   onOpen: (item: MasterRecord) => void;
 }) {
-  const [kind, setKind] = useState<StockKind>('rm');
-  const [level, setLevel] = useState<Level>('all');
-  const [search, setSearch] = useState('');
+  const [kind, setKind] = useKept<StockKind>('kind', 'rm');
+  const [level, setLevel] = useKept<Level>('level', 'all');
+  const [search, setSearch] = useKept('search', '');
   const [limit, setLimit] = useState(200);
   const [hidden, setHidden] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('meltek-stock-cols') ?? '[]') as string[]; } catch { return []; }
@@ -87,9 +88,9 @@ function Register({ items, rows, loading, onOpen }: {
     try { localStorage.setItem('meltek-stock-cols', JSON.stringify(next)); } catch { /* private mode */ }
     return next;
   });
-  const [location, setLocation] = useState('');
-  const [uomFilter, setUomFilter] = useState('');
-  const [flags, setFlags] = useState<Flag[]>([]);
+  const [location, setLocation] = useKept('location', '');
+  const [uomFilter, setUomFilter] = useKept('uomFilter', '');
+  const [flags, setFlags] = useKept<Flag[]>('flags', []);
   const toggleFlag = (flag: Flag) => setFlags(previous => previous.includes(flag) ? previous.filter(f => f !== flag) : [...previous, flag]);
   const filterCount = (location ? 1 : 0) + (uomFilter ? 1 : 0) + flags.length;
 

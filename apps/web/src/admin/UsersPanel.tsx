@@ -13,6 +13,7 @@ import { useCurrentUser, usePermission } from '../auth/session';
 import { TextField } from '../shared/fields';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Badge, Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 
 
 /** The Users page: its own screen, opened from Users in the menu. */
@@ -34,7 +35,7 @@ export function UsersPanel() {
   const me = useCurrentUser();
   const users = useQuery({ queryKey: ['users'], queryFn: api.users });
   const [dialog, setDialog] = useState<{ mode: 'add' } | { mode: 'edit'; user: AccountUser; tab?: DialogTab } | null>(null);
-  const [view, setView] = useState<'list' | 'matrix'>('list');
+  const [view, setView] = useKept<'list' | 'matrix'>('view', 'list');
   const searchBox = useRef<HTMLInputElement>(null);
   // '/' jumps to the search box, Alt+N adds an account; both stay out of the way while typing or with a window open.
   useEffect(() => {
@@ -48,12 +49,12 @@ export function UsersPanel() {
     return () => window.removeEventListener('keydown', onKey);
   }, [dialog]);
   const [pendingDelete, setPendingDelete] = useState<AccountUser | null>(null);
-  const [search, setSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<string>('all');
-  const [section, setSection] = useState<'people' | 'roles'>('people');
+  const [search, setSearch] = useKept('search', '');
+  const [roleFilter, setRoleFilter] = useKept<string>('roleFilter', 'all');
+  const [section, setSection] = useKept<'people' | 'roles'>('section', 'people');
   const roles = useRoles();
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled'>('all');
-  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'name', dir: 1 });
+  const [statusFilter, setStatusFilter] = useKept<'all' | 'active' | 'disabled'>('statusFilter', 'all');
+  const [sort, setSort] = useKept<{ key: SortKey; dir: 1 | -1 }>('sort', { key: 'name', dir: 1 });
   const [picked, setPicked] = useState<string[]>([]);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);

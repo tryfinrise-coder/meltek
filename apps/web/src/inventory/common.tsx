@@ -10,6 +10,7 @@ import type { MasterRecord, StockKind } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
 import { allowedFor, useCompany } from '../shared/company';
 import { Callout } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 
 export const KINDS: { kind: StockKind; label: string }[] = [{ kind: 'rm', label: 'Raw materials' }, { kind: 'sfg', label: 'SFG' }, { kind: 'fg', label: 'FG' }];
 
@@ -102,7 +103,7 @@ export const num = (value: string) => (value.trim() === '' ? null : Number(value
 
 /** Click a column heading to sort by it; click again to reverse, a third time to clear. */
 export function useSort<T>(rows: T[], keys: Record<string, (row: T) => string | number>) {
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const [sort, setSort] = useKept<{ key: string; dir: 1 | -1 } | null>('sort', null);
   const sorted = useMemo(() => {
     if (!sort || !keys[sort.key]) return rows;
     const get = keys[sort.key]!;

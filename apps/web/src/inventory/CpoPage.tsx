@@ -16,6 +16,7 @@ import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { SearchSelect } from '../master/SearchSelect';
 import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master/Attachment';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import { Rise } from '../master/ImportDialog';
 import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, stamp, text, today } from './common';
 
@@ -80,8 +81,8 @@ export function CpoPage() {
     const byId = new Map((customers.data ?? []).map(record => [record.id, text(record.data.name)]));
     return (id: string) => byId.get(id) ?? '—';
   }, [customers.data]);
-  const [search, setSearch] = useState('');
-  const [type, setType] = useState<CpoType | ''>('');
+  const [search, setSearch] = useKept('search', '');
+  const [type, setType] = useKept<CpoType | ''>('type', '');
   const [open, setOpen] = useState<string | null>(null);
   // Item names are needed only inside an opened order, so they load then.
   const items = useQueries({ queries: (['fg', 'sfg'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView && Boolean(open) })) });

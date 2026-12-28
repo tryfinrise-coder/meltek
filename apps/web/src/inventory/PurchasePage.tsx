@@ -13,6 +13,7 @@ import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
 import {
   DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
 } from './common';
@@ -64,7 +65,7 @@ export function CompilationPage() {
   const pos = usePos();
   const stock = useQuery({ queryKey: ['stock'], queryFn: api.stock, enabled: usePermission('stock.view') });
   const plans = useQuery({ queryKey: ['production', 'plans'], queryFn: api.plans, enabled: usePermission('production.view') });
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useKept('search', '');
   const [picks, setPicks] = useState<Record<string, Partial<Pick>>>({});
   const [done, setDone] = useState<string[]>([]);
 
@@ -201,8 +202,8 @@ export function CompilationPage() {
 
 function PoTable({ rows, filters, byStatus, onOpen }: { rows: PoRow[]; filters: (PoStatus | 'all')[]; byStatus?: boolean; onOpen: (row: PoRow) => void }) {
   const vendors = useVendors();
-  const [status, setStatus] = useState<PoStatus | 'all'>('all');
-  const [search, setSearch] = useState('');
+  const [status, setStatus] = useKept<PoStatus | 'all'>('status', 'all');
+  const [search, setSearch] = useKept('search', '');
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = rows.filter(row => (status === 'all' || row.status === status)
     && words.every(word => `${row.po.code} ${row.po.data.enquiryNo} ${vendors.name(row.po.data.vendorId)}`.toLowerCase().includes(word)));
@@ -446,10 +447,10 @@ export function PendencyPage() {
   const { list, loading, canView } = usePos();
   const { byId } = useItems();
   const vendors = useVendors();
-  const [search, setSearch] = useState('');
-  const [timing, setTiming] = useState<'all' | 'late' | 'ontime'>('all');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [search, setSearch] = useKept('search', '');
+  const [timing, setTiming] = useKept<'all' | 'late' | 'ontime'>('timing', 'all');
+  const [from, setFrom] = useKept('from', '');
+  const [to, setTo] = useKept('to', '');
   if (!canView) return <NoAccess page="PO pendency" />;
   const lines = list.filter(row => row.status === 'approved' || row.status === 'partial').flatMap(row => row.po.data.lines
     .filter(line => line.status === 'approved')

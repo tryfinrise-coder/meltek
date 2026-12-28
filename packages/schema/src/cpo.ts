@@ -101,6 +101,45 @@ export const cpoAllocateSchema = z.object({
   qty: z.number().finite().positive('Enter a quantity above zero.').max(1e12).transform(round),
 });
 
+/** How the goods travel, as listed on the old Create Dispatch Order form. */
+export const DISPATCH_MODES = ['road', 'rail', 'air', 'sea', 'courier'] as const;
+export const DISPATCH_MODE_LABEL: Record<(typeof DISPATCH_MODES)[number], string> = {
+  road: 'Road Transport', rail: 'Rail Transport', air: 'Air Transport', sea: 'Sea Transport', courier: 'Courier',
+};
+
+/** Dispatch Order: goods sent to the customer against the lines of one customer order. */
+export const dispatchSchema = z.object({
+  cpoId: z.string().min(1, 'Choose the purchase order.'),
+  date: date('Enter the dispatch date.'),
+  invoiceNo: optional(80),
+  mode: z.enum(DISPATCH_MODES).nullable().optional(),
+  vehicle: optional(40),
+  driver: optional(80),
+  phone: optional(30),
+  remarks: optional(1000),
+  lines: z.array(z.object({
+    key: z.string().min(1).max(200),
+    qty: z.number().finite().positive('Enter quantities above zero.').max(1e12).transform(round),
+  })).min(1, 'Enter a dispatch quantity on at least one item.').max(500)
+    .refine(lines => new Set(lines.map(row => row.key)).size === lines.length, 'Each order line can be on a dispatch once.'),
+});
+export type DispatchDto = z.infer<typeof dispatchSchema>;
+export type DispatchData = Omit<DispatchDto, 'lines'> & {
+  company?: string | null;
+  /** The rate is kept as it was on the day, so a later change to the order does not rewrite what was sent. */
+  lines: { key: string; itemId: string; qty: number; rate: number }[];
+};
+export interface DispatchDoc { id: string; code: string; data: DispatchData; createdAt: string; updatedAt: string; createdBy: string | null }
+
+export interface ScheduleLine { key: string; roNo: string | null; itemId: string; rate: number; schedule: number; lastDelDate: string | null; batchQty: number | null }
+/** What an order asks to be delivered: its items, or for a rate contract the items of each release order. */
+export function cpoSchedule(data: Pick<CpoData, 'type' | 'lines' | 'releases'>): ScheduleLine[] {
+  const line = (roNo: string | null, row: { itemId: string; rate: number; schQty?: number | null; lastDelDate?: string | null; batchQtyTotal?: number | null }): ScheduleLine => ({
+    key: cpoLineKey(roNo, row.itemId), roNo, itemId: row.itemId, rate: row.rate, schedule: row.schQty ?? 0, lastDelDate: row.lastDelDate ?? null, batchQty: row.batchQtyTotal ?? null,
+  });
+  return data.type === 'rc' ? (data.releases ?? []).flatMap(ro => (ro.lines ?? []).map(row => line(ro.roNo, row))) : data.lines.map(row => line(null, row));
+}
+
 export interface PendencyRow {
   cpoId: string; code: string; type: CpoType; customerId: string; poNo: string; roNo: string | null; itemId: string; key: string;
   lastDelDate: string | null; schedule: number; delivered: number; inProd: number; allocated: number; pending: number;
@@ -108,13 +147,20 @@ export interface PendencyRow {
 
 /**
  * CPO pendency, as the old report: one row per item of a Single or Scatter PO, and per item of each
- * release order of a rate contract. In production = linked plans not yet completed; allocated = what
- * completed linked plans made plus stock set aside for the line. shortcut: delivered stays 0 until Dispatch Order is built.
+ * release order of a rate contract. In production = linked plans not yet completed; delivered = what dispatch
+ * orders sent; allocated = what completed linked plans made plus stock set aside for the line, less what was
+ * delivered from it, and never more than the line still has to get (the rest is free stock again).
  */
 export function cpoPendency(
   cpos: readonly Pick<CpoDoc, 'id' | 'code' | 'data'>[],
   plans: readonly { cpo?: CpoLink | null; qty: number; status: string; produced: number | null }[],
+  dispatches: readonly Pick<DispatchData, 'cpoId' | 'lines'>[] = [],
 ): PendencyRow[] {
+  const sent = new Map<string, number>();
+  for (const dispatch of dispatches) for (const row of dispatch.lines) {
+    const id = `${dispatch.cpoId}#${row.key}`;
+    sent.set(id, round((sent.get(id) ?? 0) + row.qty));
+  }
   const made = new Map<string, { inProd: number; allocated: number }>();
   for (const plan of plans) {
     if (!plan.cpo || plan.status === 'cancelled') continue;
@@ -126,19 +172,17 @@ export function cpoPendency(
   }
   const rows: PendencyRow[] = [];
   for (const cpo of cpos) {
-    const add = (roNo: string | null, itemId: string, schedule: number, lastDelDate: string | null) => {
-      const key = cpoLineKey(roNo, itemId);
+    for (const { key, roNo, itemId, schedule, lastDelDate } of cpoSchedule(cpo.data)) {
       const fromPlans = made.get(`${cpo.id}#${key}`) ?? { inProd: 0, allocated: 0 };
       const inProd = fromPlans.inProd;
-      const allocated = round(fromPlans.allocated + (cpo.data.allocations ?? []).filter(a => a.key === key).reduce((sum, a) => sum + a.qty, 0));
-      const delivered = 0;
+      const delivered = sent.get(`${cpo.id}#${key}`) ?? 0;
+      const setAside = fromPlans.allocated + (cpo.data.allocations ?? []).filter(a => a.key === key).reduce((sum, a) => sum + a.qty, 0);
+      const allocated = Math.max(0, round(Math.min(setAside, schedule) - delivered));
       rows.push({
         cpoId: cpo.id, code: cpo.code, type: cpo.data.type, customerId: cpo.data.customerId, poNo: cpo.data.poNo, roNo, itemId, key,
         lastDelDate, schedule, delivered, inProd, allocated, pending: Math.max(0, round(schedule - delivered - inProd - allocated)),
       });
-    };
-    if (cpo.data.type === 'rc') for (const ro of cpo.data.releases ?? []) for (const item of ro.lines ?? []) add(ro.roNo, item.itemId, item.schQty, item.lastDelDate);
-    else for (const row of cpo.data.lines) add(null, row.itemId, row.schQty ?? 0, row.lastDelDate ?? null);
+    }
   }
   return rows.sort((a, b) => (a.lastDelDate ?? '9999').localeCompare(b.lastDelDate ?? '9999'));
 }

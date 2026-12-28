@@ -798,6 +798,14 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .cpo-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .cpo-panel > header > svg { width: 17px; height: 17px; flex: none; color: var(--brand); }
 .cpo-panel h4 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 650; color: var(--text); }
+/* Dispatch Order: an order's dispatches one under another; the chosen order's facts in the form; the low-stock note. */
+.disp-list { display: grid; gap: 14px; }
+.disp-list > * + * { padding-top: 14px; border-top: 1px dashed var(--line-strong); }
+.disp-list .cpo-main { gap: 0; }
+.disp-order { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; color: var(--text-2); }
+.disp-order b { color: var(--text); }
+.disp-short { display: flex; gap: 8px; margin-top: 10px; padding: 9px 11px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 12.5px; }
+.disp-short svg { flex: none; width: 17px; height: 17px; margin-top: 1px; }
 .cpo-totals { display: inline-flex; gap: 16px; margin-left: auto; font-size: 12px; color: var(--text-2); }
 .cpo-totals b { color: var(--text); font-size: 13px; }
 .cpo-item { display: inline-flex; align-items: center; gap: 8px; }

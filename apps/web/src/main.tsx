@@ -40,6 +40,7 @@ const IndentPage = lazy(() => import('./inventory/IndentPage').then(module => ({
 const CpoPage = lazy(() => import('./inventory/CpoPage').then(module => ({ default: module.CpoPage })));
 const CpoPendencyPage = lazy(() => import('./inventory/CpoPendencyPage').then(module => ({ default: module.CpoPendencyPage })));
 const ProductionListPage = lazy(() => import('./inventory/ProductionListPage').then(module => ({ default: module.ProductionListPage })));
+const DispatchPage = lazy(() => import('./inventory/DispatchPage').then(module => ({ default: module.DispatchPage })));
 const ProductionDetailsPage = lazy(() => import('./inventory/ProductionListPage').then(module => ({ default: module.ProductionDetailsPage })));
 const CpoPlanPage = lazy(() => import('./inventory/CpoPlanPage').then(module => ({ default: module.CpoPlanPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
@@ -90,6 +91,11 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute, path: '/customer-order/production-details', component: ProductionDetailsPage,
     validateSearch: (search: Record<string, unknown>): { id: string } => ({ id: String(search.id ?? '') }),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute, path: '/customer-order/dispatch', component: DispatchPage,
+    // Production List's truck: opens New Dispatch on that order.
+    validateSearch: (search: Record<string, unknown>): { order?: string } => (search.order ? { order: String(search.order) } : {}),
   }),
   createRoute({ getParentRoute: () => rootRoute, path: '/production/plans', component: PlansPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/purchase/compilation', component: CompilationPage }),

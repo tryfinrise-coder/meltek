@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cpoPendency, cpoSchema } from '@meltek/schema';
+import { cpoPendency, cpoSchema, dispatchSchema } from '@meltek/schema';
 
 const base = {
   type: 'single', customerId: 'c1', enquiryNo: 'ENQ-1', poNo: 'PO/77', value: 1000, poDate: '2026-12-20',
@@ -42,6 +42,25 @@ describe('CPO pendency', () => {
       ['PO-0002', 'RO-1', 40, 25, 8, 7],
       ['PO-0002', 'RO-2', 30, 0, 12, 18],
     ]);
+  });
+  it('a dispatch raises delivered, uses up what was set aside, and never leaves more allocated than is still to go', () => {
+    const order = { id: 'a', code: 'PO-0001', data: { ...cpoSchema.parse(base), lines: [{ ...cpoSchema.parse(base).lines[0]!, schQty: 100 }] } };
+    const made = [{ cpo: { id: 'a', key: '|fg1' }, qty: 60, status: 'completed', produced: 60 }];
+    const send = (qty: number) => cpoPendency([order], made, qty ? [{ cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty, rate: 10 }] }] : [])
+      .map(row => [row.delivered, row.allocated, row.pending])[0];
+    expect(send(0)).toEqual([0, 60, 40]);
+    expect(send(25)).toEqual([25, 35, 40]);
+    expect(send(80)).toEqual([80, 0, 20]);
+    expect(send(100)).toEqual([100, 0, 0]);
+    expect(cpoPendency([order], [{ ...made[0]!, produced: 130 }], [{ cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty: 90, rate: 10 }] }])[0]!.allocated).toBe(10);
+  });
+  it('a dispatch needs a date and at least one quantity above zero, each line once', () => {
+    const dto = { cpoId: 'a', date: '2026-12-28', lines: [{ key: '|fg1', qty: 5 }] };
+    expect(dispatchSchema.safeParse(dto).success).toBe(true);
+    expect(dispatchSchema.safeParse({ ...dto, date: '' }).success).toBe(false);
+    expect(dispatchSchema.safeParse({ ...dto, lines: [] }).success).toBe(false);
+    expect(dispatchSchema.safeParse({ ...dto, lines: [{ key: '|fg1', qty: 0 }] }).success).toBe(false);
+    expect(dispatchSchema.safeParse({ ...dto, lines: [...dto.lines, ...dto.lines] }).success).toBe(false);
   });
   it('a rate contract may not list the same RO No. twice', () => {
     expect(cpoSchema.safeParse({ ...base, type: 'rc', rcValidity: '2027-12-31', lines: [{ itemId: 'fg1', rate: 10, salesCategory: 'HT' }],

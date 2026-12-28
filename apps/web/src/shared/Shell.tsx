@@ -76,6 +76,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     { to: '/customer-order', label: 'CPO Registration', icon: HiOutlineDocumentAdd, match: p => p === '/customer-order', permission: 'cpo.view' },
     { to: '/customer-order/pendency', label: 'CPO Pendency', icon: HiOutlineClipboardList, match: p => p === '/customer-order/pendency', permission: 'cpo.view' },
     { to: '/customer-order/production', label: 'Production List', icon: HiOutlineChip, match: p => p.startsWith('/customer-order/production'), permission: 'production.view' },
+    { to: '/customer-order/dispatch', label: 'Dispatch Order', icon: HiOutlineTruck, match: p => p === '/customer-order/dispatch', permission: 'cpo.view' },
   ] },
   { title: 'Purchase', icon: HiOutlineShoppingCart, items: [
     { to: '/purchase/compilation', label: 'Compilation', icon: HiOutlineCalculator, match: p => p === '/purchase/compilation', permission: 'purchase.view' },

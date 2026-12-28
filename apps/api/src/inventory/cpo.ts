@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
-import { cpoAllocateSchema, cpoPendency, cpoSchema, round, type CpoData, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
+import { cpoAllocateSchema, cpoPendency, cpoSchedule, cpoSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
 import type { Store } from '../store/index.js';
@@ -8,6 +8,8 @@ import { Refused, companyFor } from './docs.js';
 
 // shortcut: CPOs are rows of the generic master table under a private kind, like GRNs and POs; give them a table if they need SQL reporting.
 const CPO_KIND = 'cpo' as unknown as MasterKind;
+
+const DISPATCH_KIND = 'dispatch' as unknown as MasterKind;
 
 const toDoc = (record: MasterRecord) => ({ id: record.id, code: record.code, data: record.data, createdAt: record.createdAt, updatedAt: record.updatedAt, createdBy: record.createdBy });
 
@@ -47,16 +49,15 @@ export function buildCpoRouter(): Router {
   /** CPO Pendency: per order item (per release order item for a rate contract), scheduled against what production covers. */
   const pendencyOf = async (store: Store, cpos: MasterRecord[]) => {
     const plans = (await store.listMaster('plan' as unknown as MasterKind)).map(record => record.data as unknown as PlanData);
-    return cpoPendency(cpos.map(record => ({ id: record.id, code: record.code ?? '', data: record.data as unknown as CpoData })), plans);
+    return cpoPendency(cpos.map(record => ({ id: record.id, code: record.code ?? '', data: record.data as unknown as CpoData })), plans, await dispatchesOf(store));
   };
-  /**
-   * Made to stock: the item's physical stock less what is already set aside for orders.
-   * shortcut: allocations are never released until Dispatch Order consumes them; build that with dispatch.
-   */
+  const dispatchesOf = async (store: Store) => (await store.listMaster(DISPATCH_KIND)).map(record => record.data as unknown as DispatchData);
+  const physicalOf = async (store: Store, itemId: string) =>
+    round((await store.listStockMoves({ itemId })).filter(move => move.bucket === 'physical').reduce((sum, move) => sum + move.qty, 0));
+  /** Made to stock: the item's physical stock less what orders still hold of it, made for them or set aside. */
   const madeToStock = async (store: Store, itemId: string) => {
-    const physical = round((await store.listStockMoves({ itemId })).filter(move => move.bucket === 'physical').reduce((sum, move) => sum + move.qty, 0));
-    const allocated = round((await store.listMaster(CPO_KIND)).flatMap(record => (record.data as unknown as CpoData).allocations ?? [])
-      .filter(a => a.itemId === itemId).reduce((sum, a) => sum + a.qty, 0));
+    const physical = await physicalOf(store, itemId);
+    const allocated = round((await pendencyOf(store, await store.listMaster(CPO_KIND))).filter(row => row.itemId === itemId).reduce((sum, row) => sum + row.allocated, 0));
     return { physical, allocated, available: Math.max(0, round(physical - allocated)) };
   };
 
@@ -93,6 +94,57 @@ export function buildCpoRouter(): Router {
     return res.status(201).json(toDoc(saved));
   }));
 
+  /* ── dispatch orders ── */
+  r.get('/dispatch', requirePermission('cpo.view'), wrap(async (req, res) => {
+    const { scope } = companiesOf(req);
+    const list = (await store_(req).listMaster(DISPATCH_KIND)).filter(record => docInScope(record, scope));
+    res.json(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(toDoc));
+  }));
+
+  /** Physical stock of every item on an order, for the New Dispatch form. */
+  r.get('/cpo/:id/stock', requirePermission('cpo.view'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getCpo(req, store);
+    const ids = [...new Set((record.data as unknown as CpoData).lines.map(row => row.itemId))];
+    return res.json(Object.fromEntries(await Promise.all(ids.map(async id => [id, await physicalOf(store, id)] as const))));
+  }));
+
+  /** Send goods against an order: never more than the line still has to get; physical stock goes down (it may go negative, as with material issue). */
+  r.post('/dispatch', requirePermission('cpo.dispatch'), refusing(async (req, res) => {
+    const store = store_(req);
+    const body = dispatchSchema.parse(req.body);
+    const order = await store.getMaster(body.cpoId);
+    if (!order || order.kind !== CPO_KIND || !docInScope(order, companiesOf(req).allowed)) throw new Refused('That customer order no longer exists.');
+    const rows = await pendencyOf(store, [order]);
+    const schedule = cpoSchedule(order.data as unknown as CpoData);
+    const now = new Date().toISOString();
+    // shortcut: two dispatches saved in the same instant could take the same number; add a sequence table if that ever matters.
+    const code = nextCode('DO-MEL-', (await store.listMaster(DISPATCH_KIND)).map(record => record.code));
+    const lines: DispatchData['lines'] = [];
+    const moves: StockMove[] = [];
+    for (const { key, qty } of body.lines) {
+      const row = rows.find(entry => entry.key === key);
+      const item = row && await store.getMaster(row.itemId);
+      if (!row || !item || !isStockKind(item.kind)) throw new Refused('One of the order lines no longer exists.');
+      const left = round(row.schedule - row.delivered);
+      if (qty > left) throw new Refused(`Only ${left} of ${item.code} is still to be dispatched on this order.`);
+      lines.push({ key, itemId: item.id, qty, rate: schedule.find(entry => entry.key === key)!.rate });
+      moves.push({
+        id: randomUUID(), itemId: item.id, itemKind: item.kind, bucket: 'physical', qty: -qty, type: 'dispatch', ref: code, note: `${order.code}${body.invoiceNo ? ` · Invoice ${body.invoiceNo}` : ''}`,
+        // The stock leaves on the dispatch date, so date-wise stock is right when it is entered later.
+        at: body.date < now.slice(0, 10) ? `${body.date}T${now.slice(11)}` : now, actor: actorOf(req),
+      });
+    }
+    const record: MasterRecord = {
+      id: randomUUID(), kind: DISPATCH_KIND, code, status: 'active', data: { ...body, lines, company: order.data.company ?? null } as Record<string, unknown>,
+      createdAt: now, updatedAt: now, createdBy: actorOf(req),
+    };
+    await store.saveMaster([record]);
+    await store.addStockMoves(moves);
+    await audit(store, 'dispatch', record.id, 'create', actorOf(req), null, record.data);
+    return res.status(201).json(toDoc(record));
+  }));
+
   r.post('/cpo', requirePermission('cpo.create'), refusing(async (req, res) => {
     const store = store_(req);
     const body = cpoSchema.parse(req.body);
@@ -115,6 +167,14 @@ export function buildCpoRouter(): Router {
     const body = cpoSchema.parse(req.body);
     await check(req, store, body);
     const record: MasterRecord = { ...existing, data: { ...body, company: existing.data.company ?? null, allocations: existing.data.allocations ?? [] } as Record<string, unknown>, updatedAt: new Date().toISOString() };
+    // What was already dispatched must still fit the order.
+    const after = cpoSchedule(body as CpoData);
+    for (const row of await pendencyOf(store, [existing])) {
+      const kept = after.find(line => line.key === row.key);
+      if (row.delivered > 0 && (!kept || kept.schedule < row.delivered)) {
+        throw new Refused(`${row.delivered} of ${(await store.getMaster(row.itemId))?.code ?? 'an item'}${row.roNo ? ` on ${row.roNo}` : ''} is already dispatched, so it must stay on the order with at least that Sch. Qty.`);
+      }
+    }
     await store.saveMaster([record]);
     await audit(store, 'cpo', record.id, 'edit', actorOf(req), existing.data, record.data);
     return res.json(toDoc(record));
@@ -123,6 +183,7 @@ export function buildCpoRouter(): Router {
   r.delete('/cpo/:id', requirePermission('cpo.delete'), refusing(async (req, res) => {
     const store = store_(req);
     const existing = await getCpo(req, store);
+    if ((await dispatchesOf(store)).some(dispatch => dispatch.cpoId === existing.id)) throw new Refused('Goods were already dispatched on this order, so it cannot be deleted.');
     await store.deleteMaster(existing.id);
     await audit(store, 'cpo', existing.id, 'delete', actorOf(req), existing.data, null);
     return res.status(204).end();

@@ -144,4 +144,5 @@ Stock buckets: Physical · In IQC · WIP · Damaged · Lost · Rejected — all 
 Defaults chosen for the open questions: negative stock allowed (shown red) · no per-company or per-location split · GRN with or without a PO · opening stock entered as a count.
 **Purchase** menu: Compilation (short items = physical + on order − allocated to open plans; tick, pick vendor, Raise PO — one PO per vendor) · Draft PO (approve or reject each line, edit rate) · PO management (all POs, short close) · PO pendency (approved lines still to come, delayed / on time).
 A GRN can pick an approved PO of the same supplier; the PO shows Delivered once every approved line is received. RM purchase→stock UOM uses the item's Base Qty.
-Not done yet: PDFs (GRN, challan, issue slip, PO), editing/deleting saved documents, Customer Order menu.
+Not done yet: PDFs (GRN, challan, issue slip, PO), editing/deleting saved documents.
+**Customer Order** menu: CPO Registration · CPO Pendency · Production List · Dispatch Order (DO-MEL-####: sends goods against an order line, never more than is left; physical stock goes down on the dispatch date and may go negative; an order with dispatches cannot be deleted or cut below what was sent; right `cpo.dispatch`).

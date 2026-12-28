@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { Link, useSearch } from '@tanstack/react-router';
 import {
   HiOutlineArrowLeft, HiOutlineBan, HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChip, HiOutlineClipboardList, HiOutlineClock, HiOutlineCube, HiOutlineDocumentText,
-  HiOutlineDownload, HiOutlineExclamation, HiOutlineExternalLink, HiOutlineInformationCircle, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePause, HiOutlinePlay, HiOutlineReply, HiOutlineSearch, HiOutlineUserGroup,
+  HiOutlineDownload, HiOutlineExclamation, HiOutlineExternalLink, HiOutlineInformationCircle, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePause, HiOutlinePlay, HiOutlineReply, HiOutlineSearch, HiOutlineTruck, HiOutlineUserGroup,
 } from 'react-icons/hi';
 import { PLAN_STATUSES, PLAN_STATUS_LABEL, planLines, round, type InventoryDoc, type PlanData, type PlanStatus } from '@meltek/schema';
 import { api } from '../shared/api';
@@ -45,6 +45,11 @@ function useProduction(enabled: boolean) {
 export function ProductionListPage() {
   const canView = usePermission('production.view');
   const { plans, byId, loading, customer, por, ro, jobWork } = useProduction(canView);
+  // A finished plan whose order line is not fully delivered can go straight to dispatch.
+  const canOrders = usePermission('cpo.view');
+  const canDispatch = usePermission('cpo.dispatch') && canOrders;
+  const pendency = useQuery({ queryKey: ['cpo', 'pendency'], queryFn: api.cpoPendency, enabled: canView && canDispatch });
+  const toSend = useMemo(() => new Set((pendency.data ?? []).filter(row => row.delivered < row.schedule).map(row => `${row.cpoId}#${row.key}`)), [pendency.data]);
   const [search, setSearch] = useKept('search', '');
   const [status, setStatus] = useKept<PlanStatus | ''>('status', '');
   const [from, setFrom] = useKept('from', '');
@@ -114,7 +119,7 @@ export function ProductionListPage() {
                   return (
                     <tr key={plan.id} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
                       <td className="right num">{i + 1}</td>
-                      <td className="st-dim whitespace-nowrap">{stamp(plan.createdAt)}</td>
+                      <td className="st-dim whitespace-nowrap">{stamp(plan.createdAt).split(', ')[0]}<small className="block">{stamp(plan.createdAt).split(', ')[1]}</small></td>
                       <td className="num whitespace-nowrap"><b>{por(plan)}</b>{ro(plan) && <small className="st-dim block">{ro(plan)}</small>}</td>
                       <td className="wrap">{customer(plan)}</td>
                       <td className="num whitespace-nowrap">{item?.code ?? '—'}</td>
@@ -129,7 +134,8 @@ export function ProductionListPage() {
                       <td className="whitespace-nowrap">{day(data.dispatchDate ?? null)}</td>
                       <td className="whitespace-nowrap">{day(data.dueDate)}{late(plan) && <small className="cpo-due late">Overdue</small>}</td>
                       <td className="whitespace-nowrap"><Tag tone={TONE[data.status]}>{STATUS[data.status]}</Tag></td>
-                      <td className="m-actions"><Link to="/customer-order/production-details" search={{ id: plan.id }} className="m-icon-btn" aria-label={`Open ${plan.code}`} title="Production details"><HiOutlineExternalLink aria-hidden="true" /></Link></td>
+                      <td className="m-actions"><span className="m-row-actions">{canDispatch && data.status === 'completed' && data.cpo && toSend.has(`${data.cpo.id}#${data.cpo.key}`)
+                        && <Link to="/customer-order/dispatch" search={{ order: data.cpo.id }} className="m-icon-btn" aria-label={`Dispatch ${plan.code}`} title="Dispatch to the customer"><HiOutlineTruck aria-hidden="true" /></Link>}<Link to="/customer-order/production-details" search={{ id: plan.id }} className="m-icon-btn" aria-label={`Open ${plan.code}`} title="Production details"><HiOutlineExternalLink aria-hidden="true" /></Link></span></td>
                     </tr>
                   );
                 })}

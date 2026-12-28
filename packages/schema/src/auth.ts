@@ -63,6 +63,7 @@ const BASE_PERMISSIONS = [
   'cpo.create',
   'cpo.edit',
   'cpo.delete',
+  'cpo.dispatch',
   'users.manage',
 ] as const;
 
@@ -117,6 +118,7 @@ const APPROVER: Permission[] = [
   'cpo.create',
   'cpo.edit',
   'cpo.delete',
+  'cpo.dispatch',
   ...allMasters('create', 'edit', 'delete'),
 ];
 
@@ -159,7 +161,7 @@ export const PERMISSION_PAGES: readonly PermissionPage[] = [
   { page: 'Material inward (GRN)', group: 'Inventory', view: 'inward.view', create: 'inward.create', more: [{ permission: 'iqc.inspect', label: 'IQC inspect' }] },
   { page: 'Return challan', group: 'Inventory', view: 'returns.view', create: 'returns.create' },
   { page: 'Consumable indent', group: 'Inventory', view: 'indent.view', create: 'indent.create', more: [{ permission: 'indent.issue', label: 'Issue slip' }] },
-  { page: 'CPO registration', group: 'Customer Order', view: 'cpo.view', create: 'cpo.create', edit: 'cpo.edit', delete: 'cpo.delete' },
+  { page: 'CPO registration', group: 'Customer Order', view: 'cpo.view', create: 'cpo.create', edit: 'cpo.edit', delete: 'cpo.delete', more: [{ permission: 'cpo.dispatch', label: 'Dispatch' }] },
   { page: 'Purchase orders', group: 'Purchase', view: 'purchase.view', create: 'purchase.create', more: [{ permission: 'purchase.approve', label: 'Approve / close' }] },
   { page: 'Production plans', group: 'Production', view: 'production.view', create: 'production.create', more: [{ permission: 'production.issue', label: 'Material issue' }] },
   ...MASTER_KINDS.map(kind => ({

@@ -173,6 +173,7 @@ button,a,input,select,summary { -webkit-tap-highlight-color:transparent; }
 .app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a:not([data-nav-current]):hover {background:color-mix(in srgb,var(--sidebar-text) 8%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sidebar-text) 7%,transparent);}
 .app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a:active {transform:scale(.98);}
 /* The current page is a lit glass pill: brand colour, a bright top edge and a soft glow underneath. */
+.app-shell.reference-shell .glossy-rail .nav-group-head[data-current],
 .app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] a[data-nav-current] {
   background:linear-gradient(180deg,color-mix(in srgb,var(--sidebar-active) 78%,#fff),var(--sidebar-active)) !important;
   box-shadow:inset 0 1px 0 #ffffff80,inset 0 0 0 1px #ffffff2e,0 8px 18px -8px var(--sidebar-active);
@@ -770,13 +771,14 @@ button.ux-lvl:hover {transform:translateY(-1px);box-shadow:0 2px 6px #0000001a;}
 .nav-group-icon {display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:8px;background:rgba(127,127,127,.1);color:var(--sidebar-text-2);transition:background .15s,color .15s;}
 .nav-group-icon svg {width:16px;height:16px;}
 .nav-group-head:hover .nav-group-icon {color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,transparent);}
-.nav-group-head[data-current] .nav-group-icon {background:var(--brand);color:#fff;box-shadow:0 4px 10px -4px color-mix(in srgb,var(--brand) 70%,transparent);}
-.nav-group-head[data-current][aria-expanded="false"] {background:color-mix(in srgb,var(--brand) 7%,transparent);border-color:color-mix(in srgb,var(--brand) 22%,transparent);}
-.nav-group-head[aria-expanded="true"] {color:var(--sidebar-text);}
+.nav-group-head[data-current], .nav-group-head[data-current] .nav-group-chev {color:#fff;}
+.nav-group-head[data-current] .nav-group-icon, .nav-group-head[data-current]:hover .nav-group-icon {background:rgba(255,255,255,.2);color:#fff;}
 .nav-group-chev {width:15px;height:15px;color:var(--sidebar-text-2);transition:transform .2s;}
 .nav-group-head[aria-expanded="false"] .nav-group-chev {transform:rotate(-90deg);}
 .nav-group-count {font-style:normal;font-size:11px;font-weight:600;letter-spacing:0;min-width:22px;text-align:center;padding:1px 7px;border-radius:999px;background:rgba(127,127,127,.12);color:var(--sidebar-text-2);}
-.nav-group-head[data-current] .nav-group-count {background:color-mix(in srgb,var(--brand) 14%,transparent);color:var(--brand);}
+.nav-group-head[data-current] .nav-group-count {background:rgba(255,255,255,.22);color:#fff;}
+/* Under an open red heading the current page is only tinted; the folded rail has no heading, so its icon stays red. */
+.app-shell.reference-shell .glossy-rail nav[aria-label='Main navigation'] .nav-group-head ~ a[data-nav-current] {background:color-mix(in srgb,var(--brand) 10%,transparent) !important;color:var(--brand) !important;box-shadow:none;}
 .nav-group-dot {display:none;}
 
 /* ── inventory: stock ── */

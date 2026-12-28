@@ -712,7 +712,9 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .cpo-page .kpis > div:nth-child(4) { animation-delay: .15s; } .cpo-page .kpis > div:nth-child(5) { animation-delay: .2s; }
 .cpo-page .kpis > div:nth-child(6) { animation-delay: .25s; } .cpo-page .kpis > div:nth-child(7) { animation-delay: .3s; } .cpo-page .kpis > div:nth-child(8) { animation-delay: .35s; }
 /* The cards line up with the header and the list: no side inset. */
-.cpo-page .st-cards.kpis { padding: 0; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+.cpo-page .st-cards.kpis { padding: 0; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+@media (max-width: 1499px) { .cpo-page .st-cards.kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .cpo-page .st-cards.kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .cpo-page .kpis dt, .cpo-page .kpis .kpi-foot { padding-right: 40px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cpo-page .kpis > div:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--tone) 40%, var(--line)); box-shadow: 0 10px 22px -16px var(--tone); }
 .cpo-page .kpi-icon { transition: transform .25s cubic-bezier(.2, .8, .2, 1); }

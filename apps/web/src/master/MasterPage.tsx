@@ -743,17 +743,17 @@ function MasterList({ kind }: { kind: MasterKind }) {
 
   // A BOM shows every component, whichever company is picked in the top bar.
   const bomItems = refQueries.flatMap((query, i) => (kinds[i] === 'rm' || kinds[i] === 'sfg' || kinds[i] === 'fg' ? query.data ?? [] : []));
-  const downloadBom = (record: MasterRecord) => {
+  const downloadBom = (record: MasterRecord, pieces = 1) => {
     const items = bomItems;
     const lines = Array.isArray(record.data.components) ? record.data.components as Row[] : [];
     saveWorkbook(`BOM_${text(record.code).replace(/[^a-zA-Z0-9-]+/g, '_')}.xlsx`, [{
       name: 'BOM',
       intro: [`Bill of materials — ${record.code ?? ''} ${text(record.data[def.nameKey])}`.trim(),
-        `${def.singular} · ${lines.length} ${lines.length === 1 ? 'line' : 'lines'} · made ${stamp()}${user ? ` by ${user.name}` : ''}`],
+        `${def.singular} · ${lines.length} ${lines.length === 1 ? 'line' : 'lines'}${pieces > 1 ? ` · quantities for ${pieces} pieces` : ''} · made ${stamp()}${user ? ` by ${user.name}` : ''}`],
       columns: [{ header: '#', kind: 'number', width: 6 }, { header: 'Item Code', width: 14 }, { header: 'Item Name', width: 50 }, { header: 'UOM', width: 10 }, { header: 'Quantity', kind: 'number', width: 12 }],
       rows: lines.map((line, index) => {
         const item = items.find(candidate => candidate.code === line.item);
-        return [index + 1, text(line.item), text(item?.data.itemName), text(item?.data.stockUom ?? item?.data.uom), line.quantity as number];
+        return [index + 1, text(line.item), text(item?.data.itemName), text(item?.data.stockUom ?? item?.data.uom), Number(((Number(line.quantity) || 0) * pieces).toFixed(6))];
       }),
     }]);
   };
@@ -983,7 +983,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
           onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void refresh(); }}
           {...(editing === 'new' ? { onAdded: () => void refresh() } : {})} />}
       </AnimatePresence>
-      {bomOf && componentsReady && <BomSheet record={bomOf} items={bomItems} onClose={() => setBomOf(null)} onExcel={() => downloadBom(bomOf)} />}
+      {bomOf && componentsReady && <BomSheet record={bomOf} items={bomItems} onClose={() => setBomOf(null)} onExcel={pieces => downloadBom(bomOf, pieces)} />}
       <FilterPanel def={def} records={records} filters={filters} shown={filtered.length} open={filtering}
         onChange={next => { setFilters(next); setPage(0); }} onClose={() => setFiltering(false)} />
       <AttachmentPreview gallery={preview} onClose={() => setPreview(null)} />

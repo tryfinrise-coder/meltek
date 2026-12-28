@@ -4,8 +4,8 @@ import { HiDotsVertical } from 'react-icons/hi';
 
 export interface RowMenuItem { label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hint?: string }
 
-/** "⋮" button with a small menu. The menu floats above the page so the scrolling table cannot clip it. */
-export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
+/** "⋮" button (or a named main button, when `face` is given) with a small menu. The menu floats above the page so the scrolling table cannot clip it. */
+export function RowMenu({ label, items, face, disabled }: { label: string; items: RowMenuItem[]; face?: ReactNode; disabled?: boolean }) {
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
@@ -44,8 +44,8 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
 
   return (
     <>
-      <button ref={button} type="button" className="m-icon-btn" title="More actions" aria-label={label} aria-haspopup="menu" aria-expanded={Boolean(at)}
-        onClick={() => (at ? close() : open())}><HiDotsVertical aria-hidden="true" /></button>
+      <button ref={button} type="button" className={face ? 'm-btn primary' : 'm-icon-btn'} title={face ? undefined : 'More actions'} aria-label={face ? undefined : label} disabled={disabled} aria-haspopup="menu" aria-expanded={Boolean(at)}
+        onClick={() => (at ? close() : open())}>{face ?? <HiDotsVertical aria-hidden="true" />}</button>
       {at && createPortal(
         <div ref={menu} className="m-row-menu" role="menu" style={at}>
           {items.map(item => (

@@ -631,6 +631,7 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .bom-find button:hover:not(:disabled), .bom-zoom button:hover:not(:disabled) {background:var(--brand-wash);color:var(--brand);}
 .bom-find button:disabled, .bom-zoom button:disabled {opacity:.4;}
 .bom-find button svg, .bom-zoom button svg {width:16px;height:16px;}
+.bom-failed {flex-basis:100%;margin:0;font-size:12.5px;color:var(--danger,#d92d20);}
 .bom-body {flex:1;display:flex;min-height:0;}
 .bom-side {flex:none;width:300px;display:flex;flex-direction:column;gap:14px;overflow:auto;padding:14px;border-right:1px solid var(--line);background:var(--surface-1);animation:bom-side .25s cubic-bezier(.2,.8,.2,1);}
 @keyframes bom-side {from {opacity:0;transform:translateX(-16px);}}
@@ -639,9 +640,9 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .bom-cost {padding:13px 14px;border-radius:12px;background:linear-gradient(150deg,color-mix(in srgb,var(--sidebar-active) 80%,#fff),var(--sidebar-active));color:#fff;box-shadow:0 10px 22px -12px var(--sidebar-active);}
 .bom-cost small {font-size:11.5px;opacity:.9;}
 .bom-cost strong {display:block;font-size:23px;line-height:1.25;font-weight:700;}
-.bom-cost label {display:flex;align-items:center;gap:6px;margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.28);font-size:12px;}
+.bom-cost label {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px;padding-top:9px;border-top:1px solid rgba(255,255,255,.28);font-size:12px;}
 .bom-cost input {width:58px;height:26px;padding:0 6px;border:0;border-radius:6px;background:rgba(255,255,255,.95);color:#111827;font-size:12.5px;text-align:right;}
-.bom-cost label b {margin-left:auto;font-size:13px;}
+.bom-cost label b {margin-left:auto;white-space:nowrap;font-size:13px;}
 .bom-warn {display:flex;gap:9px;padding:9px 11px;border:1px solid #fcd34d;border-radius:10px;background:#fffbeb;color:#92400e;font-size:12px;text-align:left;transition:background .15s ease;}
 .bom-warn:hover {background:#fef3c7;}
 .bom-warn svg {flex:none;width:17px;height:17px;margin-top:1px;}
@@ -659,11 +660,11 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .bom-stage {flex:1;min-width:0;overflow:auto;padding:22px 16px 36px;outline:none;background:color-mix(in srgb,var(--text) 14%,var(--bg));}
 .bom-link {padding:0;border:0;background:none;font:inherit;color:inherit;cursor:pointer;}
 @media screen {
-  .bom-link {color:#c00;text-decoration:underline dotted;text-underline-offset:3px;}
-  .bom-link:hover {text-decoration-style:solid;}
-  .bom-page .bom-table tbody tr:hover td {background:#fff1f2;}
-  .bom-page .bom-table tr[data-hit] td {background:#fef9c3;}
-  .bom-page .bom-table tr[data-now] td {background:#fde047;}
+  .bom-stage .bom-link {color:#c00;text-decoration:underline dotted;text-underline-offset:3px;}
+  .bom-stage .bom-link:hover {text-decoration-style:solid;}
+  .bom-stage .bom-table tbody tr:hover td {background:#fff1f2;}
+  .bom-stage .bom-table tr[data-hit] td {background:#fef9c3;}
+  .bom-stage .bom-table tr[data-now] td {background:#fde047;}
 }
 @media (max-width:760px) {
   .bom-side {position:absolute;z-index:2;top:0;bottom:0;left:0;width:min(300px,86vw);box-shadow:0 0 40px rgba(0,0,0,.3);}

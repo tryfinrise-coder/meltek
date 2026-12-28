@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { HiChevronDown, HiChevronUp, HiOutlineClipboardList, HiOutlineCollection, HiOutlineDownload, HiOutlineExclamation, HiOutlinePrinter, HiOutlineSearch, HiOutlineTrendingUp, HiOutlineViewList, HiX, HiZoomIn, HiZoomOut } from 'react-icons/hi';
+import { HiChevronDown, HiChevronUp, HiOutlineClipboardList, HiOutlineCollection, HiOutlineDocumentDownload, HiOutlineDownload, HiOutlineExclamation, HiOutlinePrinter, HiOutlineSearch, HiOutlineTrendingUp, HiOutlineViewList, HiX, HiZoomIn, HiZoomOut } from 'react-icons/hi';
 import type { MasterRecord } from '@meltek/schema';
+import { savePagesPdf } from './pagesPdf';
+import { RowMenu } from './RowMenu';
 import seal from '../assets/meltek-seal.png';
 
 type Line = { item?: unknown; quantity?: unknown };
@@ -9,6 +11,8 @@ const text = (value: unknown) => (value === undefined || value === null || value
 const money = (n: number) => n.toFixed(2);
 const inr = (n: number) => `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const short = (n: number) => n.toFixed(4).replace(/\.?0+$/, '');
+/** Four decimals, or two from 1,000 up so the figure still fits its column. */
+const amount = (n: number) => n.toFixed(n >= 1000 ? 2 : 4);
 const linesOf = (record: MasterRecord) => (Array.isArray(record.data.components) ? record.data.components as Line[] : []);
 
 /** Price of one stock unit: when purchase and stock units differ it is Base Qty × (Base Price / Stock Qty); an empty Base Qty counts as 1. */
@@ -102,7 +106,7 @@ export function paginate(units: Unit[], height: Record<string, number>, head: Re
 }
 
 /** Bill of materials laid out like the old system's BOM PDF: item details, hierarchy, grand total, then one table per level. */
-export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRecord; items: MasterRecord[]; onClose: () => void; onExcel: () => void }) {
+export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRecord; items: MasterRecord[]; onClose: () => void; onExcel: (pieces: number) => void }) {
   const stage = useRef<HTMLDivElement>(null);
   const finder = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
@@ -111,11 +115,14 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
   const [pieces, setPieces] = useState('1');
   const [side, setSide] = useState(() => window.innerWidth > 1000);
   const [here, setHere] = useState('');
+  const [saving, setSaving] = useState<'' | 'busy' | 'failed'>('');
   // Opens at full size, or smaller where the A4 page would not fit.
   const [zoom, setZoom] = useState(() => Math.max(0.4, Math.min(1, Math.floor(((window.innerWidth - (window.innerWidth > 1000 ? 340 : 32)) / (210 * MM)) * 20) / 20)));
   const zoomBy = (by: number) => setZoom(now => Math.min(2, Math.max(0.4, Math.round((now + by) * 10) / 10)));
   useEffect(() => { stage.current?.focus(); }, []);
-  const nodes = bomTree(record, items);
+  // The sheet is worked out for this many pieces; a blank or odd entry counts as one.
+  const pcs = Math.min(100000, Math.max(1, Math.floor(Number(pieces)) || 1));
+  const nodes = bomTree(record, items).map(node => ({ ...node, total: node.total * pcs, rows: node.rows.map(row => ({ ...row, qty: row.qty * pcs, cost: row.cost * pcs })) }));
   const grand = nodes.reduce((sum, node) => sum + node.total * node.need, 0);
   const kind = record.kind.toUpperCase();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -132,6 +139,14 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
   }
   const top = [...byCost.values()].filter(line => line.cost > 0).sort((a, b) => b.cost - a.cost).slice(0, 6);
   const share = (cost: number) => (grand > 0 ? (cost / grand) * 100 : 0);
+
+  const savePdf = async () => {
+    setSaving('busy');
+    try {
+      await savePagesPdf(`BOM_${text(record.code).replace(/[^a-zA-Z0-9-]+/g, '_')}${pcs > 1 ? `_${pcs}_pieces` : ''}.pdf`, [...stage.current!.querySelectorAll('.bom-page')]);
+      setSaving('');
+    } catch { setSaving('failed'); }
+  };
 
   /** Scroll to a heading or row on the pages and light it up for a moment. */
   const jump = (key: string | undefined, block: ScrollLogicalPosition = 'center') => {
@@ -174,6 +189,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
   const facts: [string, unknown][] = [
     ['Item Name', d.itemName], ['Description', d.description], ['HSN/SAC', d.hsn], ['Type', kind],
     ['UOM', d.uom], ['Quality Inspection', d.qualityInspection], ['Location', d.location], ['Status', record.status === 'active' ? 'Active' : 'Inactive'],
+    ...(pcs > 1 ? [['Quantity', `${pcs} pieces (all quantities and costs below are for ${pcs})`] as [string, unknown]] : []),
   ];
   const tables: Record<string, Table> = {
     tree: { cols: [10, 18, 58, 14], head: <tr><th>Level</th><th>SKU Code</th><th>Item Name</th><th className="right">Qty needed</th></tr> },
@@ -192,19 +208,19 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
     ) },
     { key: 'tree-title', keepNext: true, render: () => <h2>{kind} Hierarchy</h2> },
     ...nodes.map((node): Unit => ({ key: `tree-${node.record.id}`, table: 'tree',
-      render: key => <tr key={key} data-k={key}><td>L{node.level}</td><td><button type="button" className="bom-link" title="Go to its components" onClick={() => toTable(node.record.id)}>{node.record.code}</button></td><td>{text(node.record.data.itemName)}</td><td className="right num">{node.need.toFixed(4)}</td></tr> })),
-    { key: 'grand', render: () => <div className="bom-grand"><span>Grand Total</span><small>Total Cost of All Components</small><strong className="num">₹{money(grand)}</strong></div> },
+      render: key => <tr key={key} data-k={key}><td>L{node.level}</td><td><button type="button" className="bom-link" title="Go to its components" onClick={() => toTable(node.record.id)}>{node.record.code}</button></td><td>{text(node.record.data.itemName)}</td><td className="right num">{amount(node.need * pcs)}</td></tr> })),
+    { key: 'grand', render: () => <div className="bom-grand"><span>Grand Total</span><small>Total Cost of All Components{pcs > 1 ? ` for ${pcs} pieces` : ''}</small><strong className="num">₹{money(grand)}</strong></div> },
   ];
   for (const node of nodes) {
     const id = `c-${node.record.id}`;
     tables[id] = { cols: [4, 9, 22, 25, 5, 9, 9, 6, 11], head: <tr><th>#</th><th>SKU Code</th><th>Item Name</th><th>Description</th><th>Type</th><th className="right">Qty</th><th className="right">Base rate</th><th>UOM</th><th className="right">Cost</th></tr> };
-    units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level}){node.need !== 1 ? ` × ${short(node.need)}` : ''}</h2> });
+    units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level}){node.need !== 1 ? ` × ${short(node.need)}${pcs > 1 ? ` in each ${record.code}` : ''}` : ''}</h2> });
     if (!node.rows.length) units.push({ key: `${id}-none`, table: id, render: key => <tr key={key} data-k={key}><td colSpan={9} className="bom-empty">No components.</td></tr> });
     node.rows.forEach((row, index) => units.push({ key: `${id}-${index}`, table: id, render: key => (
       <tr key={key} data-k={key} className={row.item?.kind === 'sfg' || row.item?.kind === 'fg' ? 'bom-sub' : undefined} data-hit={hitSet.has(key) || undefined} data-now={key === current || undefined}>
         <td className="num">{index + 1}</td><td>{row.item && row.item.kind !== 'rm' ? <button type="button" className="bom-link" title="Go to its components" onClick={() => toTable(row.item!.id)}>{row.code}</button> : row.code}</td><td>{text(row.item?.data.itemName) || '(not found)'}</td>
         <td>{text(row.item?.data.description) || '-'}</td><td>{row.item?.kind.toUpperCase() ?? '-'}</td>
-        <td className="right num">{row.qty.toFixed(4)}</td><td className="right num">{row.rate < 1 && row.rate > 0 ? row.rate.toFixed(4) : money(row.rate)}</td>
+        <td className="right num">{amount(row.qty)}</td><td className="right num">{row.rate < 1 && row.rate > 0 ? row.rate.toFixed(4) : money(row.rate)}</td>
         <td>{text(row.item?.data.stockUom ?? row.item?.data.uom) || '-'}</td><td className="right num">{money(row.cost)}</td>
       </tr>
     ) }));
@@ -214,7 +230,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
   // Lay everything out once off-screen at the A4 text width, measure each piece, then cut into pages.
   const measure = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState<{ height: Record<string, number>; head: Record<string, number> } | null>(null);
-  const signature = units.map(unit => unit.key).join('|');
+  const signature = `${pcs}|${units.map(unit => unit.key).join('|')}`;
   useLayoutEffect(() => {
     const read = () => {
       const box = measure.current;
@@ -253,17 +269,21 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
           <button type="button" aria-label="Zoom in" title="Zoom in ( + )" disabled={zoom >= 2} onClick={() => zoomBy(0.1)}><HiZoomIn aria-hidden="true" /></button>
         </div>
         <button type="button" className="m-btn" aria-pressed={side} onClick={() => setSide(on => !on)}><HiOutlineViewList aria-hidden="true" />Panel</button>
-        <button type="button" className="m-btn" onClick={onExcel}><HiOutlineDownload aria-hidden="true" />Excel</button>
-        <button type="button" className="m-btn primary" onClick={() => window.print()}><HiOutlinePrinter aria-hidden="true" />Print / Save PDF</button>
+        <button type="button" className="m-btn" onClick={() => onExcel(pcs)}><HiOutlineDownload aria-hidden="true" />Excel</button>
+        <RowMenu label="Print or save as PDF" disabled={saving === 'busy'} face={<><HiOutlinePrinter aria-hidden="true" />{saving === 'busy' ? 'Saving PDF…' : 'Print / Save PDF'}<HiChevronDown aria-hidden="true" /></>} items={[
+          { label: 'Print', icon: <HiOutlinePrinter aria-hidden="true" />, onClick: () => window.print() },
+          { label: 'Save as PDF', icon: <HiOutlineDocumentDownload aria-hidden="true" />, onClick: () => void savePdf() },
+        ]} />
         <button type="button" className="m-icon-btn" aria-label="Close" title="Close (Esc)" onClick={onClose}><HiX aria-hidden="true" /></button>
+        {saving === 'failed' && <p className="bom-failed" role="alert">The PDF could not be made. Choose Print, then "Save as PDF" as the destination.</p>}
       </header>
       <div ref={measure} className="bom-sheet bom-measure" aria-hidden="true"><Flow units={units} tables={tables} /></div>
       <div className="bom-body">
       {side && <aside className="bom-side" aria-label="BOM summary">
         <section className="bom-cost">
-          <small>Grand Total</small>
+          <small>Grand Total{pcs > 1 ? ` for ${pcs} pieces` : ''}</small>
           <strong className="num">{inr(grand)}</strong>
-          <label>For <input type="number" min={1} step={1} aria-label="Number of pieces" value={pieces} onChange={event => setPieces(event.target.value)} /> pieces <b className="num">{inr(grand * Math.max(0, Number(pieces) || 0))}</b></label>
+          <label>For <input type="number" min={1} max={100000} step={1} aria-label="Number of pieces" value={pieces} onFocus={event => event.target.select()} onChange={event => setPieces(event.target.value)} onBlur={() => setPieces(String(pcs))} /> {pcs > 1 ? 'pieces' : 'piece'} <b className="num">{inr(grand / pcs)}/pc</b></label>
         </section>
         {unpriced.length > 0 && (
           <button type="button" className="bom-warn" onClick={() => { jump(unpriced[issueAt % unpriced.length]); setIssueAt(issueAt + 1); }}>
@@ -274,7 +294,7 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
           <h4><HiOutlineCollection aria-hidden="true" />Structure<span className="m-count">{nodes.length}</span></h4>
           {nodes.map(node => (
             <button key={node.record.id} type="button" className="bom-node" style={{ '--l': Math.min(node.level, 5) } as React.CSSProperties} aria-current={here === node.record.id || undefined} onClick={() => toTable(node.record.id)}>
-              <span><b>{node.record.code}</b>{node.need !== 1 && <em className="num">× {short(node.need)}</em>}<i className="num">{inr(node.total * node.need)}</i></span>
+              <span><b>{node.record.code}</b>{node.need * pcs !== 1 && <em className="num">× {short(node.need * pcs)}</em>}<i className="num">{inr(node.total * node.need)}</i></span>
               <small>{text(node.record.data.itemName)}</small>
               <span className="bom-share"><i style={{ width: `${share(node.total * node.need)}%` }} /></span>
             </button>

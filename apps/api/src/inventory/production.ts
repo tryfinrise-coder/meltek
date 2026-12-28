@@ -1,8 +1,8 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
-  jobOrderSchema, nextCode, planCompleteSchema, planIssueSchema, planLines, planSchema, planStatusSchema, round,
-  type MasterKind, type MasterRecord, type PlanData, type StockKind, type StockMove, docInScope, masterInScope,
+  jobOrderSchema, nextCode, batchFigures, batchUse, planCheckSchema, planIssueSchema, planLines, planProduceSchema, planSchema, planStatusSchema, round,
+  type MasterKind, type MasterRecord, type PlanData, type ProductionBatch, type StockKind, type StockMove, docInScope, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
@@ -111,7 +111,8 @@ export function buildProductionRouter(): Router {
     const record = await getPlan(req, store, param(req, 'id'));
     const { status } = planStatusSchema.parse(req.body);
     if (record.data.status === 'completed') throw new Refused('This plan is completed.');
-    if (status === 'cancelled' && planLines(record.data).some(line => line.balance > 0)) throw new Refused('Material is still issued to this plan. Record production (returning what is left) instead of cancelling.');
+    if (status === 'cancelled' && record.data.batches?.length) throw new Refused('Some of this plan is already made. Finish it under Record production instead of cancelling.');
+    if (status === 'cancelled' && planLines(record.data).some(line => line.balance > 0)) throw new Refused('Material is still issued to this plan. Finish it under Record production, returning what is left, instead of cancelling.');
     const data: PlanData = { ...record.data, status };
     await save(store, record, data);
     await audit(store, 'plan', record.id, 'status', actorOf(req), record.data.status, status);
@@ -143,32 +144,69 @@ export function buildProductionRouter(): Router {
     return res.json(toDoc(record, data));
   }));
 
-  r.post('/production/plans/:id/complete', requirePermission('production.create'), refusing(async (req, res) => {
+  /** Record a batch made. It waits in quality check unless the item's master says none is needed; "finish" also settles the material and closes the plan. */
+  r.post('/production/plans/:id/produce', requirePermission('production.create'), refusing(async (req, res) => {
     const store = store_(req);
     const record = await getPlan(req, store, param(req, 'id'));
-    const body = planCompleteSchema.parse(req.body);
+    const body = planProduceSchema.parse(req.body);
     const plan = record.data;
     if (['cancelled', 'completed'].includes(plan.status)) throw new Refused(`This plan is ${plan.status}.`);
     if (!plan.jobOrder) throw new Refused('This plan has no job order yet.');
-    const lines = planLines(plan);
+    if (plan.status === 'hold' && !body.finish) throw new Refused('This plan is on hold. Resume it first, or record its last batch.');
+    const use = batchUse(plan, body.qty);
     const moves: StockMove[] = [];
     const returned = { ...plan.returned };
     const consumed = { ...plan.consumed };
-    for (const line of lines) {
-      const back = body.returns.find(entry => entry.itemId === line.itemId)?.qty ?? 0;
+    for (const line of planLines(plan)) {
+      const back = body.finish ? body.returns.find(entry => entry.itemId === line.itemId)?.qty ?? 0 : 0;
       if (back > line.balance) throw new Refused(`Only ${line.balance} of an item is in WIP to return.`);
+      const used = body.finish ? round(line.balance - back) : use.get(line.itemId) ?? 0;
+      if (!back && !used) continue;
       const item = await stockItem(req, store, line.itemId);
       if (back > 0) moves.push(move(req, item, 'wip', -back, 'return', plan.issueCode, 'Returned to store'), move(req, item, 'physical', back, 'return', plan.issueCode, 'Returned to store'));
-      const used = round(line.balance - back);
       if (used > 0) moves.push(move(req, item, 'wip', -used, 'production', plan.issueCode, 'Consumed'));
       returned[line.itemId] = round((returned[line.itemId] ?? 0) + back);
       consumed[line.itemId] = round((consumed[line.itemId] ?? 0) + used);
     }
-    moves.push(move(req, await stockItem(req, store, plan.itemId), 'physical', body.produced, 'production', record.code!, body.note || 'Produced'));
-    const data: PlanData = { ...plan, status: 'completed', produced: body.produced, completedAt: new Date().toISOString(), returned, consumed };
+    const now = new Date().toISOString();
+    const batches = [...(plan.batches ?? [])];
+    if (body.qty > 0) {
+      const inspect = (await store.getMaster(plan.itemId))?.data.qualityInspection !== 'Not-required';
+      const batch: ProductionBatch = { code: `${record.code}-${batches.length + 1}`, at: now, by: actorOf(req), qty: body.qty, note: body.note || null, inspect, checks: [] };
+      batches.push(batch);
+      moves.push(move(req, await stockItem(req, store, plan.itemId), inspect ? 'inspection' : 'physical', body.qty, 'production', batch.code, body.note || 'Produced'));
+    }
+    const data: PlanData = {
+      ...plan, batches, returned, consumed, produced: round((plan.produced ?? 0) + body.qty),
+      status: body.finish ? 'completed' : plan.status === 'pending' ? 'progress' : plan.status, completedAt: body.finish ? now : null,
+    };
     await save(store, record, data);
     await store.addStockMoves(moves);
-    await audit(store, 'plan', record.id, 'complete', actorOf(req), null, body);
+    await audit(store, 'plan', record.id, body.finish ? 'complete' : 'produce', actorOf(req), null, body);
+    return res.json(toDoc(record, data));
+  }));
+
+  /** Final quality check: what waits is passed into stock, rejected, or kept waiting for rework. */
+  r.post('/production/plans/:id/check', requirePermission('production.check'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getPlan(req, store, param(req, 'id'));
+    const body = planCheckSchema.parse(req.body);
+    const batch = record.data.batches?.find(entry => entry.code === body.batch);
+    if (!batch) throw new Refused('That batch no longer exists.');
+    const { waiting } = batchFigures(batch);
+    if (waiting <= 0) throw new Refused(`${batch.code} is already checked.`);
+    if (round(body.passed + body.rework + body.rejected) !== waiting) throw new Refused(`Passed, rework and rejected together must be the ${waiting} waiting.`);
+    const item = await stockItem(req, store, record.data.itemId);
+    const moves: StockMove[] = [];
+    const out = round(body.passed + body.rejected);
+    if (out > 0) moves.push(move(req, item, 'inspection', -out, 'fqc', batch.code, 'Checked'));
+    if (body.passed > 0) moves.push(move(req, item, 'physical', body.passed, 'fqc', batch.code, 'Passed'));
+    if (body.rejected > 0) moves.push(move(req, item, 'rejected', body.rejected, 'fqc', batch.code, body.reason || 'Rejected'));
+    const check = { at: new Date().toISOString(), by: actorOf(req), passed: body.passed, rework: body.rework, rejected: body.rejected, reason: body.reason || null };
+    const data: PlanData = { ...record.data, batches: record.data.batches!.map(entry => (entry === batch ? { ...entry, checks: [...entry.checks, check] } : entry)) };
+    await save(store, record, data);
+    if (moves.length) await store.addStockMoves(moves);
+    await audit(store, 'plan', record.id, 'quality check', actorOf(req), null, body);
     return res.json(toDoc(record, data));
   }));
 

@@ -3,8 +3,9 @@ import { round } from './stock.js';
 
 /**
  * Production plans: make a quantity of an SFG or FG from its BOM (the master's consumed components).
- * Material is issued from physical stock into WIP against the plan; completing the plan uses the
- * WIP up, sends any leftover back to the store, and adds the made item to stock.
+ * Material is issued from physical stock into WIP against the plan. What is made is recorded batch by
+ * batch: each batch uses up its share of the WIP, and waits in quality check until it is passed into
+ * stock. Finishing the plan uses up the rest of the WIP or sends it back to the store.
  */
 
 export const PLAN_STATUSES = ['pending', 'progress', 'hold', 'cancelled', 'completed'] as const;
@@ -57,13 +58,39 @@ export const planIssueSchema = z.object({
 });
 export type PlanIssueDto = z.infer<typeof planIssueSchema>;
 
-/** Recording production: how much was made, and what leftover material goes back to the store. */
-export const planCompleteSchema = z.object({
-  produced: qty,
+/** Recording production: one batch made, or (finish) the last one, saying what leftover material goes back to the store. */
+export const planProduceSchema = z.object({
+  /** Zero only when finishing a plan with nothing more to make. */
+  qty: zeroOrMore,
+  finish: z.boolean(),
   returns: z.array(z.object({ itemId: z.string().min(1), qty: zeroOrMore })).max(500),
   note: docText(300),
-});
-export type PlanCompleteDto = z.infer<typeof planCompleteSchema>;
+}).refine(body => body.finish || body.qty > 0, { message: 'Enter the quantity made.', path: ['qty'] });
+export type PlanProduceDto = z.infer<typeof planProduceSchema>;
+
+/** Final quality check of a batch: everything waiting is passed, sent for rework (it is checked again later) or rejected. */
+export const planCheckSchema = z.object({
+  batch: z.string().min(1),
+  passed: zeroOrMore, rework: zeroOrMore, rejected: zeroOrMore,
+  reason: docText(300),
+}).refine(body => body.passed + body.rework + body.rejected > 0, { message: 'Enter what passed, needs rework or is rejected.', path: ['passed'] })
+  .refine(body => body.rework + body.rejected === 0 || !!body.reason, { message: 'Enter the reason for the rework or rejection.', path: ['reason'] });
+export type PlanCheckDto = z.infer<typeof planCheckSchema>;
+
+export interface ProductionBatch {
+  /** The plan's number and the batch's, e.g. PRD-0007-2. */
+  code: string; at: string; by: string; qty: number; note: string | null;
+  /** False when the item's master says no quality inspection: it went straight to stock. */
+  inspect: boolean;
+  checks: { at: string; by: string; passed: number; rework: number; rejected: number; reason: string | null }[];
+}
+export function batchFigures(batch: ProductionBatch): { passed: number; rejected: number; waiting: number; status: 'check' | 'rework' | 'done' } {
+  if (!batch.inspect) return { passed: batch.qty, rejected: 0, waiting: 0, status: 'done' };
+  const passed = round(batch.checks.reduce((sum, check) => sum + check.passed, 0));
+  const rejected = round(batch.checks.reduce((sum, check) => sum + check.rejected, 0));
+  const waiting = round(batch.qty - passed - rejected);
+  return { passed, rejected, waiting, status: waiting <= 0 ? 'done' : batch.checks.length ? 'rework' : 'check' };
+}
 
 export interface PlanData {
   itemId: string; itemKind: 'sfg' | 'fg'; qty: number;
@@ -76,9 +103,29 @@ export interface PlanData {
   bom: { itemId: string; perUnit: number }[];
   jobOrder: { code: string; type: JobOrderType; vendorId: string | null; at: string; by: string } | null;
   issues: { at: string; by: string; note: string | null; lines: { itemId: string; qty: number }[] }[];
-  produced: number | null; completedAt: string | null;
+  /** Made so far, all batches together. */
+  produced: number | null; batches?: ProductionBatch[]; completedAt: string | null;
   returned: Record<string, number>;
   consumed: Record<string, number>;
+}
+
+/** What a plan has made: passed into stock, rejected, waiting for the quality check, and good pieces still to come from it. */
+export function planOutput(plan: Pick<PlanData, 'qty' | 'produced' | 'batches'> & { status: string }) {
+  const made = plan.produced ?? 0;
+  // Plans finished before batches existed put everything straight into stock.
+  const sum = { passed: plan.batches ? 0 : made, rejected: 0, waiting: 0 };
+  for (const batch of plan.batches ?? []) {
+    const { passed, rejected, waiting } = batchFigures(batch);
+    sum.passed = round(sum.passed + passed); sum.rejected = round(sum.rejected + rejected); sum.waiting = round(sum.waiting + waiting);
+  }
+  // A rejected piece has to be made again while the plan is open.
+  const left = ['completed', 'cancelled'].includes(plan.status) ? 0 : Math.max(0, round(plan.qty - sum.passed - sum.waiting));
+  return { made, ...sum, left };
+}
+
+/** Material a batch uses up: its share by the BOM, never more than is in WIP; the last batch settles everything. */
+export function batchUse(plan: PlanData, qty: number): Map<string, number> {
+  return new Map(planLines(plan).map(line => [line.itemId, Math.max(0, Math.min(line.balance, round((plan.bom.find(part => part.itemId === line.itemId)?.perUnit ?? 0) * qty)))]));
 }
 
 export interface PlanLine {

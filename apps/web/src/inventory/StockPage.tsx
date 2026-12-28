@@ -22,7 +22,7 @@ const EMPTY: Record<StockBucket, number> = { physical: 0, inspection: 0, wip: 0,
 type Level = 'all' | 'in' | 'out';
 type Flag = 'reorder' | 'short' | 'iqc' | 'allocated' | 'excess' | 'held' | 'opening';
 const FLAGS: [Flag, string][] = [
-  ['reorder', 'At or below reorder level'], ['short', 'Available below zero'], ['iqc', 'Waiting for IQC'], ['allocated', 'Allocated to plans'],
+  ['reorder', 'At or below reorder level'], ['short', 'Available below zero'], ['iqc', 'Waiting for QC'], ['allocated', 'Allocated to plans'],
   ['excess', 'With vendor excess'], ['held', 'Damaged, lost or rejected'], ['opening', 'With opening stock'],
 ];
 
@@ -236,7 +236,7 @@ function Register({ items, rows, loading, onOpen }: {
         <Kpi label="Items" value={ofKind.length} share={pct(ofKind.length, items.length)} foot={`${pct(ofKind.length, items.length).toFixed(0)}% of all stock items`} />
         <Kpi label="In stock" tone="ok" value={inStock} trend={trend?.inStock} />
         <Kpi label="Zero or below" tone="warn" value={ofKind.length - inStock} trend={trend?.out} goodWhenUp={false} />
-        <Kpi label="Waiting for IQC" tone="hold" value={inIqc} share={pct(inIqc, ofKind.length)} foot={`${pct(inIqc, ofKind.length).toFixed(1)}% of items`} />
+        <Kpi label="Waiting for QC" tone="hold" value={inIqc} share={pct(inIqc, ofKind.length)} foot={`${pct(inIqc, ofKind.length).toFixed(1)}% of items`} />
         <Kpi label="Damaged, lost or rejected" tone="hold" value={held} share={pct(held, ofKind.length)} foot={`${pct(held, ofKind.length).toFixed(1)}% of items`} />
         <Kpi label="Stock value" value={value} trend={trend?.value} format={money} />
       </dl>

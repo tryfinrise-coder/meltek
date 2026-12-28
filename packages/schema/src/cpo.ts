@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { planOutput, type ProductionBatch } from './production.js';
 import { round } from './stock.js';
 import { MASTER_FILE_MAX_COUNT, type MasterFile } from './master.js';
 
@@ -158,7 +159,7 @@ export interface PendencyRow {
  */
 export function cpoPendency(
   cpos: readonly Pick<CpoDoc, 'id' | 'code' | 'data'>[],
-  plans: readonly { cpo?: CpoLink | null; qty: number; status: string; produced: number | null }[],
+  plans: readonly { cpo?: CpoLink | null; qty: number; status: string; produced: number | null; batches?: ProductionBatch[] }[],
   dispatches: readonly Pick<DispatchData, 'cpoId' | 'lines' | 'cancelled'>[] = [],
 ): PendencyRow[] {
   const sent = new Map<string, number>();
@@ -171,8 +172,10 @@ export function cpoPendency(
     if (!plan.cpo || plan.status === 'cancelled') continue;
     const id = `${plan.cpo.id}#${plan.cpo.key}`;
     const sum = made.get(id) ?? { inProd: 0, allocated: 0 };
-    if (plan.status === 'completed') sum.allocated = round(sum.allocated + (plan.produced ?? 0));
-    else sum.inProd = round(sum.inProd + plan.qty);
+    // Only what passed the quality check is there for the order; a rejected piece of a finished plan is pending again.
+    const { passed, waiting, left } = planOutput(plan);
+    sum.allocated = round(sum.allocated + passed);
+    sum.inProd = round(sum.inProd + waiting + left);
     made.set(id, sum);
   }
   const rows: PendencyRow[] = [];

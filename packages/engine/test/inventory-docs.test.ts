@@ -55,6 +55,30 @@ describe('inventory documents', () => {
 });
 
 describe('production plans', () => {
+  it('batches: passed goes to stock, rework waits again, a rejected piece is made again until the plan is finished', async () => {
+    const { batchUse, cpoPendency, planCheckSchema, planOutput, planProduceSchema } = await import('@meltek/schema');
+    const check = (passed: number, rework: number, rejected: number) => ({ at: '', by: '', passed, rework, rejected, reason: 'x' });
+    const batch = { code: 'PRD-0001-1', at: '', by: '', qty: 40, note: null, inspect: true, checks: [check(30, 7, 3)] };
+    const plan = { qty: 100, status: 'progress', produced: 60, batches: [batch, { ...batch, code: 'PRD-0001-2', qty: 20, checks: [] }] };
+    expect(planOutput(plan)).toEqual({ made: 60, passed: 30, rejected: 3, waiting: 27, left: 43 });
+    expect(planOutput({ ...plan, status: 'completed' }).left).toBe(0);
+    expect(planOutput({ ...plan, batches: [{ ...batch, inspect: false, checks: [] }], produced: 40 })).toMatchObject({ passed: 40, waiting: 0, left: 60 });
+    expect(planOutput({ qty: 10, status: 'completed', produced: 8 })).toMatchObject({ passed: 8, waiting: 0 });
+
+    const order = { id: 'o', code: 'PO-1', data: { type: 'single', customerId: 'c', poNo: 'x', lines: [{ itemId: 'fg', rate: 1, schQty: 100 }] } as never };
+    const row = (status: string) => { const [r] = cpoPendency([order], [{ ...plan, status, cpo: { id: 'o', key: '|fg' } }]); return [r!.inProd, r!.allocated, r!.pending]; };
+    expect(row('progress')).toEqual([70, 30, 0]);
+    expect(row('completed')).toEqual([27, 30, 43]);
+
+    const wip = { ...plan, bom: [{ itemId: 'a', perUnit: 2 }], issues: [{ at: '', by: '', note: null, lines: [{ itemId: 'a', qty: 50 }, { itemId: 'b', qty: 4 }] }], returned: {}, consumed: { a: 10 } } as never;
+    expect([...batchUse(wip, 15)]).toEqual([['a', 30], ['b', 0]]);
+    expect(batchUse(wip, 90).get('a')).toBe(40);
+
+    expect(planProduceSchema.safeParse({ qty: 0, finish: false, returns: [] }).success).toBe(false);
+    expect(planProduceSchema.safeParse({ qty: 0, finish: true, returns: [] }).success).toBe(true);
+    expect(planCheckSchema.safeParse({ batch: 'b', passed: 1, rework: 0, rejected: 1 }).success).toBe(false);
+    expect(planCheckSchema.safeParse({ batch: 'b', passed: 1, rework: 0, rejected: 1, reason: 'crack' }).success).toBe(true);
+  });
   it('works out required, issued, excess, pending and what is still in WIP', async () => {
     const { planLines } = await import('@meltek/schema');
     const plan = {

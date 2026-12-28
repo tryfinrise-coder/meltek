@@ -845,7 +845,7 @@ button.ux-lvl:hover {transform:translateY(-1px);box-shadow:0 2px 6px #0000001a;}
 .st-facts dd {margin:3px 0 0;font-size:13.5px;color:var(--text-1);}
 .st-form select.st-in {padding-right:28px;}
 .st-tag.pending, .st-tag.grn {background:rgba(217,119,6,.12);color:#b45309;}
-.st-tag.approved, .st-tag.completed, .st-tag.replaced, .st-tag.iqc {background:rgba(22,163,74,.12);color:#15803d;}
+.st-tag.approved, .st-tag.completed, .st-tag.replaced, .st-tag.iqc, .st-tag.fqc {background:rgba(22,163,74,.12);color:#15803d;}
 .st-tag.partial {background:rgba(37,99,235,.1);color:#1d4ed8;}
 .st-tag.rejected, .st-tag.cancelled, .st-tag.issue, .st-tag.return, .st-tag.dispatch {background:rgba(220,38,38,.1);color:#b91c1c;}
 .st-tag.scrap, .st-tag.not-needed {background:var(--surface-2);color:var(--text-2);}

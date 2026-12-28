@@ -102,7 +102,6 @@ export function CpoPlanPage() {
   const dateField = (label: string, value: string, set: (value: string) => void, min?: string) => (
     <label className="ux-field"><span>{label}</span><input className="st-in" type="date" value={value} min={min} onChange={event => set(event.target.value)} /></label>
   );
-  const part = (qty: number) => `${row.schedule > 0 ? Math.max(0, Math.min(100, (qty / row.schedule) * 100)) : 0}%`;
   const uncovered = Math.max(0, round(row.pending - made - fromStock));
 
   return (
@@ -125,41 +124,34 @@ export function CpoPlanPage() {
       <section className="cpo-detail-in plan-top">
         <div className="cpo-panel">
           <header><HiOutlineDocumentText aria-hidden="true" /><h4>Order line</h4></header>
-          <dl className="cpo-facts">
-            <div><dt>POR No.</dt><dd>{row.code}</dd></div>
-            {row.roNo && <div><dt>RO No.</dt><dd>{row.roNo}</dd></div>}
+          <dl className="cpo-facts plan-facts">
+            <div><dt>POR No.</dt><dd>{row.code}{row.roNo && ` / ${row.roNo}`}</dd></div>
             <div><dt>PO/RC No.</dt><dd>{row.poNo}</dd></div>
-            <div><dt>Customer</dt><dd>{text(customer?.data.name) || '—'}</dd></div>
-            <div><dt>Item Code</dt><dd>{item ? <span className="m-code">{item.code}</span> : '—'}</dd></div>
-            <div><dt>Item</dt><dd>{nameOf(item)}</dd></div>
+            <div className="wide"><dt>Customer</dt><dd>{text(customer?.data.name) || '—'}</dd></div>
+            <div className="wide"><dt>Item</dt><dd>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</dd></div>
             <div><dt>Last Del. Date</dt><dd>{day(row.lastDelDate)}</dd></div>
+            <div><dt>Order Qty</dt><dd>{fmt(row.schedule)} {unit}</dd></div>
           </dl>
         </div>
         <div className="cpo-panel plan-form st-form">
           <header><HiOutlineCalendar aria-hidden="true" /><h4>Plan</h4>
-            <span className="cpo-totals"><span>Pending <b className="num">{fmt(row.pending)}</b> {unit}</span></span></header>
+            <span className="cpo-totals"><span>Pending <b className="num">{fmt(row.pending)}</b> {unit}</span><span>After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered</span></span></header>
           <div className="plan-body">
-            <div className="plan-qty">
+            <fieldset className="plan-group"><legend>Quantity</legend>
               <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
-                <QtyInput label="Production quantity" value={toMake} onChange={setProduce} />
-                <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && lines.length > 0 && Number.isFinite(canMake) && <> · store has material for {fmt(canMake)}</>}</small></label>
+                <span className="plan-unit"><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></span>
+                <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && lines.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
               <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
-                <QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} />
-                <small className="st-dim">{maxStock === 0 ? 'No free stock of this item' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
-              <div className="plan-cover">
-                <span>After saving<b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)} covered</b></span>
-                <span className="cpo-bar" role="img" aria-label={`${fmt(row.delivered)} delivered, ${fmt(round(row.allocated + fromStock))} from stock, ${fmt(round(row.inProd + made))} in production, ${fmt(uncovered)} not covered`}>
-                  <i className="d" style={{ width: part(row.delivered) }} /><i className="a" style={{ width: part(row.allocated + fromStock) }} /><i className="p" style={{ width: part(row.inProd + made) }} /></span>
-                <small className="cpo-legend"><span><i className="d" />Delivered</span><span><i className="a" />Stock</span><span><i className="p" />Production</span></small>
-              </div>
-            </div>
-            <div className="plan-dates">
+                <span className="plan-unit"><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></span>
+                <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
+            </fieldset>
+            <fieldset className="plan-group dates"><legend>Dates</legend>
               {dateField('Start', start, setStart)}
               {dateField('End', end, setEnd, start || undefined)}
               {dateField('Inspection', inspection, setInspection, start || undefined)}
               {dateField('Dispatch', dispatch, setDispatch, start || undefined)}
               {dateField('Expected Delivery', due, setDelivery)}
-            </div>
+            </fieldset>
           </div>
           <footer className="plan-foot">
             <span aria-live="polite" data-bad={problem ? true : undefined}>{problem ? <><HiOutlineExclamation aria-hidden="true" />{problem}</> : late ? <><HiOutlineExclamation aria-hidden="true" />{late}</> : <><HiOutlineCheckCircle className="ok" aria-hidden="true" />Ready to save</>}</span>

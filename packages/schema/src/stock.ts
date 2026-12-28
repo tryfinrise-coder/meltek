@@ -15,17 +15,17 @@ export const isStockKind = (value: string): value is StockKind => (STOCK_KINDS a
 export const STOCK_BUCKETS = ['physical', 'inspection', 'wip', 'damaged', 'lost', 'rejected'] as const;
 export type StockBucket = (typeof STOCK_BUCKETS)[number];
 export const STOCK_BUCKET_LABEL: Record<StockBucket, string> = {
-  physical: 'Physical', inspection: 'In IQC', wip: 'WIP', damaged: 'Damaged', lost: 'Lost / theft', rejected: 'Rejected',
+  physical: 'Physical', inspection: 'In QC', wip: 'WIP', damaged: 'Damaged', lost: 'Lost / theft', rejected: 'Rejected',
 };
-/** Buckets a stock count can set. Goods waiting for IQC only leave through the inspection. */
+/** Buckets a stock count can set. Goods waiting for a quality check only leave through the inspection. */
 export const COUNT_BUCKETS = ['physical', 'damaged', 'lost', 'rejected'] as const;
 export type CountBucket = (typeof COUNT_BUCKETS)[number];
 
 /** What caused a movement. */
-export const STOCK_MOVE_TYPES = ['opening', 'recon', 'grn', 'iqc', 'return', 'issue', 'production', 'dispatch'] as const;
+export const STOCK_MOVE_TYPES = ['opening', 'recon', 'grn', 'iqc', 'return', 'issue', 'production', 'fqc', 'dispatch'] as const;
 export type StockMoveType = (typeof STOCK_MOVE_TYPES)[number];
 export const STOCK_MOVE_LABEL: Record<StockMoveType, string> = {
-  opening: 'Opening', recon: 'Count', grn: 'Inward', iqc: 'IQC', return: 'Return', issue: 'Issue', production: 'Production', dispatch: 'Dispatch',
+  opening: 'Opening', recon: 'Count', grn: 'Inward', iqc: 'IQC', return: 'Return', issue: 'Issue', production: 'Production', fqc: 'Final QC', dispatch: 'Dispatch',
 };
 
 export interface StockMove {

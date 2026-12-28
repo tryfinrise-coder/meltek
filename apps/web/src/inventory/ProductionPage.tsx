@@ -13,6 +13,7 @@ import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
+import { ProduceDialog } from './ProductionBatches';
 import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
 
 type Plan = InventoryDoc<PlanData>;
@@ -227,13 +228,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
   const canIssueNow = mode === 'issue' && canIssue && !!d.jobOrder && !closed && d.status !== 'hold';
 
   const [completing, setCompleting] = useState(false);
-  const [produced, setProduced] = useState(String(d.qty));
-  const [returns, setReturns] = useState<Record<string, string>>({});
-  const complete = useMutation({
-    mutationFn: () => api.planComplete(plan.id, { produced: Number(produced), returns: lines.map(line => ({ itemId: line.itemId, qty: Number(returns[line.itemId]) || 0 })) }),
-    onSuccess: () => { done(); setCompleting(false); },
-  });
-  const error = jobOrder.error ?? status.error ?? issue.error ?? complete.error;
+  const error = jobOrder.error ?? status.error ?? issue.error;
 
   const section = (title: string, list: PlanLine[]) => list.length > 0 && (
     <div className="ux-card overflow-x-auto">
@@ -241,8 +236,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
       <table className="ux-table st-table st-lines">
         <thead><tr><th>Item</th><th>Location</th><th className="r">Required</th><th className="r">Issued till date</th><th className="r">Excess</th><th className="r">Pending</th>
           {canIssueNow && <><th className="r">Physical</th><th className="r">Issue qty</th></>}
-          {completing && <><th className="r">In WIP</th><th className="r">Return to store</th></>}
-          {!canIssueNow && !completing && <><th className="r">Returned</th><th className="r">Consumed</th><th>Last issued</th></>}
+          {!canIssueNow && <><th className="r">Returned</th><th className="r">Consumed</th><th>Last issued</th></>}
         </tr></thead>
         <tbody>
           {list.map(line => {
@@ -260,11 +254,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
                   <td className={`r num ${stock > 0 ? '' : 'st-neg'}`}>{fmt(stock)}</td>
                   <td className="r"><QtyInput label="Issue quantity" value={issueQty[line.itemId] ?? ''} onChange={value => setIssueQty({ ...issueQty, [line.itemId]: value })} /></td>
                 </>}
-                {completing && <>
-                  <td className="r num">{fmt(line.balance)}</td>
-                  <td className="r"><QtyInput label="Return quantity" value={returns[line.itemId] ?? ''} disabled={!line.balance} onChange={value => setReturns({ ...returns, [line.itemId]: value })} /></td>
-                </>}
-                {!canIssueNow && !completing && <>
+                {!canIssueNow && <>
                   <td className="r num">{line.returned ? fmt(line.returned) : '—'}</td>
                   <td className="r num">{line.consumed ? fmt(line.consumed) : '—'}</td>
                   <td className="st-dim">{line.lastIssued ? when(line.lastIssued) : '—'}</td>
@@ -276,7 +266,6 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
       </table>
     </div>
   );
-  const returnsOver = lines.some(line => (Number(returns[line.itemId]) || 0) > line.balance);
 
   return (
     <DocDialog icon={mode === 'issue' ? HiOutlineLogout : HiOutlineChip} title={mode === 'issue' ? `Material issue ${d.issueCode}` : plan.code}
@@ -312,17 +301,8 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
         </div>
       )}
 
-      {mode === 'plan' && completing && (
-        <div className="st-actions st-actions-left">
-          <label className="ux-field"><span>Quantity made</span><QtyInput label="Quantity made" value={produced} onChange={setProduced} /></label>
-          <span className="st-dim">Anything left in WIP and not returned is booked as consumed. The made quantity goes into {d.itemKind.toUpperCase()} stock.</span>
-          <Button variant="ghost" onClick={() => setCompleting(false)}>Back</Button>
-          <Button variant="primary" disabled={!(Number(produced) > 0) || returnsOver || complete.isPending} onClick={() => complete.mutate()}>{complete.isPending ? 'Saving…' : 'Record production'}</Button>
-        </div>
-      )}
-
       {error && <Callout tone="warn" title="That did not save">{errorText(error)}</Callout>}
-      {mode === 'plan' && canCreate && !closed && !completing && (
+      {mode === 'plan' && canCreate && !closed && (
         <div className="st-actions">
           {MANUAL_PLAN_STATUSES.filter(next => next !== d.status).map(next => (
             <Button key={next} variant="ghost" disabled={status.isPending} onClick={() => status.mutate(next)}>{next === 'cancelled' ? 'Cancel plan' : `Mark ${PLAN_STATUS_LABEL[next].toLowerCase()}`}</Button>
@@ -330,6 +310,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
           {d.jobOrder && <Button variant="primary" onClick={() => setCompleting(true)}>Record production…</Button>}
         </div>
       )}
+      {completing && <ProduceDialog plan={plan} byId={byId} onClose={() => setCompleting(false)} />}
     </DocDialog>
   );
 }

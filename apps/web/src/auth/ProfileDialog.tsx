@@ -1,11 +1,11 @@
 import { Modal, ModalBody, ModalFooter, ModalHeader } from 'flowbite-react';
+import { momentDay } from '../shared/dates';
 import { HiKey } from 'react-icons/hi';
 import { ROLE_LABEL } from '@meltek/schema';
 import { Avatar } from '../shared/Avatar';
 import { Button } from '../shared/primitives';
 import { useCurrentUser } from './session';
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 
 /** Your own account: who you are signed in as, your role, and a way to change your password. */
 export function ProfileDialog({ open, onClose, onChangePassword }: { open: boolean; onClose: () => void; onChangePassword: () => void }) {
@@ -22,7 +22,7 @@ export function ProfileDialog({ open, onClose, onChangePassword }: { open: boole
             <span className="acct-role">{ROLE_LABEL[user.role]}</span>
             <dl>
               <div><dt>Status</dt><dd>{user.isActive ? 'Active' : 'Inactive'}</dd></div>
-              <div><dt>Member since</dt><dd>{day(user.createdAt)}</dd></div>
+              <div><dt>Member since</dt><dd>{momentDay(user.createdAt)}</dd></div>
             </dl>
           </div>
         )}

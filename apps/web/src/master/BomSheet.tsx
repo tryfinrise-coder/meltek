@@ -61,6 +61,24 @@ export function bomTree(root: MasterRecord, items: MasterRecord[]) {
   });
 }
 
+/** One material of an item: how many one piece needs (`direct` from its own BOM, `need` counting every level) and which items use it. */
+export interface Material { code: string; item?: MasterRecord; direct: number; need: number; usedIn: { record: MasterRecord; level: number; per: number; need: number }[] }
+/** Every material under an item, at any level, each listed once. */
+export function materials(root: MasterRecord, items: MasterRecord[]): Material[] {
+  const found = new Map<string, Material>();
+  for (const { record, level, need, rows } of bomTree(root, items)) {
+    for (const { code, item, qty } of rows) {
+      const entry = found.get(code) ?? { code, item, direct: 0, need: 0, usedIn: [] };
+      found.set(code, entry);
+      entry.need += need * qty;
+      if (level === 0) entry.direct += qty;
+      const use = entry.usedIn.find(other => other.record.id === record.id);
+      if (use) { use.per += qty; use.need += need * qty; } else entry.usedIn.push({ record, level, per: qty, need: need * qty });
+    }
+  }
+  return [...found.values()];
+}
+
 // A4 at 96 px to the inch: 5 mm margins, 8 mm kept for the page number.
 export const MM = 96 / 25.4;
 const BODY = (297 - 10 - 8) * MM;

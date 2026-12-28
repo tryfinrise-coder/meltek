@@ -9,6 +9,7 @@ import {
 } from 'react-icons/hi';
 import { DISPATCH_MODES, DISPATCH_MODE_LABEL, cpoSchedule, round, type CpoDoc, type DispatchDoc, type DispatchDto, type MasterRecord, type PendencyRow } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
@@ -17,13 +18,14 @@ import { Rise } from '../master/ImportDialog';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { ChallanSheet, locationText, registeredText } from './ChallanSheet';
-import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, fmt, mTh, money, nameOf, stamp, text, today } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, fmt, mTh, money, nameOf, stamp, text, today } from './common';
 
 const rupees = (value: number) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const valueOf = (dispatch: DispatchDoc) => dispatch.data.lines.reduce((sum, line) => sum + line.qty * line.rate, 0);
 const qtyOf = (dispatch: DispatchDoc) => dispatch.data.lines.reduce((sum, line) => sum + line.qty, 0);
 const left = (row: PendencyRow) => Math.max(0, round(row.schedule - row.delivered));
 type Status = 'pending' | 'done';
+const ready = (row: PendencyRow) => row.ready ?? 0;
 
 /** Customer Order → Dispatch Order, as in the old system: orders with goods sent, their dispatches, and the New Dispatch form. */
 export function DispatchPage() {
@@ -39,7 +41,7 @@ export function DispatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     masters.map(query => query.data));
   const [search, setSearch] = useKept('search', '');
-  const [status, setStatus] = useKept<Status | ''>('status', '');
+  const [status, setStatus] = useKept<Status | 'ready' | ''>('status', '');
   const [open, setOpen] = useState<string | null>(null);
   // The order to start the form with; '' = none chosen yet, null = closed.
   const [creating, setCreating] = useState<string | null>(asked || null);
@@ -71,6 +73,8 @@ export function DispatchPage() {
   const found = list.filter(({ order, sent }) => !needle
     || `${order.code} ${order.data.poNo} ${customer(order)} ${sent.map(({ code, data }) => `${code} ${data.vehicle ?? ''} ${data.invoiceNo ?? ''}`).join(' ')}`.toLowerCase().includes(needle));
   const shown = found.filter(entry => !status || entry.status === status);
+  // Order lines whose goods are in stock today, earliest delivery first; also of orders with nothing sent yet.
+  const readyRows = (rows.data ?? []).filter(row => ready(row) > 0 && (!needle || `${row.code} ${row.poNo} ${text(byId.get(row.customerId)?.data.name)} ${byId.get(row.itemId)?.code ?? ''} ${nameOf(byId.get(row.itemId))}`.toLowerCase().includes(needle)));
   const count = (which: Status) => found.filter(entry => entry.status === which).length;
   // Cancelled ones stay in the list but count nowhere.
   const all = (dispatches.data ?? []).filter(dispatch => !dispatch.data.cancelled);
@@ -112,11 +116,36 @@ export function DispatchPage() {
             <button type="button" role="tab" aria-selected={status === ''} onClick={() => setStatus('')}>All<span>{found.length}</span></button>
             <button type="button" role="tab" aria-selected={status === 'pending'} onClick={() => setStatus('pending')}>Pending<span>{count('pending')}</span></button>
             <button type="button" role="tab" aria-selected={status === 'done'} onClick={() => setStatus('done')}>Fully Dispatched<span>{count('done')}</span></button>
+            <button type="button" role="tab" aria-selected={status === 'ready'} title="Order lines whose goods are in stock" onClick={() => setStatus('ready')}>Ready to send<span>{readyRows.length}</span></button>
           </div>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length || status === 'ready'}><HiOutlineDownload aria-hidden="true" /></button>
           {canDispatch && <Button variant="primary" onClick={() => setCreating('')}><HiOutlineTruck className="mr-1.5 h-4 w-4" aria-hidden="true" />New Dispatch</Button>}
         </HeadTools>
-        {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : error ? <div className="p-5"><Callout tone="warn" title="The dispatch orders did not load">{errorText(error)}</Callout></div> : (
+        {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : error ? <div className="p-5"><Callout tone="warn" title="The dispatch orders did not load">{errorText(error)}</Callout></div> : status === 'ready' ? (
+          <>
+          <div className="master-scroll m-grid">
+            {readyRows.length > 0 ? <table className="m-table cpo-dense">
+              <thead><tr>{mTh('#', 'right m-fit')}{mTh('POR No.')}{mTh('Customer Name')}{mTh('Item Code')}{mTh('Item Name')}{mTh('Last Del. Date')}{mTh('Still to Send', 'right')}{mTh('Ready Now', 'right')}{canDispatch && mTh('Action', 'm-actions')}</tr></thead>
+              <tbody>{readyRows.map((row, i) => (
+                <tr key={`${row.cpoId}#${row.key}`} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
+                  <td className="right num">{i + 1}</td><td className="num whitespace-nowrap"><OrderLink id={row.cpoId} code={row.code} />{row.roNo && <small className="st-dim block">{row.roNo}</small>}</td>
+                  <td className="wrap">{text(byId.get(row.customerId)?.data.name) || '—'}</td><td className="num whitespace-nowrap">{byId.get(row.itemId)?.code ?? '—'}</td><td className="wrap">{nameOf(byId.get(row.itemId))}</td>
+                  <td className="whitespace-nowrap">{day(row.lastDelDate)}{row.lastDelDate && row.lastDelDate < today() && <small className="cpo-due late">Overdue</small>}</td>
+                  <td className="right num">{fmt(left(row))}</td><td className="right num st-pos"><b>{fmt(ready(row))}</b></td>
+                  {canDispatch && <td className="m-actions"><button type="button" className="ux-tool cpo-plan" aria-label={`Dispatch ${row.code}`} onClick={() => setCreating(row.cpoId)}><HiOutlineTruck aria-hidden="true" />Dispatch</button></td>}
+                </tr>
+              ))}</tbody>
+            </table> : (
+              <div className="master-empty cpo-empty">
+                <span className="master-icon"><HiOutlineTruck aria-hidden="true" /></span>
+                <strong>{needle ? 'Nothing matches that search' : 'Nothing is ready to send'}</strong>
+                <span>{needle ? 'Clear the search to see every line that can go.' : 'Lines appear here once their goods are in stock and passed the quality check.'}</span>
+              </div>
+            )}
+          </div>
+          <div className="master-foot"><span>Goods made for an order are kept for it; other stock goes to the earliest delivery date.</span></div>
+          </>
+        ) : (
           <>
           <div className="master-scroll m-grid">
             {shown.length > 0 && <table className="m-table cpo-dense">
@@ -133,7 +162,7 @@ export function DispatchPage() {
                         <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === order.id} aria-label={`Dispatches of ${order.code}`} title="Show dispatches" onClick={() => setOpen(open === order.id ? null : order.id)}>
                           <HiOutlineChevronRight aria-hidden="true" /></button></td>
                         <td className="right num">{i + 1}</td>
-                        <td className="num whitespace-nowrap"><b>{order.code}</b></td>
+                        <td className="num whitespace-nowrap"><OrderLink id={order.id} code={order.code} /></td>
                         <td className="wrap">{customer(order)}</td>
                         <td className="whitespace-nowrap">{order.data.poNo}</td>
                         <td className="right num"><b>{live.length}</b></td>
@@ -313,7 +342,7 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
             {order && <p className="disp-order"><span>POR No. <b>{order.code}</b></span><span>PO/RC No. <b>{order.data.poNo}</b></span><span>PO Date <b>{day(order.data.poDate)}</b></span><span>Items <b>{schedule.length}</b></span></p>}
           </div>)}
           {order && sec(HiOutlineInformationCircle, 'Dispatch details', <div className="cpo-grid">
-            <label className="ux-field"><span>Dispatch Date<em className="text-[var(--brand)]"> *</em></span><input className="st-in" type="date" value={form.date} onChange={event => setForm({ ...form, date: event.target.value })} /></label>
+            <label className="ux-field"><span>Dispatch Date<em className="text-[var(--brand)]"> *</em></span><DateInput value={form.date} onChange={next => setForm({ ...form, date: next })} /></label>
             {field('Invoice No', 'invoiceNo', 80, 'Enter invoice number')}
             <label className="ux-field"><span>Dispatch Mode</span><select className="st-in" value={form.mode} onChange={event => setForm({ ...form, mode: event.target.value })}>
               <option value="">Select Mode</option>{DISPATCH_MODES.map(mode => <option key={mode} value={mode}>{DISPATCH_MODE_LABEL[mode]}</option>)}</select></label>

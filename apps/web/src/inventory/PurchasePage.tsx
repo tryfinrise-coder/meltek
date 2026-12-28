@@ -9,6 +9,7 @@ import {
   type GrnData, type MasterRecord, type PoData, type PoStatus,
 } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
@@ -183,7 +184,7 @@ export function CompilationPage() {
                         ) : <span className="st-dim">No vendor in the master</span>}
                       </td>
                       <td className="r"><QtyInput label="Rate" value={pick.rate} onChange={value => set(row.item.id, { rate: value })} />{row.lastRate !== null && <small className="st-dim block">Last ₹{row.lastRate}</small>}</td>
-                      <td><input className="st-in" type="date" aria-label="Delivery by" value={pick.due} min={today()} onChange={event => set(row.item.id, { due: event.target.value })} /></td>
+                      <td><DateInput label="Delivery by" value={pick.due} min={today()} onChange={next => set(row.item.id, { due: next })} /></td>
                       <td className="r num">{money((Number(pick.qty) || 0) * (Number(pick.rate) || 0))}</td>
                     </tr>
                   );
@@ -329,7 +330,7 @@ function NewPoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
       <div className="st-grid">
         <div className="ux-field"><span>Vendor</span><SearchSelect label="Vendor" value={vendorId} options={vendors.list.map(v => ({ value: v.id, label: `${v.code ?? ''} — ${text(v.data.name)}` }))} onChange={setVendorId} /></div>
         <div className="ux-field"><span>Company</span><SearchSelect label="Company" value={companyId} options={companies} onChange={setCompanyId} /></div>
-        <label className="ux-field"><span>Delivery by</span><input className="st-in" type="date" value={dueDate} min={today()} onChange={event => setDueDate(event.target.value)} /></label>
+        <label className="ux-field"><span>Delivery by</span><DateInput value={dueDate} min={today()} onChange={setDueDate} /></label>
       </div>
       <div className="ux-card overflow-x-auto">
         <table className="ux-table st-table st-lines">
@@ -493,9 +494,9 @@ export function PendencyPage() {
         </dl>
         <HeadTools>
           <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Search PO, supplier, SKU or item" value={search} aria-label="Search pendency" onChange={event => setSearch(event.target.value)} /></label>
-          <input className="st-in st-date" type="date" aria-label="Delivery from" value={from} onChange={event => setFrom(event.target.value)} />
+          <DateInput style={{ width: 138 }} label="Delivery from" value={from} onChange={setFrom} />
           <span className="st-dim">to</span>
-          <input className="st-in st-date" type="date" aria-label="Delivery to" value={to} onChange={event => setTo(event.target.value)} />
+          <DateInput style={{ width: 138 }} label="Delivery to" value={to} onChange={setTo} />
           <div className="ux-segments" role="group" aria-label="Timing">
             {([['all', 'All'], ['late', 'Delayed'], ['ontime', 'On time']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={timing === key} onClick={() => setTiming(key)}>{label}</button>)}
           </div>

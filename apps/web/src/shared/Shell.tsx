@@ -26,6 +26,7 @@ import { duration, ease } from './motion';
 import { useCurrentUser, useSession, useSignOut } from '../auth/session';
 import { useReference } from '../design/useCalculator';
 import { useNotifications } from './useNotifications';
+import { openAlert, useWorkAlerts } from './useWorkAlerts';
 import { ChangePasswordDialog } from '../auth/ChangePasswordDialog';
 import { ProfileDialog } from '../auth/ProfileDialog';
 
@@ -73,7 +74,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     { to: '/inventory/indent', label: 'Consumable Indent', icon: HiOutlineClipboardList, match: p => p === '/inventory/indent', permission: 'indent.view' },
   ] },
   { title: 'Customer Order', icon: HiOutlineDocumentReport, items: [
-    { to: '/customer-order', label: 'CPO Registration', icon: HiOutlineDocumentAdd, match: p => p === '/customer-order', permission: 'cpo.view' },
+    { to: '/customer-order', label: 'CPO Registration', icon: HiOutlineDocumentAdd, match: p => p === '/customer-order' || p === '/customer-order/order', permission: 'cpo.view' },
     { to: '/customer-order/pendency', label: 'CPO Pendency', icon: HiOutlineClipboardList, match: p => p === '/customer-order/pendency', permission: 'cpo.view' },
     { to: '/customer-order/production', label: 'Production List', icon: HiOutlineChip, match: p => p.startsWith('/customer-order/production'), permission: 'production.view' },
     { to: '/customer-order/dispatch', label: 'Dispatch Order', icon: HiOutlineTruck, match: p => p === '/customer-order/dispatch', permission: 'cpo.view' },
@@ -99,7 +100,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
 const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
   NAV_GROUPS.filter(group => ['Inventory', 'Customer Order', 'Purchase', 'Production'].includes(group.title))
     .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]]))
-    .concat([['/inventory/returns', ['Inventory', 'Return Challan']], ['/customer-order/plan', ['Customer Order', 'Production Planning']], ['/customer-order/production-details', ['Customer Order', 'Production Details']]]),
+    .concat([['/inventory/returns', ['Inventory', 'Return Challan']], ['/customer-order/plan', ['Customer Order', 'Production Planning']], ['/customer-order/order', ['Customer Order', 'Order']], ['/customer-order/production-details', ['Customer Order', 'Production Details']]]),
 );
 
 const EXPANDED = 248;
@@ -456,6 +457,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
   const reference = useReference();
   const notifications = useNotifications(reference.data);
   const user = useCurrentUser();
+  const alerts = useWorkAlerts(Boolean(user));
   const signOut = useSignOut();
   const [changingPassword, setChangingPassword] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -507,38 +509,41 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
 
         <Dropdown
           arrowIcon={false}
-          dismissOnClick={false}
           label=""
           renderTrigger={() => (
             <button
               type="button"
-              aria-label={`Notifications, ${notifications.length} open items`}
+              aria-label={`Notifications, ${alerts.length} to do today, ${notifications.length} in setup`}
               className="bar-icon relative"
             >
               <HiOutlineBell className="h-[18px] w-[18px]" />
-              {notifications.length > 0 && (
+              {alerts.length > 0 && (
                 <span
                   className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold num text-white"
                   style={{ background: 'var(--brand)' }}
                 >
-                  {notifications.length}
+                  {alerts.length}
                 </span>
               )}
             </button>
           )}
         >
-          <DropdownHeader>
-            <span className="block text-[13px] font-semibold text-[var(--text)]">Setup</span>
-            <span className="block text-[12px] text-[var(--text-2)]">
-              Reference data still to be entered for this works.
-            </span>
-          </DropdownHeader>
-          <div className="max-h-[360px] w-[340px] overflow-y-auto">
-            {notifications.length === 0 && (
-              <p className="px-4 py-6 text-center text-[13px] text-[var(--text-2)]">
-                Everything is set up.
-              </p>
-            )}
+          <div className="max-h-[440px] w-[340px] overflow-y-auto">
+            <DropdownHeader><span className="block text-[13px] font-semibold text-[var(--text)]">Needs attention</span></DropdownHeader>
+            {alerts.length === 0 && <p className="px-4 py-5 text-center text-[13px] text-[var(--text-2)]">Nothing is waiting right now.</p>}
+            {alerts.map(alert => (
+              <DropdownItem key={alert.id} onClick={() => openAlert(alert, to => void navigate({ to }))} className="items-start">
+                <span aria-hidden className="mt-[5px] h-2 w-2 shrink-0 rounded-full" style={{ background: `var(--${alert.tone})` }} />
+                <span className="text-left">
+                  <span className="block font-medium text-[var(--text)]">{alert.title}</span>
+                  <span className="mt-0.5 block text-[12px] leading-snug text-[var(--text-2)]">{alert.detail}</span>
+                </span>
+              </DropdownItem>
+            ))}
+            {notifications.length > 0 && <DropdownHeader>
+              <span className="block text-[13px] font-semibold text-[var(--text)]">Setup</span>
+              <span className="block text-[12px] text-[var(--text-2)]">CT design reference data still to be entered.</span>
+            </DropdownHeader>}
             {notifications.map((n) => (
               <DropdownItem
                 key={n.id}

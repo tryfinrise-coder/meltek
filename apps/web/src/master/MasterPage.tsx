@@ -17,6 +17,7 @@ import { useCurrentUser, usePermission, useSession } from '../auth/session';
 import { api } from '../shared/api';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
+import { momentText } from '../shared/dates';
 import { useKept } from '../shared/useKept';
 import { MASTER_BLURB, MASTER_ICON } from './icons';
 import { ImportDialog, Rise } from './ImportDialog';
@@ -33,7 +34,7 @@ type Refs = Record<string, MasterRecord[]>;
 const text = (value: unknown): string => (value === undefined || value === null ? '' : Array.isArray(value) ? value.join(', ') : String(value));
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 });
 const plain = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 4 });
-const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = momentText;
 
 /** Every master a definition points at, so its dropdowns can be filled. */
 function refKinds(def: MasterDef): MasterKind[] {
@@ -514,7 +515,7 @@ function sheetColumns(def: MasterDef): (SheetColumn & { key: string; field?: Mas
   ];
 }
 
-const stamp = () => new Date().toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const stamp = () => momentText(new Date().toISOString());
 
 /** Second sheet of every export: what the file holds, and what each column accepts when it comes back in. */
 function aboutSheet(def: MasterDef, lines: string[]): SheetSpec {

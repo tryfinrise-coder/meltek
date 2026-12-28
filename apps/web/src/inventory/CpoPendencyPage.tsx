@@ -4,11 +4,12 @@ import { Link } from '@tanstack/react-router';
 import { HiOutlineArchive, HiOutlineCog, HiOutlineExclamation, HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch } from 'react-icons/hi';
 import { CPO_TYPES, CPO_TYPE_LABEL, type CpoType } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
-import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, fmt, mTh, text, today } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, fmt, mTh, text, today } from './common';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const TYPE_TAG: Record<CpoType, [string, string]> = { single: ['approved', 'Single PO'], scatter: ['partial', 'Scatter PO'], rc: ['pending', 'RC PO'] };
@@ -27,6 +28,7 @@ export function CpoPendencyPage() {
   const [month, setMonth] = useKept('month', '');
   const [from, setFrom] = useKept('from', '');
   const [to, setTo] = useKept('to', '');
+  const [lateOnly, setLateOnly] = useKept('lateOnly', false);
   const [pendingOnly, setPendingOnly] = useKept('pendingOnly', false);
   if (!canView) return <NoAccess page="CPO Pendency" />;
 
@@ -35,6 +37,7 @@ export function CpoPendencyPage() {
     const item = byId.get(row.itemId);
     const date = row.lastDelDate ?? '';
     return (!type || row.type === type) && (!pendingOnly || row.pending > 0)
+      && (!lateOnly || (row.delivered < row.schedule && date !== '' && date < today()))
       && (!month || (date && Number(date.slice(5, 7)) === Number(month)))
       && (!from || (date && date >= from)) && (!to || (date && date <= to))
       && (!needle || `${row.code} ${text(byId.get(row.customerId)?.data.name)} ${item?.code ?? ''} ${text(item?.data.itemName)}`.toLowerCase().includes(needle));
@@ -66,9 +69,10 @@ export function CpoPendencyPage() {
           <option value="">Select Month</option>
           {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
         </select>
-        <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Last delivery from" value={from} onChange={event => setFrom(event.target.value)} />
-        <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Last delivery to" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} />
+        <DateInput style={{ width: 138 }} label="Last delivery from" value={from} onChange={setFrom} />
+        <DateInput style={{ width: 138 }} label="Last delivery to" value={to} min={from || undefined} onChange={setTo} />
         <label className="flex items-center gap-1.5 whitespace-nowrap text-[13px]"><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} />Pending only</label>
+        <label className="flex items-center gap-1.5 whitespace-nowrap text-[13px]" title="Past the last delivery date and not fully dispatched"><input type="checkbox" checked={lateOnly} onChange={event => setLateOnly(event.target.checked)} />Overdue only</label>
         <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
       </HeadTools>
       <dl className="st-cards kpis">
@@ -99,7 +103,7 @@ export function CpoPendencyPage() {
                   return (
                     <tr key={`${row.cpoId}#${row.key}`} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
                       <td className="right num">{i + 1}</td>
-                      <td className="num whitespace-nowrap"><b>{row.code}</b>{row.roNo && <small className="st-dim block">{row.roNo}</small>}</td>
+                      <td className="num whitespace-nowrap"><OrderLink id={row.cpoId} code={row.code} />{row.roNo && <small className="st-dim block">{row.roNo}</small>}</td>
                       <td className="whitespace-nowrap"><Tag tone={TYPE_TAG[row.type][0]}>{CPO_TYPE_LABEL[row.type].replace('Rate Contract PO', 'RC PO')}</Tag></td>
                       <td>{text(byId.get(row.customerId)?.data.name) || '—'}</td>
                       <td className="num whitespace-nowrap">{item?.code ?? '—'}</td>
@@ -131,7 +135,7 @@ export function CpoPendencyPage() {
                 <span className="master-icon"><HiOutlineClipboardList aria-hidden="true" /></span>
                 <strong>{rows.data?.length ? 'Nothing matches these filters' : 'No customer order items yet'}</strong>
                 <span>{rows.data?.length ? 'Clear the search and filters to see every order line.' : 'Order lines appear here once a customer PO is registered.'}</span>
-                {Boolean(rows.data?.length) && <button type="button" className="m-btn" onClick={() => { setSearch(''); setType(''); setMonth(''); setFrom(''); setTo(''); setPendingOnly(false); }}>Clear filters</button>}
+                {Boolean(rows.data?.length) && <button type="button" className="m-btn" onClick={() => { setSearch(''); setType(''); setMonth(''); setFrom(''); setTo(''); setPendingOnly(false); setLateOnly(false); }}>Clear filters</button>}
               </div>
             )}
           </div>

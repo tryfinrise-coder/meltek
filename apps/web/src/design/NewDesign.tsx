@@ -23,7 +23,8 @@ import {
   AnimatedNumber, Badge, Button, Callout, Card, EmptyState,
   Hint, Skeleton,
 } from '../shared/primitives';
-import { SelectField, TextField } from '../shared/fields';
+import { DateInput } from '../shared/DateInput';
+import { FieldShell, SelectField, TextField } from '../shared/fields';
 import { useCurrency, CurrencyPicker } from '../shared/currency';
 import { duration, ease, fadeUp } from '../shared/motion';
 
@@ -462,7 +463,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
               <TextField label="PO no" {...form.register('poNo')} />
               <TextField label="PRD no" {...form.register('prdNo')} />
               <TextField label="Quantity" type="number" {...form.register('quantity')} />
-              <TextField label="Required by" span type="date" {...form.register('requiredBy')} />
+              <FieldShell fieldId="required-by" label="Required by" span><DateInput id="required-by" className="m-input" value={form.watch('requiredBy') ?? ''} onChange={next => form.setValue('requiredBy', next, { shouldDirty: true })} /></FieldShell>
             </div>
           </Card>
           </details>

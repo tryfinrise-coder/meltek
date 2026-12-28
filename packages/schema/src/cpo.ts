@@ -149,6 +149,8 @@ export function cpoSchedule(data: Pick<CpoData, 'type' | 'lines' | 'releases'>):
 export interface PendencyRow {
   cpoId: string; code: string; type: CpoType; customerId: string; poNo: string; roNo: string | null; itemId: string; key: string;
   lastDelDate: string | null; schedule: number; delivered: number; inProd: number; allocated: number; pending: number;
+  /** What could be sent today from the stock there is; the server adds it. */
+  ready?: number;
 }
 
 /**
@@ -194,3 +196,23 @@ export function cpoPendency(
   }
   return rows.sort((a, b) => (a.lastDelDate ?? '9999').localeCompare(b.lastDelDate ?? '9999'));
 }
+
+/**
+ * How much of each order line can go out today. Stock first serves what is held for a line (made for it or set
+ * aside), then the free rest goes to the earliest delivery date. `rows` must be every open order, as cpoPendency sorts them.
+ */
+export function readyToSend(rows: readonly PendencyRow[], physical: ReadonlyMap<string, number>): Map<string, number> {
+  const left = new Map(physical);
+  const ready = new Map<string, number>();
+  const take = (row: PendencyRow, want: number) => {
+    const qty = round(Math.max(0, Math.min(want, left.get(row.itemId) ?? 0)));
+    left.set(row.itemId, round((left.get(row.itemId) ?? 0) - qty));
+    ready.set(`${row.cpoId}#${row.key}`, round((ready.get(`${row.cpoId}#${row.key}`) ?? 0) + qty));
+  };
+  for (const row of rows) take(row, Math.min(row.allocated, row.schedule - row.delivered));
+  for (const row of rows) take(row, row.schedule - row.delivered - ready.get(`${row.cpoId}#${row.key}`)!);
+  return ready;
+}
+
+/** What the bell counts; a figure is missing when the user may not open its page. */
+export interface WorkAlerts { overdueLines?: number; readyLines?: number; qcPlans?: number; latePlans?: number; iqcGrns?: number; draftPos?: number; lowItems?: number }

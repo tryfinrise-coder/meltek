@@ -7,13 +7,14 @@ import {
 } from 'react-icons/hi';
 import { PLAN_STATUSES, PLAN_STATUS_LABEL, planLines, planOutput, round, type InventoryDoc, type PlanData, type PlanStatus } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { BatchesPanel } from './ProductionBatches';
-import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, fmt, mTh, nameOf, stamp, text, today, uomOf, useVendors } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, fmt, mTh, nameOf, stamp, text, today, uomOf, useVendors } from './common';
 
 type Plan = InventoryDoc<PlanData>;
 /** The old Production List calls a plan that has not started "Planned". */
@@ -52,22 +53,22 @@ export function ProductionListPage() {
   const pendency = useQuery({ queryKey: ['cpo', 'pendency'], queryFn: api.cpoPendency, enabled: canView && canDispatch });
   const toSend = useMemo(() => new Set((pendency.data ?? []).filter(row => row.delivered < row.schedule).map(row => `${row.cpoId}#${row.key}`)), [pendency.data]);
   const [search, setSearch] = useKept('search', '');
-  const [status, setStatus] = useKept<PlanStatus | 'qc' | ''>('status', '');
+  const [status, setStatus] = useKept<PlanStatus | 'qc' | 'late' | ''>('status', '');
   const [from, setFrom] = useKept('from', '');
   const [to, setTo] = useKept('to', '');
   if (!canView) return <NoAccess page="Production List" />;
 
   const list = plans.data ?? [];
+  const late = (plan: Plan) => isOpen(plan) && !!plan.data.dueDate && plan.data.dueDate < today();
   const needle = search.trim().toLowerCase();
   const shown = list.filter(plan => {
     const { data } = plan;
     const item = byId.get(data.itemId);
     const start = data.startDate ?? '';
-    return (!status || (status === 'qc' ? planOutput(data).waiting > 0 : data.status === status)) && (!from || (start && start >= from)) && (!to || (start && start <= to))
+    return (!status || (status === 'qc' ? planOutput(data).waiting > 0 : status === 'late' ? late(plan) : data.status === status)) && (!from || (start && start >= from)) && (!to || (start && start <= to))
       && (!needle || `${plan.code} ${por(plan)} ${ro(plan)} ${customer(plan)} ${data.customerPo ?? ''} ${data.jobOrder?.code ?? ''} ${item?.code ?? ''} ${text(item?.data.itemName)}`.toLowerCase().includes(needle));
   });
   const count = (...of: PlanStatus[]) => shown.filter(plan => of.includes(plan.data.status)).length;
-  const late = (plan: Plan) => isOpen(plan) && !!plan.data.dueDate && plan.data.dueDate < today();
 
   const exportExcel = () => saveWorkbook(`Meltek_production_list_${today()}.xlsx`, [{
     name: 'Production list',
@@ -86,13 +87,14 @@ export function ProductionListPage() {
           <HiOutlineSearch aria-hidden="true" />
           <input type="search" placeholder="Search by POR No., Customer, Item Code…" value={search} aria-label="Search productions" onChange={event => setSearch(event.target.value)} />
         </label>
-        <select className="st-in" style={{ width: 'auto' }} aria-label="Status" value={status} onChange={event => setStatus(event.target.value as PlanStatus | 'qc' | '')}>
+        <select className="st-in" style={{ width: 'auto' }} aria-label="Status" value={status} onChange={event => setStatus(event.target.value as PlanStatus | 'qc' | 'late' | '')}>
           <option value="">All Statuses</option>
           {PLAN_STATUSES.map(key => <option key={key} value={key}>{STATUS[key]}</option>)}
           <option value="qc">Waiting for QC</option>
+          <option value="late">Overdue</option>
         </select>
-        <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Start date from" title="Start date from" value={from} onChange={event => setFrom(event.target.value)} />
-        <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Start date to" title="Start date to" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} />
+        <DateInput style={{ width: 138 }} label="Start date from" title="Start date from" value={from} onChange={setFrom} />
+        <DateInput style={{ width: 138 }} label="Start date to" title="Start date to" value={to} min={from || undefined} onChange={setTo} />
         <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
       </HeadTools>
       <dl className="st-cards kpis">
@@ -122,7 +124,7 @@ export function ProductionListPage() {
                     <tr key={plan.id} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
                       <td className="right num">{i + 1}</td>
                       <td className="st-dim whitespace-nowrap">{stamp(plan.createdAt).split(', ')[0]}<small className="block">{stamp(plan.createdAt).split(', ')[1]}</small></td>
-                      <td className="num whitespace-nowrap"><b>{por(plan)}</b>{ro(plan) && <small className="st-dim block">{ro(plan)}</small>}</td>
+                      <td className="num whitespace-nowrap">{data.cpo ? <OrderLink id={data.cpo.id} code={por(plan)} /> : '—'}{ro(plan) && <small className="st-dim block">{ro(plan)}</small>}</td>
                       <td className="wrap">{customer(plan)}</td>
                       <td className="num whitespace-nowrap">{item?.code ?? '—'}</td>
                       <td className="wrap">{nameOf(item)}</td>
@@ -215,7 +217,7 @@ export function ProductionDetailsPage() {
         <section className="cpo-panel cpo-side">
           <header><HiOutlineInformationCircle aria-hidden="true" /><h4>Production plan</h4></header>
           <dl className="cpo-facts">
-            {fact('POR No.', <>{por(plan)}{ro(plan) && ` / ${ro(plan)}`}</>)}{fact('Customer', customer(plan))}{fact('Customer PO', data.customerPo)}
+            {fact('POR No.', data.cpo && <><OrderLink id={data.cpo.id} code={por(plan)} />{ro(plan) && ` / ${ro(plan)}`}</>)}{fact('Customer', customer(plan))}{fact('Customer PO', data.customerPo)}
             {fact('Item', item?.code)}{fact('Item name', nameOf(item))}{fact('Type', data.itemKind.toUpperCase())}
             {fact('Job order', data.jobOrder?.code)}{fact('Job work', jobWork(plan))}
             {fact('Start Date', day(data.startDate))}{fact('End Date', day(data.endDate ?? null))}{fact('Insp. Date', day(data.inspectionDate ?? null))}{fact('Disp. Date', day(data.dispatchDate ?? null))}{fact('Exp. Delivery', day(data.dueDate))}

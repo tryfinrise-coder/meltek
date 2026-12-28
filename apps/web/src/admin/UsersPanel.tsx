@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { momentDay } from '../shared/dates';
 import { Modal, ModalBody, ModalFooter } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -337,14 +338,14 @@ function sortValue(u: AccountUser, key: SortKey, roles: CustomRole[]): string | 
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]!.toUpperCase()).join('') || '?';
 const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
-/** "3 hours ago", "yesterday", "5 Mar". */
+/** "3 hours ago", "yesterday", "05-03-2026". */
 function ago(iso: string): string {
   const minutes = Math.round((new Date(iso).getTime() - Date.now()) / 60000);
   if (Math.abs(minutes) < 1) return 'just now';
   if (Math.abs(minutes) < 60) return relative.format(minutes, 'minute');
   if (Math.abs(minutes) < 60 * 24) return relative.format(Math.round(minutes / 60), 'hour');
   if (Math.abs(minutes) < 60 * 24 * 7) return relative.format(Math.round(minutes / 1440), 'day');
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return momentDay(iso);
 }
 
 type DialogTab = 'details' | 'access' | 'activity';
@@ -798,7 +799,7 @@ function Inspector({ user, isSelf, onEdit, onToggle, onDelete, busy }: {
 
       <dl className="uz-facts">
         <div><dt>Last signed in</dt><dd title={user.lastSignInAt ? new Date(user.lastSignInAt).toLocaleString('en-IN') : undefined}>{user.lastSignInAt ? ago(user.lastSignInAt) : 'Never'}</dd></div>
-        <div><dt>Member since</dt><dd>{new Date(user.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</dd></div>
+        <div><dt>Member since</dt><dd>{momentDay(user.createdAt)}</dd></div>
         <div><dt>Access</dt><dd>{list ? `${pages} of ${PERMISSION_PAGES.length} pages` : 'Everything'}</dd></div>
         <div><dt>Set by</dt><dd>{user.role === 'admin' ? 'Administrator role' : user.permissions ? 'Custom ticks' : `${roleInfo(roleKeyOf(user), roles).label} role`}</dd></div>
       </dl>

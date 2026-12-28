@@ -8,6 +8,7 @@ import {
   type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile, type MasterRecord,
 } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { useCompany } from '../shared/company';
 import { useCompanies } from '../shared/useCompanies';
@@ -18,7 +19,7 @@ import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { Rise } from '../master/ImportDialog';
-import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, stamp, text, today } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, mTh, money, stamp, text, today } from './common';
 
 type Line = { itemId: string; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
 type Release = { roNo: string; files?: MasterFile[]; lines: Line[] };
@@ -155,7 +156,7 @@ export function CpoPage() {
                       <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === cpo.id} aria-label={`Items of ${cpo.code}`} title="Show items" onClick={() => setOpen(open === cpo.id ? null : cpo.id)}>
                         <HiOutlineChevronRight aria-hidden="true" /></button></td>
                       <td className="right num">{i + 1}</td>
-                      <td className="num whitespace-nowrap"><b>{cpo.code}</b></td>
+                      <td className="num whitespace-nowrap"><OrderLink id={cpo.id} code={cpo.code} /></td>
                       <td className="wrap">{customerName(cpo.data.customerId)}</td>
                       <td className="whitespace-nowrap"><Tag tone={cpo.data.type === 'single' ? 'approved' : cpo.data.type === 'rc' ? 'pending' : 'partial'}>{CPO_TYPE_LABEL[cpo.data.type].replace('Rate Contract PO', 'RC PO')}</Tag></td>
                       <td className="whitespace-nowrap">{cpo.data.poNo}</td>
@@ -346,8 +347,8 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const field = (label: string, key: keyof Form, props: { type?: string; placeholder?: string; required?: boolean; before?: string; after?: string } = {}) => (
     <label className="ux-field"><span>{label}{props.required !== false && <em className="text-[var(--brand)]"> *</em>}</span>
       <span className="cpo-unit">{props.before && <i>{props.before}</i>}
-        <input className="st-in" type={props.type ?? 'text'} placeholder={props.placeholder} value={form[key] as string} maxLength={props.type ? undefined : 80}
-          onChange={event => set({ [key]: event.target.value } as Partial<Form>)} />{props.after && <i>{props.after}</i>}</span></label>
+        {props.type === 'date' ? <DateInput value={form[key] as string} onChange={next => set({ [key]: next } as Partial<Form>)} /> : <input className="st-in" type={props.type ?? 'text'} placeholder={props.placeholder} value={form[key] as string} maxLength={props.type ? undefined : 80}
+          onChange={event => set({ [key]: event.target.value } as Partial<Form>)} />}{props.after && <i>{props.after}</i>}</span></label>
   );
 
   return (
@@ -413,7 +414,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
           <tbody>
             {form.lines.map((row, index) => {
               const cell = (key: keyof Line, label: string, type = 'number') => (
-                <td><input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, row ${index + 1}`} value={row[key]} onChange={event => setLine(index, { [key]: event.target.value })} /></td>
+                <td>{type === 'date' ? <DateInput label={`${label}, row ${index + 1}`} value={row[key]} onChange={next => setLine(index, { [key]: next })} /> : <input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, row ${index + 1}`} value={row[key]} onChange={event => setLine(index, { [key]: event.target.value })} />}</td>
               );
               return (
                 <tr key={index}>
@@ -492,7 +493,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
                   <tbody>
                     {ro.lines.map(item => {
                       const cell = (key: keyof Line, label: string, type = 'number') => (
-                        <td><input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={event => setItem(item.itemId, { [key]: event.target.value })} /></td>
+                        <td>{type === 'date' ? <DateInput label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={next => setItem(item.itemId, { [key]: next })} /> : <input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={event => setItem(item.itemId, { [key]: event.target.value })} />}</td>
                       );
                       return (
                         <tr key={item.itemId}>

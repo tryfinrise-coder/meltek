@@ -18,3 +18,8 @@ export function useKept<T>(name: string | null, start: T | (() => T)): [T, Dispa
   }, [key, value]);
   return [value, setValue];
 }
+
+/** Sets what a page will find kept when it opens, e.g. the bell opening a list on its overdue rows. */
+export function presetKept(path: string, values: Record<string, unknown>): void {
+  try { for (const [name, value] of Object.entries(values)) sessionStorage.setItem(`meltek-keep:${path}:${name}`, JSON.stringify(value)); } catch { /* private window */ }
+}

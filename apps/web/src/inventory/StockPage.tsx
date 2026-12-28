@@ -11,6 +11,8 @@ import {
   type CountBucket, type MasterRecord, type StockBucket, type StockKind, type StockMove, type StockRow,
 } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
+import { todayIso } from '../shared/dates';
 import { usePermission } from '../auth/session';
 import { HeadTools, InvHero, Kpi, ReconTabs, KINDS, useSort, day, fmt, money, nameOf, text, uomOf, useItems, when } from './common';
 import { saveWorkbook } from '../shared/xlsxWriter';
@@ -329,7 +331,7 @@ function CountForm({ items, rows, itemId, onItem }: { items: MasterRecord[]; row
   const [counted, setCounted] = useState<Record<CountBucket, string>>(() => blank(current));
   const [shownFor, setShownFor] = useState(itemId);
   if (shownFor !== itemId) { setShownFor(itemId); setCounted(blank(current)); }
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayIso);
   const [note, setNote] = useState('');
   const options = useMemo(() => items.map(record => ({ value: record.id, label: masterRefLabel(record) })), [items]);
 
@@ -372,7 +374,7 @@ function CountForm({ items, rows, itemId, onItem }: { items: MasterRecord[]; row
               </label>
             );
           })}
-          <label className="ux-field"><span>Counted on</span><input className="m-input" type="date" value={date} max={new Date().toISOString().slice(0, 10)} onChange={event => setDate(event.target.value)} /></label>
+          <label className="ux-field"><span>Counted on</span><DateInput className="m-input" value={date} max={todayIso()} onChange={setDate} /></label>
         </div>
         <label className="ux-field mt-3"><span>Remarks</span><input className="m-input" value={note} maxLength={500} placeholder="e.g. Opening stock, annual count, found damaged in store" onChange={event => setNote(event.target.value)} /></label>
         {save.error && <div className="mt-3"><Callout tone="warn" title="That did not save">{save.error instanceof ApiError ? save.error.message : 'Try again.'}</Callout></div>}
@@ -483,8 +485,8 @@ function Ledger({ item, row, onClose }: { item: MasterRecord; row?: StockRow; on
             {STOCK_BUCKETS.map(bucket => <div key={bucket} className={bucket === 'physical' ? 'ok' : 'hold'}><dt>{STOCK_BUCKET_LABEL[bucket]}</dt><dd className="num">{fmt(q[bucket])}</dd></div>)}
           </dl>
           <div className="st-ledger-dates flex flex-wrap items-end gap-3">
-            <label className="ux-field"><span>From</span><input className="m-input" type="date" value={from} onChange={event => setFrom(event.target.value)} /></label>
-            <label className="ux-field"><span>To</span><input className="m-input" type="date" value={to} onChange={event => setTo(event.target.value)} /></label>
+            <label className="ux-field"><span>From</span><DateInput className="m-input" value={from} max={to || undefined} onChange={setFrom} /></label>
+            <label className="ux-field"><span>To</span><DateInput className="m-input" value={to} min={from || undefined} onChange={setTo} /></label>
             {(from || to) && <Button size="sm" variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>Clear dates</Button>}
           </div>
           {moves.isLoading ? <Skeleton className="h-24 w-full" /> : (

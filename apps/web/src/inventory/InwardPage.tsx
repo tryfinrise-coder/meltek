@@ -8,6 +8,7 @@ import {
   type GrnData, type GrnType, type InventoryDoc, type MasterRecord,
 } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
@@ -184,7 +185,7 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
           </div>
         )}
         <label className="ux-field"><span>Invoice no.</span><input className="st-in" value={invoiceNo} maxLength={80} onChange={event => setInvoiceNo(event.target.value)} /></label>
-        <label className="ux-field"><span>Invoice date</span><input className="st-in" type="date" value={invoiceDate} max={today()} onChange={event => setInvoiceDate(event.target.value)} /></label>
+        <label className="ux-field"><span>Invoice date</span><DateInput value={invoiceDate} max={today()} onChange={setInvoiceDate} /></label>
         {type !== 'replacement' && !poId && <label className="ux-field"><span>PO no.</span><input className="st-in" value={poNo} maxLength={80} placeholder="Optional, if not in the list" onChange={event => setPoNo(event.target.value)} /></label>}
         <label className="ux-field"><span>Transport</span><input className="st-in" value={transport} maxLength={120} placeholder="Vehicle / courier" onChange={event => setTransport(event.target.value)} /></label>
       </div>

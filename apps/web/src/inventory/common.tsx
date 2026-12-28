@@ -9,6 +9,7 @@ import type { IconType } from 'react-icons';
 import type { MasterRecord, StockKind } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
 import { allowedFor, useCompany } from '../shared/company';
+import { momentDay, momentText, todayIso } from '../shared/dates';
 import { Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 
@@ -17,14 +18,14 @@ export const KINDS: { kind: StockKind; label: string }[] = [{ kind: 'rm', label:
 export const text = (value: unknown) => (value === undefined || value === null ? '' : String(value));
 export const fmt = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 4 });
 export const money = (value: number) => value.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
-export const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** 27-12-2026 */
+export const day = (iso: string | null) => (iso ? momentDay(iso) : '—');
 /** 27-12-2026, 03:28 pm */
-export const stamp = (iso: string) => {
-  const at = new Date(iso);
-  return `${[at.getDate(), at.getMonth() + 1].map(part => String(part).padStart(2, '0')).join('-')}-${at.getFullYear()}, ${at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
-};
-export const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
-export const today = () => new Date().toISOString().slice(0, 10);
+export const stamp = momentText;
+export const when = momentText;
+export const today = todayIso;
+/** A POR No. that opens the order's own page. */
+export const OrderLink = ({ id, code }: { id: string; code: string }) => <Link to="/customer-order/order" search={{ id }} className="m-code" title={`Open ${code}`}>{code}</Link>;
 export const uomOf = (item: MasterRecord) => text(item.data.stockUom ?? item.data.uom);
 export const nameOf = (item: MasterRecord | undefined) => (item ? text(item.data.itemName) : 'Item no longer exists');
 export const errorText = (error: unknown) => (error instanceof ApiError ? error.message : 'Try again.');

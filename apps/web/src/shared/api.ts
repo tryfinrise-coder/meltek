@@ -1,6 +1,6 @@
 import { companyHeader } from './company';
 import type {
-  ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCheckDto, PlanProduceDto, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
+  ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCheckDto, PlanProduceDto, WorkAlerts, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
   MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, StockRow,
 } from '@meltek/schema';
 
@@ -248,6 +248,7 @@ export const api = {
   challans: () => request<InventoryDoc<ChallanData>[]>('/inventory/challan'),
   createChallan: (body: ChallanDto) => request<InventoryDoc<ChallanData>>('/inventory/challan', { method: 'POST', body: JSON.stringify(body) }),
   cpos: () => request<CpoDoc[]>('/cpo'),
+  alerts: () => request<WorkAlerts>('/alerts'),
   cpoPendency: () => request<PendencyRow[]>('/cpo/pendency'),
   cpoPlan: (id: string, key: string) => request<{ row: PendencyRow; stock: { physical: number; allocated: number; available: number } }>(`/cpo/${id}/plan?key=${encodeURIComponent(key)}`),
   allocateCpo: (id: string, body: { key: string; qty: number }) => request<CpoDoc>(`/cpo/${id}/allocate`, { method: 'POST', body: JSON.stringify(body) }),

@@ -1,17 +1,22 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
-  HiOutlineArchive, HiOutlineArrowLeft, HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChip, HiOutlineClock, HiOutlineCollection, HiOutlineDocumentText,
-  HiOutlineExclamation, HiOutlineInbox, HiOutlineLightningBolt, HiOutlineSave, HiOutlineSearch, HiOutlineTruck,
+  HiOutlineArrowLeft, HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChevronRight, HiOutlineChip, HiOutlineCollection, HiOutlineDocumentText,
+  HiOutlineExclamation, HiOutlineInformationCircle, HiOutlineSave, HiOutlineSearch, HiOutlineTemplate,
 } from 'react-icons/hi';
 import { CPO_TYPE_LABEL, round } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
+import { useKept } from '../shared/useKept';
+import { materials, type Material } from '../master/BomSheet';
 import { usePermission } from '../auth/session';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Button, Callout, Skeleton } from '../shared/primitives';
-import { InvHero, Kpi, NoAccess, QtyInput, Tag, day, errorText, fmt, mTh, nameOf, text, today, uomOf, useItems } from './common';
+import { InvHero, NoAccess, OrderLink, QtyInput, Tag, day, errorText, fmt, mTh, nameOf, text, today, uomOf, useItems } from './common';
 
+type Kind = 'fg' | 'sfg' | 'rm';
+const KINDS: Kind[] = ['fg', 'sfg', 'rm'];
 const TYPE_TONE = { single: 'approved', scatter: 'partial', rc: 'pending' } as const;
 
 /** Plan Prod. from CPO Pendency, as the old Production Planning page: make some, set some aside from stock, and the dates. */
@@ -27,9 +32,13 @@ export function CpoPlanPage() {
   const canStock = usePermission('stock.view');
   const store = useQuery({ queryKey: ['stock'], queryFn: api.stock, enabled: canPlan && canStock });
   const inStore = useMemo(() => new Map((store.data?.rows ?? []).map(entry => [entry.itemId, entry.qty.physical])), [store.data]);
-  const [find, setFind] = useState('');
-  const [onlyShort, setOnlyShort] = useState(false);
-  const byCode = useMemo(() => new Map(items.map(item => [item.code, item])), [items]);
+  const [view, setView] = useKept<'direct' | 'all'>('view', 'direct');
+  const [kind, setKind] = useKept<Kind | ''>(`kind:${cpo}:${key}`, '');
+  const [onlyShort, setOnlyShort] = useKept(`short:${cpo}:${key}`, false);
+  const [find, setFind] = useKept(`find:${cpo}:${key}`, '');
+  const [open, setOpen] = useState<string | null>(null);
+  const item = byId.get(plan.data?.row.itemId ?? '');
+  const needed = useMemo(() => (item ? materials(item, items) : []), [item, items]);
 
   const [produce, setProduce] = useState<string | null>(null);
   const [allocate, setAllocate] = useState('0');
@@ -68,7 +77,6 @@ export function CpoPlanPage() {
   if (!plan.data) return <div className="p-6"><Callout tone="warn" title="That order line was not found">{plan.error ? errorText(plan.error) : 'Open it again from CPO Pendency.'}</Callout></div>;
 
   const { row, stock } = plan.data;
-  const item = byId.get(row.itemId);
   const fromStock = Number(allocate) || 0;
   // Until a figure is typed, production is whatever stock does not cover.
   const toMake = produce ?? String(Math.max(0, round(row.pending - fromStock)));
@@ -79,28 +87,26 @@ export function CpoPlanPage() {
       : round(made + fromStock) > row.pending ? `Production and allocation together can be at most the pending ${fmt(row.pending)}.`
         : fromStock > maxStock ? `At most ${fmt(maxStock)} can be allocated from stock.`
           : end && start && end < start ? 'The end date is before the start date.' : null;
-  const components = (Array.isArray(item?.data.components) ? item!.data.components as { item?: string; quantity?: number }[] : [])
-    .map(line => ({ component: byCode.get(String(line.item ?? '')), code: String(line.item ?? ''), perUnit: Number(line.quantity) || 0 }));
-  // A component listed twice draws on the same stock, so it is judged on its whole need.
-  const needOf = new Map<string, number>();
-  for (const { code, perUnit } of components) needOf.set(code, (needOf.get(code) ?? 0) + perUnit);
-  const lines = components.map(line => {
-    const need = round(needOf.get(line.code)! * made);
-    const have = line.component ? inStore.get(line.component.id) ?? 0 : 0;
-    return { ...line, have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
-  });
   const known = Boolean(store.data);
-  const shortCount = new Set(lines.filter(line => line.short > 0).map(line => line.code)).size;
-  const canMake = lines.length ? Math.min(...lines.map(line => { const per = needOf.get(line.code)!; return per > 0 ? Math.floor(round(Math.max(0, line.have) / per)) : Infinity; })) : 0;
+  const isDirect = (line: Material) => line.usedIn.some(use => use.level === 0);
+  const direct = needed.filter(isDirect);
+  const lines = (view === 'all' ? needed : direct).map(line => {
+    const perUnit = view === 'all' ? line.need : line.direct;
+    const need = round(perUnit * made);
+    const have = line.item ? inStore.get(line.item.id) ?? 0 : 0;
+    return { ...line, perUnit, required: need, have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
+  });
+  const canMake = direct.length ? Math.min(...direct.map(line => (line.direct > 0 ? Math.floor(round(Math.max(0, line.item ? inStore.get(line.item.id) ?? 0 : 0) / line.direct)) : Infinity))) : 0;
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = lines.filter(line => (!onlyShort || line.short > 0) && words.every(word => `${line.code} ${line.component ? nameOf(line.component) : ''} ${text(line.component?.data.description)}`.toLowerCase().includes(word)));
+  const matching = lines.filter(line => (!onlyShort || !known || line.short > 0) && words.every(word => `${line.code} ${line.item ? nameOf(line.item) : ''} ${text(line.item?.data.description)}`.toLowerCase().includes(word)));
+  const shown = matching.filter(line => !kind || line.item?.kind === kind);
 
   const customer = customers.data?.find(record => record.id === row.customerId);
   const unit = item ? uomOf(item) || 'units' : 'units';
   const due = delivery ?? row.lastDelDate ?? '';
   const late = due && start && due < start ? 'Expected delivery is before the start date.' : due && end && due < end ? 'Expected delivery is before the end date.' : null;
   const dateField = (label: string, value: string, set: (value: string) => void, min?: string) => (
-    <label className="ux-field"><span>{label}</span><input className="st-in" type="date" value={value} min={min} onChange={event => set(event.target.value)} /></label>
+    <label className="ux-field"><span>{label}</span><DateInput value={value} min={min} onChange={set} /></label>
   );
   const uncovered = Math.max(0, round(row.pending - made - fromStock));
 
@@ -110,22 +116,11 @@ export function CpoPlanPage() {
         <Tag tone={TYPE_TONE[row.type]}>{CPO_TYPE_LABEL[row.type].replace('Rate Contract PO', 'RC PO')}</Tag>
         <Link to="/customer-order/pendency" className="ux-tool"><HiOutlineArrowLeft className="mr-1 inline h-4 w-4" aria-hidden="true" />Back</Link>
       </InvHero>
-      <dl className="st-cards kpis">
-        <Kpi label="Schedule" value={row.schedule} format={fmt} foot="Ordered quantity" icon={HiOutlineDocumentText} />
-        <Kpi label="Delivered" tone="ok" value={row.delivered} format={fmt} foot="Already dispatched" icon={HiOutlineTruck} />
-        <Kpi label="In production" tone="hold" value={row.inProd} format={fmt} foot="On open plans" icon={HiOutlineChip} />
-        <Kpi label="Allocated" value={row.allocated} format={fmt} foot="Set aside or made" icon={HiOutlineArchive} />
-        <Kpi label="Pending" tone="warn" value={row.pending} format={fmt} foot="Still to be planned" icon={HiOutlineClock} />
-        <Kpi label="Made to stock" tone="ok" value={stock.available} format={fmt} foot="Free to allocate" icon={HiOutlineInbox} />
-        {known && <Kpi label="Can make now" tone="ok" value={Number.isFinite(canMake) ? canMake : 0} format={fmt} foot="From store stock" icon={HiOutlineLightningBolt} />}
-        {known && <Kpi label="Short items" tone={shortCount ? 'warn' : 'ok'} value={shortCount} foot={shortCount ? 'Not enough in store' : 'All in store'} icon={HiOutlineExclamation} />}
-      </dl>
-
       <section className="cpo-detail-in plan-top">
         <div className="cpo-panel">
           <header><HiOutlineDocumentText aria-hidden="true" /><h4>Order line</h4></header>
           <dl className="cpo-facts plan-facts">
-            <div><dt>POR No.</dt><dd>{row.code}{row.roNo && ` / ${row.roNo}`}</dd></div>
+            <div><dt>POR No.</dt><dd><OrderLink id={row.cpoId} code={row.code} />{row.roNo && ` / ${row.roNo}`}</dd></div>
             <div><dt>PO/RC No.</dt><dd>{row.poNo}</dd></div>
             <div className="wide"><dt>Customer</dt><dd>{text(customer?.data.name) || '—'}</dd></div>
             <div className="wide"><dt>Item</dt><dd>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</dd></div>
@@ -140,7 +135,7 @@ export function CpoPlanPage() {
             <fieldset className="plan-group"><legend>Quantity</legend>
               <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
                 <span className="plan-unit"><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></span>
-                <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && lines.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
+                <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && direct.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
               <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
                 <span className="plan-unit"><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></span>
                 <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
@@ -162,38 +157,65 @@ export function CpoPlanPage() {
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}
 
       <section className="cpo-panel">
-        <header className="plan-comp"><HiOutlineCollection aria-hidden="true" /><h4>Component Details<span className="m-count">{components.length}</span></h4>
-          <span className="st-dim">for {fmt(made)} {unit}</span>
-          {known && shortCount > 0 && <div className="uz-section" role="tablist" aria-label="Components">
-            <button type="button" role="tab" aria-selected={!onlyShort} onClick={() => setOnlyShort(false)}>All<span>{lines.length}</span></button>
-            <button type="button" role="tab" aria-selected={onlyShort} onClick={() => setOnlyShort(true)}>Short<span>{lines.filter(line => line.short > 0).length}</span></button>
-          </div>}
-          {components.length > 0 && <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Find a component…" aria-label="Find a component" value={find} onChange={event => setFind(event.target.value)} /></label>}
+        <header className="plan-comp"><HiOutlineCollection aria-hidden="true" /><h4>Component Details</h4>
+          {needed.length > 0 && <>
+            <div className="uz-section" role="tablist" aria-label="BOM levels">
+              <button type="button" role="tab" aria-selected={view === 'direct'} title="What this item's own BOM uses" onClick={() => setView('direct')}>Direct<span>{direct.length}</span></button>
+              <button type="button" role="tab" aria-selected={view === 'all'} title="Also what goes into each SFG and FG, down to the raw material" onClick={() => setView('all')}>All levels<span>{needed.length}</span></button>
+            </div>
+            <div className="uz-section" role="tablist" aria-label="Item type">
+              <button type="button" role="tab" aria-selected={!kind} onClick={() => setKind('')}>All<span>{matching.length}</span></button>
+              {KINDS.map(entry => <button key={entry} type="button" role="tab" aria-selected={kind === entry} onClick={() => setKind(entry)}>{entry.toUpperCase()}<span>{matching.filter(line => line.item?.kind === entry).length}</span></button>)}
+            </div>
+            {known && <label className="plan-short"><input type="checkbox" checked={onlyShort} onChange={event => setOnlyShort(event.target.checked)} />Short only</label>}
+            <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Find a component…" aria-label="Find a component" value={find} onChange={event => setFind(event.target.value)} /></label>
+          </>}
         </header>
-        {components.length > 0 && <div className="overflow-x-auto">
+        {shown.length > 0 && <div className="overflow-x-auto">
           <table className="m-table cpo-dense">
-            <thead><tr>{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{mTh('UOM')}{mTh('Per Unit', 'right')}{mTh('Required Qty', 'right')}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
+            <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
             <tbody>
-              {shown.map(({ component, code, perUnit, have, short, share }, index) => (
-                <tr key={`${code}-${index}`} style={{ '--i': Math.min(index, 14) } as React.CSSProperties}>
-                  <td className="right num">{index + 1}</td>
-                  <td><span className="m-code">{code}</span></td>
-                  <td className="wrap">{component ? nameOf(component) : 'Not in the masters'}{text(component?.data.description) && <small className="block st-dim">{text(component?.data.description)}</small>}</td>
-                  <td>{component ? <span className="m-chip">{component.kind.toUpperCase()}</span> : '—'}</td>
-                  <td>{component ? uomOf(component) : '—'}</td>
-                  <td className="right num">{fmt(perUnit)}</td>
-                  <td className="right num"><b>{fmt(round(perUnit * made))}</b></td>
-                  {known && <><td className={`right num ${have < 0 ? 'st-neg' : ''}`}>{fmt(have)}</td>
-                    <td className={`right num ${short > 0 ? 'st-neg' : 'st-zero'}`}>{short > 0 ? <b>{fmt(short)}</b> : '—'}</td>
-                    <td><span className="cpo-cover"><span className="cpo-bar" role="img" aria-label={`${share}% available`}><i className={short > 0 ? 'p' : 'd'} style={{ width: `${share}%` }} /></span><small className="num">{share}%</small></span></td></>}
-                </tr>
+              {shown.map(({ item: component, code, perUnit, required, usedIn, have, short, share }, index) => (
+                <Fragment key={`${view}-${code}`}>
+                  <tr className={open === code ? 'cpo-open' : undefined} style={{ '--i': Math.min(index, 14) } as React.CSSProperties}>
+                    <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === code} aria-label={`Details of ${code}`} title="Description and where it is needed" onClick={() => setOpen(open === code ? null : code)}><HiOutlineChevronRight aria-hidden="true" /></button></td>
+                    <td className="right num">{index + 1}</td>
+                    <td><span className="m-code">{code}</span></td>
+                    <td className="wrap">{component ? nameOf(component) : 'Not in the masters'}</td>
+                    <td>{component ? <span className="m-chip">{component.kind.toUpperCase()}</span> : '—'}</td>
+                    {view === 'all' && <td><span className="m-chips">{usedIn.slice(0, 3).map(use => <span key={use.record.id} className="m-chip" title={nameOf(use.record)}>{use.record.code}</span>)}{usedIn.length > 3 && <span className="m-chip">+{usedIn.length - 3}</span>}</span></td>}
+                    <td>{component ? uomOf(component) : '—'}</td>
+                    <td className="right num">{fmt(round(perUnit))}</td>
+                    <td className="right num"><b>{fmt(required)}</b></td>
+                    {known && <><td className={`right num ${have < 0 ? 'st-neg' : ''}`}>{fmt(have)}</td>
+                      <td className={`right num ${short > 0 ? 'st-neg' : 'st-zero'}`}>{short > 0 ? <b>{fmt(short)}</b> : '—'}</td>
+                      <td><span className="cpo-cover"><span className="cpo-bar" role="img" aria-label={`${share}% available`}><i className={short > 0 ? 'p' : 'd'} style={{ width: `${share}%` }} /></span><small className="num">{share}%</small></span></td></>}
+                  </tr>
+                  {open === code && <tr className="cpo-detail"><td colSpan={12}>
+                    <div className="cpo-detail-in plan-part">
+                      <section className="cpo-panel"><header><HiOutlineInformationCircle aria-hidden="true" /><h4>Description</h4></header>
+                        <p>{text(component?.data.description) || 'No description in the master.'}</p></section>
+                      <section className="cpo-panel"><header><HiOutlineTemplate aria-hidden="true" /><h4>Where it is needed<span className="m-count">{usedIn.length}</span></h4></header>
+                        <div className="master-scroll"><table className="m-table cpo-inner">
+                          <thead><tr>{mTh('Goes into')}{mTh('Type')}{mTh('In each', 'right')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}</tr></thead>
+                          <tbody>{usedIn.map(use => (
+                            <tr key={use.record.id}>
+                              <td className="wrap"><span className="cpo-item"><span className="m-code">{use.record.code}</span><span>{nameOf(use.record)}{use.level === 0 && <small className="st-dim"> · this item</small>}</span></span></td>
+                              <td><span className="m-chip">{use.record.kind.toUpperCase()}</span></td><td className="right num">{fmt(round(use.per))}</td><td className="right num">{fmt(round(use.need))}</td><td className="right num"><b>{fmt(round(use.need * made))}</b></td>
+                            </tr>
+                          ))}</tbody>
+                        </table></div></section>
+                    </div>
+                  </td></tr>}
+                </Fragment>
               ))}
             </tbody>
           </table>
         </div>}
-        {components.length > 0 && shown.length === 0 && <p className="st-empty">No component matches.</p>}
-        {components.length === 0 && <p className="st-empty">{item ? `${item.code} has no consumed components. Add its BOM in the ${item.kind.toUpperCase()} master before planning production.` : 'Loading items…'}</p>}
-        {known && components.length > 0 && <p className="plan-note">In Stock is the whole store. Material needed by other open plans is not taken off.</p>}
+        {needed.length > 0 && shown.length === 0 && <p className="st-empty">{view === 'direct' && kind && !matching.some(line => line.item?.kind === kind) && needed.some(line => line.item?.kind === kind)
+          ? <>No {kind.toUpperCase()} to show here. <button type="button" className="m-btn quiet" onClick={() => setView('all')}>See {kind.toUpperCase()} at all levels</button></> : 'No component matches.'}</p>}
+        {needed.length === 0 && <p className="st-empty">{item ? `${item.code} has no consumed components. Add its BOM in the ${item.kind.toUpperCase()} master before planning production.` : 'Loading items…'}</p>}
+        {needed.length > 0 && (known || view === 'all') && <p className="plan-note">{view === 'all' && 'All levels counts making every SFG and FG from the start; ready ones in stock are not taken off. '}{known && 'In Stock is the whole store. Material needed by other open plans is not taken off.'}</p>}
       </section>
 
       <ConfirmDialog open={asking} onClose={() => setAsking(false)} tone="primary" confirmLabel="Save" busy={save.isPending} title={`Save the plan for ${row.code}?`} onConfirm={() => save.mutate()}>

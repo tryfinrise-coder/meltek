@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
-import { cpoAllocateSchema, cpoPendency, cpoSchedule, cpoSchema, dispatchCancelSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
-import { requirePermission } from '../auth/middleware.js';
+import { can, cpoAllocateSchema, cpoPendency, planOutput, readyToSend, type GrnData, type Permission, type PoData, type WorkAlerts, cpoSchedule, cpoSchema, dispatchCancelSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
+import { requireAuth, requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
 import type { Store } from '../store/index.js';
 import { Refused, companyFor } from './docs.js';
@@ -51,6 +51,14 @@ export function buildCpoRouter(): Router {
     const plans = (await store.listMaster('plan' as unknown as MasterKind)).map(record => record.data as unknown as PlanData);
     return cpoPendency(cpos.map(record => ({ id: record.id, code: record.code ?? '', data: record.data as unknown as CpoData })), plans, await dispatchesOf(store));
   };
+  /** The pendency the caller may see. Stock is shared by every company's orders, so what is ready is worked out over all of them. */
+  const pendencyWithReady = async (store: Store, scope: string[] | null) => {
+    const cpos = await store.listMaster(CPO_KIND);
+    const visible = new Set(cpos.filter(record => docInScope(record, scope)).map(record => record.id));
+    const [rows, balances] = await Promise.all([pendencyOf(store, cpos), store.stockBalances()]);
+    const ready = readyToSend(rows, new Map(balances.filter(balance => balance.bucket === 'physical').map(balance => [balance.itemId, balance.qty])));
+    return rows.filter(row => visible.has(row.cpoId)).map(row => ({ ...row, ready: ready.get(`${row.cpoId}#${row.key}`) ?? 0 }));
+  };
   const dispatchesOf = async (store: Store) => (await store.listMaster(DISPATCH_KIND)).map(record => record.data as unknown as DispatchData);
   const physicalOf = async (store: Store, itemId: string) =>
     round((await store.listStockMoves({ itemId })).filter(move => move.bucket === 'physical').reduce((sum, move) => sum + move.qty, 0));
@@ -63,8 +71,35 @@ export function buildCpoRouter(): Router {
 
   r.get('/cpo/pendency', requirePermission('cpo.view'), wrap(async (req, res) => {
     const store = store_(req);
+    res.json(await pendencyWithReady(store, companiesOf(req).scope));
+  }));
+
+  /** The bell: what needs someone today, each only for those who may open its page. */
+  r.get('/alerts', requireAuth, wrap(async (req, res) => {
+    const store = store_(req);
     const { scope } = companiesOf(req);
-    res.json(await pendencyOf(store, (await store.listMaster(CPO_KIND)).filter(record => docInScope(record, scope))));
+    const may = (permission: Permission) => can(req.user, permission);
+    const docs = async <T>(kind: string) => (await store.listMaster(kind as unknown as MasterKind)).filter(record => docInScope(record, scope)).map(record => record.data as unknown as T);
+    // The works' day, wherever the server runs.
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const count: WorkAlerts = {};
+    if (may('cpo.view')) {
+      const rows = (await pendencyWithReady(store, scope)).filter(row => row.delivered < row.schedule);
+      count.overdueLines = rows.filter(row => row.lastDelDate && row.lastDelDate < today).length;
+      count.readyLines = rows.filter(row => row.ready > 0).length;
+    }
+    if (may('production.view')) {
+      const plans = await docs<PlanData>('plan');
+      count.qcPlans = plans.filter(plan => planOutput(plan).waiting > 0).length;
+      count.latePlans = plans.filter(plan => !['completed', 'cancelled'].includes(plan.status) && plan.dueDate && plan.dueDate < today).length;
+    }
+    if (may('inward.view')) count.iqcGrns = (await docs<GrnData>('grn')).filter(grn => grn.iqc === 'pending').length;
+    if (may('purchase.view')) count.draftPos = (await docs<PoData>('po')).filter(po => po.status === 'pending').length;
+    if (may('stock.view')) {
+      const physical = new Map((await store.stockBalances()).filter(balance => balance.bucket === 'physical').map(balance => [balance.itemId, balance.qty]));
+      count.lowItems = (await store.listMaster('rm')).filter(item => masterInScope(item, scope) && Number(item.data.reorderLevel) > 0 && (physical.get(item.id) ?? 0) <= Number(item.data.reorderLevel)).length;
+    }
+    res.json(count);
   }));
 
   /** Production Planning for one order line: the line's pendency and the item's stock that can be set aside. */

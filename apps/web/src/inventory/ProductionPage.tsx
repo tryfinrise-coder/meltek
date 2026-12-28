@@ -8,6 +8,7 @@ import {
   type InventoryDoc, type JobOrderType, type MasterRecord, type PlanData, type PlanLine, type PlanStatus,
 } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
@@ -166,8 +167,8 @@ function NewPlanDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id
         <label className="ux-field"><span>Production qty</span><QtyInput label="Production quantity" value={qty} onChange={setQty} /></label>
         <div className="ux-field"><span>Customer</span><SearchSelect label="Customer" value={customerId} options={customerOptions} onChange={setCustomerId} /></div>
         <label className="ux-field"><span>Customer PO no.</span><input className="st-in" value={customerPo} maxLength={80} onChange={event => setCustomerPo(event.target.value)} /></label>
-        <label className="ux-field"><span>Start date</span><input className="st-in" type="date" value={startDate} onChange={event => setStartDate(event.target.value)} /></label>
-        <label className="ux-field"><span>Expected delivery</span><input className="st-in" type="date" value={dueDate} min={startDate} onChange={event => setDueDate(event.target.value)} /></label>
+        <label className="ux-field"><span>Start date</span><DateInput value={startDate} onChange={setStartDate} /></label>
+        <label className="ux-field"><span>Expected delivery</span><DateInput value={dueDate} min={startDate} onChange={setDueDate} /></label>
       </div>
       {item && (
         <div className="ux-card overflow-x-auto">

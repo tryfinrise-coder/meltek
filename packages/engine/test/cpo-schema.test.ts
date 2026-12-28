@@ -1,3 +1,4 @@
+import { readyToSend } from '@meltek/schema';
 import { describe, expect, it } from 'vitest';
 import { cpoPendency, cpoSchema, dispatchCancelSchema, dispatchSchema } from '@meltek/schema';
 
@@ -72,5 +73,18 @@ describe('CPO pendency', () => {
   it('a rate contract may not list the same RO No. twice', () => {
     expect(cpoSchema.safeParse({ ...base, type: 'rc', rcValidity: '2027-12-31', lines: [{ itemId: 'fg1', rate: 10, salesCategory: 'HT' }],
       releases: [{ roNo: 'RO-1', lines: [ro('fg1')] }, { roNo: 'ro-1', lines: [ro('fg1')] }] }).success).toBe(false);
+  });
+});
+
+describe('ready to send', () => {
+  const row = (cpoId: string, schedule: number, delivered: number, allocated: number) => ({
+    cpoId, code: cpoId, type: 'single' as const, customerId: 'c', poNo: 'x', roNo: null, itemId: 'fg', key: '|fg', lastDelDate: null, schedule, delivered, inProd: 0, allocated, pending: 0,
+  });
+  it('keeps held stock for its own order, then gives the rest to the earliest date', () => {
+    const rows = [row('early', 50, 10, 0), row('held', 30, 0, 20)];
+    expect([...readyToSend(rows, new Map([['fg', 45]])).values()]).toEqual([25, 20]);
+    expect([...readyToSend(rows, new Map([['fg', 500]])).values()]).toEqual([40, 30]);
+    expect([...readyToSend(rows, new Map([['fg', 5]])).values()]).toEqual([0, 5]);
+    expect([...readyToSend(rows, new Map([['fg', -8]])).values()]).toEqual([0, 0]);
   });
 });

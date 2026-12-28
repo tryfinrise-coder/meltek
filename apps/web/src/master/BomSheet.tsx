@@ -148,7 +148,6 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
       </tr>
     ) }));
     units.push({ key: `${id}-total`, table: id, render: key => <tr key={key} data-k={key} className="bom-total"><td colSpan={8} className="right">Total Cost:</td><td className="right num">{money(node.total)}</td></tr> });
-    if (node.need !== 1) units.push({ key: `${id}-need`, table: id, render: key => <tr key={key} data-k={key} className="bom-total"><td colSpan={8} className="right">Total Cost for {node.need.toFixed(4).replace(/\.?0+$/, '')} needed:</td><td className="right num">{money(node.total * node.need)}</td></tr> });
   }
 
   // Lay everything out once off-screen at the A4 text width, measure each piece, then cut into pages.

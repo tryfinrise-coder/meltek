@@ -17,6 +17,11 @@ export const text = (value: unknown) => (value === undefined || value === null ?
 export const fmt = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 4 });
 export const money = (value: number) => value.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 export const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** 27-12-2026, 03:28 pm */
+export const stamp = (iso: string) => {
+  const at = new Date(iso);
+  return `${[at.getDate(), at.getMonth() + 1].map(part => String(part).padStart(2, '0')).join('-')}-${at.getFullYear()}, ${at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
+};
 export const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const today = () => new Date().toISOString().slice(0, 10);
 export const uomOf = (item: MasterRecord) => text(item.data.stockUom ?? item.data.uom);

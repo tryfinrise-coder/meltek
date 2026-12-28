@@ -824,3 +824,7 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
   .cpo-record textarea.st-in { font-size: 12.5px; }
 }
 @media (max-width: 900px) { .cpo-docs { grid-template-columns: 1fr; } }
+
+/* Production details: five cards, and long component lists scroll inside their panel. */
+.cpo-page .st-cards.kpis.prod-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.prod-scroll { max-height: 380px; overflow: auto; }

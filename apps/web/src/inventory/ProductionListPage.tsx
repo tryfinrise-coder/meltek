@@ -1,0 +1,258 @@
+import { useMemo, useState, type ReactNode } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useSearch } from '@tanstack/react-router';
+import {
+  HiOutlineArrowLeft, HiOutlineBan, HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChip, HiOutlineClipboardList, HiOutlineClock, HiOutlineCube, HiOutlineDocumentText,
+  HiOutlineDownload, HiOutlineExclamation, HiOutlineExternalLink, HiOutlineInformationCircle, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePause, HiOutlinePlay, HiOutlineReply, HiOutlineSearch, HiOutlineUserGroup,
+} from 'react-icons/hi';
+import { PLAN_STATUSES, PLAN_STATUS_LABEL, planLines, round, type InventoryDoc, type PlanData, type PlanStatus } from '@meltek/schema';
+import { api } from '../shared/api';
+import { usePermission } from '../auth/session';
+import { saveWorkbook } from '../shared/xlsxWriter';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
+import { Callout, Skeleton } from '../shared/primitives';
+import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, fmt, mTh, nameOf, stamp, text, today, uomOf, useVendors } from './common';
+
+type Plan = InventoryDoc<PlanData>;
+/** The old Production List calls a plan that has not started "Planned". */
+const STATUS: Record<PlanStatus, string> = { ...PLAN_STATUS_LABEL, pending: 'Planned' };
+const TONE: Record<PlanStatus, string> = { pending: 'pending', progress: 'partial', hold: 'scrap', cancelled: 'cancelled', completed: 'completed' };
+const isOpen = (plan: Plan) => !['completed', 'cancelled'].includes(plan.data.status);
+
+/** The plans with the names they need: items, customers, job workers and the customer order each was made for. */
+function useProduction(enabled: boolean) {
+  const canOrders = usePermission('cpo.view');
+  const plans = useQuery({ queryKey: ['production', 'plans'], queryFn: api.plans, enabled });
+  const orders = useQuery({ queryKey: ['cpo'], queryFn: api.cpos, enabled: enabled && canOrders });
+  const masters = useQueries({ queries: (['rm', 'sfg', 'fg', 'customer'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled })) });
+  const byId = useMemo(() => new Map(masters.flatMap(query => query.data ?? []).map(record => [record.id, record])),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    masters.map(query => query.data));
+  const orderCode = useMemo(() => new Map((orders.data ?? []).map(order => [order.id, order.code])), [orders.data]);
+  const vendors = useVendors();
+  return {
+    plans, byId, loading: plans.isLoading || masters.some(query => query.isLoading),
+    customer: (plan: Plan) => text(byId.get(plan.data.customerId ?? '')?.data.name) || '—',
+    por: (plan: Plan) => (plan.data.cpo && orderCode.get(plan.data.cpo.id)) || '—',
+    // The order line's key starts with the release order number of a rate contract.
+    ro: (plan: Plan) => plan.data.cpo?.key.slice(0, plan.data.cpo.key.lastIndexOf('|')) ?? '',
+    jobWork: (plan: Plan) => (!plan.data.jobOrder ? 'Not Created' : plan.data.jobOrder.type === 'inhouse' ? 'Inhouse' : vendors.name(plan.data.jobOrder.vendorId)),
+  };
+}
+
+/** Customer Order → Production List, as in the old system: every production plan with its dates and status. */
+export function ProductionListPage() {
+  const canView = usePermission('production.view');
+  const { plans, byId, loading, customer, por, ro, jobWork } = useProduction(canView);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState<PlanStatus | ''>('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  if (!canView) return <NoAccess page="Production List" />;
+
+  const list = plans.data ?? [];
+  const needle = search.trim().toLowerCase();
+  const shown = list.filter(plan => {
+    const { data } = plan;
+    const item = byId.get(data.itemId);
+    const start = data.startDate ?? '';
+    return (!status || data.status === status) && (!from || (start && start >= from)) && (!to || (start && start <= to))
+      && (!needle || `${plan.code} ${por(plan)} ${ro(plan)} ${customer(plan)} ${data.customerPo ?? ''} ${data.jobOrder?.code ?? ''} ${item?.code ?? ''} ${text(item?.data.itemName)}`.toLowerCase().includes(needle));
+  });
+  const count = (...of: PlanStatus[]) => shown.filter(plan => of.includes(plan.data.status)).length;
+  const late = (plan: Plan) => isOpen(plan) && !!plan.data.dueDate && plan.data.dueDate < today();
+
+  const exportExcel = () => saveWorkbook(`Meltek_production_list_${today()}.xlsx`, [{
+    name: 'Production list',
+    columns: [{ header: '#', kind: 'number', width: 6 }, { header: 'Created At', width: 22 }, { header: 'POR No.', width: 12 }, { header: 'RO No.', width: 12 }, { header: 'Customer', width: 36 }, { header: 'Item Code', width: 12 },
+      { header: 'Item Name', width: 50 }, { header: 'Type', width: 7 }, { header: 'Prod. ID', width: 12 }, { header: 'Prod. Qty', kind: 'number', width: 10 }, { header: 'Job Work', width: 24 },
+      { header: 'Start Date', width: 13 }, { header: 'End Date', width: 13 }, { header: 'Insp. Date', width: 13 }, { header: 'Disp. Date', width: 13 }, { header: 'Exp. Del. Date', width: 14 }, { header: 'Status', width: 12 }],
+    rows: shown.map((plan, i) => { const { data } = plan; const item = byId.get(data.itemId); return [i + 1, stamp(plan.createdAt), por(plan), ro(plan), customer(plan), item?.code ?? '', nameOf(item), data.itemKind.toUpperCase(),
+      plan.code, data.qty, jobWork(plan), day(data.startDate), day(data.endDate ?? null), day(data.inspectionDate ?? null), day(data.dispatchDate ?? null), day(data.dueDate), STATUS[data.status]]; }),
+  }]);
+
+  return (
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineChip} title="Production List" count={plans.data?.length} />
+      <HeadTools>
+        <label className="ux-search">
+          <HiOutlineSearch aria-hidden="true" />
+          <input type="search" placeholder="Search by POR No., Customer, Item Code…" value={search} aria-label="Search productions" onChange={event => setSearch(event.target.value)} />
+        </label>
+        <select className="st-in" style={{ width: 'auto' }} aria-label="Status" value={status} onChange={event => setStatus(event.target.value as PlanStatus | '')}>
+          <option value="">All Statuses</option>
+          {PLAN_STATUSES.map(key => <option key={key} value={key}>{STATUS[key]}</option>)}
+        </select>
+        <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Start date from" title="Start date from" value={from} onChange={event => setFrom(event.target.value)} />
+        <input className="st-in" style={{ width: 'auto' }} type="date" aria-label="Start date to" title="Start date to" value={to} min={from || undefined} onChange={event => setTo(event.target.value)} />
+        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Productions" value={shown.length} foot="Matching filters" icon={HiOutlineClipboardList} />
+        <Kpi label="Planned" value={count('pending')} foot="Scheduled jobs" icon={HiOutlineCalendar} />
+        <Kpi label="In progress" tone="hold" value={count('progress')} foot="Active production" icon={HiOutlineClock} />
+        <Kpi label="Completed" tone="ok" value={count('completed')} foot="Finished goods" icon={HiOutlineCheckCircle} />
+        <Kpi label="Hold/Cancelled" tone="warn" value={count('hold', 'cancelled')} foot="Stopped jobs" icon={HiOutlineBan} />
+        <Kpi label="Open quantity" value={round(shown.filter(isOpen).reduce((sum, plan) => sum + plan.data.qty, 0))} format={fmt} foot="Still to be made" icon={HiOutlineCube} />
+        <Kpi label="No job order" tone="hold" value={shown.filter(plan => isOpen(plan) && !plan.data.jobOrder).length} foot="Not created yet" icon={HiOutlineLockClosed} />
+        <Kpi label="Overdue" tone="warn" value={shown.filter(late).length} foot="Past exp. del. date" icon={HiOutlineExclamation} />
+      </dl>
+      <section className="master-card cpo-card">
+        {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : plans.error ? <div className="p-5"><Callout tone="warn" title="The production list did not load">{errorText(plans.error)}</Callout></div> : (
+          <>
+          <div className="master-scroll m-grid">
+            {shown.length > 0 && <table className="m-table cpo-dense">
+              <thead><tr>
+                {mTh('#', 'right m-fit')}{mTh('Created At')}{mTh('POR No.')}{mTh('Customer')}{mTh('Item Code')}{mTh('Item Name')}{mTh('Type')}{mTh('Prod. ID')}{mTh('Prod. Qty', 'right')}{mTh('Job Work')}
+                {mTh('Start Date')}{mTh('End Date')}{mTh('Insp. Date')}{mTh('Disp. Date')}{mTh('Exp. Del. Date')}{mTh('Status')}{mTh('Action', 'm-actions')}
+              </tr></thead>
+              <tbody>
+                {shown.map((plan, i) => {
+                  const { data } = plan;
+                  const item = byId.get(data.itemId);
+                  return (
+                    <tr key={plan.id} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
+                      <td className="right num">{i + 1}</td>
+                      <td className="st-dim whitespace-nowrap">{stamp(plan.createdAt)}</td>
+                      <td className="num whitespace-nowrap"><b>{por(plan)}</b>{ro(plan) && <small className="st-dim block">{ro(plan)}</small>}</td>
+                      <td className="wrap">{customer(plan)}</td>
+                      <td className="num whitespace-nowrap">{item?.code ?? '—'}</td>
+                      <td className="wrap">{nameOf(item)}</td>
+                      <td><span className="m-chip">{data.itemKind.toUpperCase()}</span></td>
+                      <td className="num whitespace-nowrap"><Link to="/customer-order/production-details" search={{ id: plan.id }} className="m-code">{plan.code}</Link></td>
+                      <td className="right num"><b>{fmt(data.qty)}</b></td>
+                      <td><Tag tone={data.jobOrder ? 'approved' : 'cancelled'}>{jobWork(plan)}</Tag></td>
+                      <td className="whitespace-nowrap">{day(data.startDate)}</td>
+                      <td className="whitespace-nowrap">{day(data.endDate ?? null)}</td>
+                      <td className="whitespace-nowrap">{day(data.inspectionDate ?? null)}</td>
+                      <td className="whitespace-nowrap">{day(data.dispatchDate ?? null)}</td>
+                      <td className="whitespace-nowrap">{day(data.dueDate)}{late(plan) && <small className="cpo-due late">Overdue</small>}</td>
+                      <td className="whitespace-nowrap"><Tag tone={TONE[data.status]}>{STATUS[data.status]}</Tag></td>
+                      <td className="m-actions"><Link to="/customer-order/production-details" search={{ id: plan.id }} className="m-icon-btn" aria-label={`Open ${plan.code}`} title="Production details"><HiOutlineExternalLink aria-hidden="true" /></Link></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>}
+            {shown.length === 0 && (
+              <div className="master-empty cpo-empty">
+                <span className="master-icon"><HiOutlineChip aria-hidden="true" /></span>
+                <strong>{list.length ? 'Nothing matches these filters' : 'No production plans yet'}</strong>
+                <span>{list.length ? 'Clear the search and filters to see every plan.' : 'Use Plan on a line in CPO Pendency to plan its production.'}</span>
+                {list.length > 0 && <button type="button" className="m-btn" onClick={() => { setSearch(''); setStatus(''); setFrom(''); setTo(''); }}>Clear filters</button>}
+              </div>
+            )}
+          </div>
+          {shown.length > 0 && <div className="master-foot"><span>Showing <strong className="num">{shown.length}</strong> of <strong className="num">{list.length}</strong> productions</span></div>}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/** One production plan, as the old Production Details Report: its facts, components, material issued, and Hold / Cancel. */
+export function ProductionDetailsPage() {
+  const { id } = useSearch({ from: '/customer-order/production-details' });
+  const canView = usePermission('production.view');
+  const canCreate = usePermission('production.create');
+  const qc = useQueryClient();
+  const { plans, byId, loading, customer, por, ro, jobWork } = useProduction(canView);
+  const [asking, setAsking] = useState<'hold' | 'resume' | 'cancel' | null>(null);
+  const change = useMutation({
+    mutationFn: (status: PlanStatus) => api.planStatus(id, status),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['production'] }); void qc.invalidateQueries({ queryKey: ['cpo'] }); setAsking(null); },
+  });
+  if (!canView) return <NoAccess page="Production List" />;
+  if (loading) return <div className="p-5"><Skeleton className="h-40 w-full" /></div>;
+  const plan = plans.data?.find(entry => entry.id === id);
+  if (!plan) return <div className="p-6"><Callout tone="warn" title="That production plan was not found">{plans.error ? errorText(plans.error) : 'Open it again from the Production List.'}</Callout></div>;
+
+  const { data } = plan;
+  const item = byId.get(data.itemId);
+  const lines = planLines(data);
+  const total = (key: 'issued' | 'returned') => round(lines.reduce((sum, line) => sum + line[key], 0));
+  const outside = data.jobOrder?.type === 'jobwork';
+  const onFloor = lines.some(line => line.balance > 0);
+  const issueStatus = !data.issues.length ? 'Pending' : lines.some(line => line.pending > 0) ? 'Partial' : 'Completed';
+  const history = data.issues.flatMap(issue => issue.lines.map(line => ({ issue, line }))).reverse();
+  const fact = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value || '—'}</dd></div>;
+  const itemCell = (itemId: string) => { const part = byId.get(itemId); return <td className="wrap"><span className="cpo-item">{part && <span className="m-code">{part.code}</span>}<span>{nameOf(part)}</span></span></td>; };
+  const close = () => { setAsking(null); change.reset(); };
+
+  return (
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineChip} title={`Production Details #${plan.code}`}>
+        <Tag tone={TONE[data.status]}>{STATUS[data.status]}</Tag>
+        {canCreate && isOpen(plan) && <>
+          {data.status === 'hold'
+            ? <button type="button" className="m-btn" onClick={() => setAsking('resume')}><HiOutlinePlay aria-hidden="true" />Resume</button>
+            : <button type="button" className="m-btn" onClick={() => setAsking('hold')}><HiOutlinePause aria-hidden="true" />Hold</button>}
+          <button type="button" className="m-btn" disabled={onFloor} title={onFloor ? 'Material is still issued to this plan, so it cannot be cancelled.' : undefined} onClick={() => setAsking('cancel')}><HiOutlineBan aria-hidden="true" />Cancel</button>
+        </>}
+        <Link to="/customer-order/production" className="m-btn"><HiOutlineArrowLeft aria-hidden="true" />Back to List</Link>
+      </InvHero>
+      <dl className="st-cards kpis prod-kpis">
+        <Kpi label="Target qty" value={data.qty} format={fmt} foot="Planned production" icon={HiOutlineCube} />
+        <Kpi label="Material issued" tone="ok" value={outside ? 0 : total('issued')} format={fmt} foot="Issued in-house" icon={HiOutlineLogout} />
+        <Kpi label="Job work issued" value={outside ? total('issued') : 0} format={fmt} foot="Sent to the job worker" icon={HiOutlineUserGroup} />
+        <Kpi label="Material returned" tone="hold" value={total('returned')} format={fmt} foot="Back in the store" icon={HiOutlineReply} />
+        <Kpi label="Produced qty" tone="ok" value={data.produced ?? 0} format={fmt} foot="Total items produced" icon={HiOutlineCheckCircle} />
+      </dl>
+      <div className="cpo-detail-in">
+        <section className="cpo-panel cpo-side">
+          <header><HiOutlineInformationCircle aria-hidden="true" /><h4>Production plan</h4></header>
+          <dl className="cpo-facts">
+            {fact('POR No.', <>{por(plan)}{ro(plan) && ` / ${ro(plan)}`}</>)}{fact('Customer', customer(plan))}{fact('Customer PO', data.customerPo)}
+            {fact('Item', item?.code)}{fact('Item name', nameOf(item))}{fact('Type', data.itemKind.toUpperCase())}
+            {fact('Job order', data.jobOrder?.code)}{fact('Job work', jobWork(plan))}
+            {fact('Start Date', day(data.startDate))}{fact('End Date', day(data.endDate ?? null))}{fact('Insp. Date', day(data.inspectionDate ?? null))}{fact('Disp. Date', day(data.dispatchDate ?? null))}{fact('Exp. Delivery', day(data.dueDate))}
+            {data.completedAt && fact('Completed', stamp(data.completedAt))}{fact('Created', stamp(plan.createdAt))}
+          </dl>
+        </section>
+        <div className="cpo-main">
+          <section className="cpo-panel">
+            <header><HiOutlineCube aria-hidden="true" /><h4>Components required<span className="m-count">{lines.length}</span></h4></header>
+            <div className="master-scroll prod-scroll">
+              <table className="m-table cpo-inner">
+                <thead><tr>{mTh('Item')}{mTh('Type')}{mTh('Required Qty', 'right')}{mTh('Issued Qty', 'right')}{mTh('Pending Qty', 'right')}{mTh('Floor Qty', 'right')}{mTh('UOM')}</tr></thead>
+                <tbody>{lines.map(line => { const part = byId.get(line.itemId); return (
+                  <tr key={line.itemId}>
+                    {itemCell(line.itemId)}<td><span className="m-chip">{part?.kind.toUpperCase() ?? '—'}</span></td>
+                    <td className="right num"><b>{line.required.toFixed(4)}</b></td><td className="right num">{fmt(line.issued)}</td><td className="right num">{fmt(line.pending)}</td><td className="right num">{fmt(line.balance)}</td>
+                    <td>{part ? uomOf(part) : '—'}</td>
+                  </tr>
+                ); })}</tbody>
+              </table>
+            </div>
+          </section>
+          <section className="cpo-panel">
+            <header><HiOutlineDocumentText aria-hidden="true" /><h4>Material issue <Link to="/inventory/issue" className="m-code" title="Open Material Issue">{data.issueCode}</Link></h4>
+              <Tag tone={issueStatus === 'Completed' ? 'completed' : issueStatus === 'Partial' ? 'partial' : 'pending'}>{issueStatus}</Tag></header>
+            {history.length === 0 ? <p className="st-empty">No material has been issued to this plan yet.</p> : (
+              <div className="master-scroll prod-scroll">
+                <table className="m-table cpo-inner">
+                  <thead><tr>{mTh('Item')}{mTh('Issued Qty', 'right')}{mTh('UOM')}{mTh('Issued At')}{mTh('Issued By')}{mTh('Remarks')}</tr></thead>
+                  <tbody>{history.map(({ issue, line }, index) => { const part = byId.get(line.itemId); return (
+                    <tr key={index}>
+                      {itemCell(line.itemId)}<td className="right num"><b>{fmt(line.qty)}</b></td><td>{part ? uomOf(part) : '—'}</td>
+                      <td className="whitespace-nowrap">{stamp(issue.at)}</td><td>{issue.by}</td><td className="wrap">{issue.note ?? '—'}</td>
+                    </tr>
+                  ); })}</tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <ConfirmDialog open={asking === 'cancel'} onClose={close} title={`Cancel ${plan.code}?`} confirmLabel="Yes, cancel it" busy={change.isPending} error={change.error ? errorText(change.error) : undefined} onConfirm={() => change.mutate('cancelled')}>
+        <p>The plan for <strong>{fmt(data.qty)}</strong> of {nameOf(item)} will be cancelled.{data.cpo && ' Its quantity goes back to pending in CPO Pendency.'}</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={asking === 'hold' || asking === 'resume'} onClose={close} tone="primary" title={asking === 'resume' ? `Resume ${plan.code}?` : `Put ${plan.code} on hold?`} confirmLabel={asking === 'resume' ? 'Resume' : 'Put on hold'} busy={change.isPending} error={change.error ? errorText(change.error) : undefined}
+        onConfirm={() => change.mutate(asking === 'resume' ? (data.issues.length ? 'progress' : 'pending') : 'hold')}>
+        <p>{asking === 'resume' ? 'Material can be issued to it again.' : 'No material can be issued to it until it is resumed.'}</p>
+      </ConfirmDialog>
+    </div>
+  );
+}

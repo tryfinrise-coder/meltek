@@ -17,7 +17,7 @@ import { SearchSelect } from '../master/SearchSelect';
 import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master/Attachment';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { Rise } from '../master/ImportDialog';
-import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, text, today } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, mTh, money, stamp, text, today } from './common';
 
 type Line = { itemId: string; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
 type Release = { roNo: string; files?: MasterFile[]; lines: Line[] };
@@ -27,11 +27,6 @@ type Form = {
   remarks: string; lines: Line[]; releases: Release[];
 };
 
-/** 27-12-2026, 03:28 pm */
-const when = (iso: string) => {
-  const at = new Date(iso);
-  return `${[at.getDate(), at.getMonth() + 1].map(part => String(part).padStart(2, '0')).join('-')}-${at.getFullYear()}, ${at.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`;
-};
 const blankLine = (): Line => ({ itemId: '', rate: '', salesCategory: 'LT', fiPerUnit: '', gstPercent: '', schQty: '', lastDelDate: '', batchQtyTotal: '' });
 const str = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value));
 const numOrNull = (value: string) => (value.trim() === '' ? null : Number(value));
@@ -112,7 +107,7 @@ export function CpoPage() {
     columns: [{ header: 'S. No.', kind: 'number', width: 7 }, { header: 'Created At', width: 20 }, { header: 'Updated At', width: 20 }, { header: 'POR No.', width: 12 },
       { header: 'Customer Name', width: 36 }, { header: 'PO Type', width: 16 }, { header: 'PO/RC No.', width: 22 }, { header: 'PO Date', width: 14 },
       { header: 'PO/RC Value', kind: 'number', width: 14 }, { header: 'Remarks', width: 30 }, { header: 'Created By', width: 26 }],
-    rows: shown.map((cpo, i) => [i + 1, when(cpo.createdAt), when(cpo.updatedAt), cpo.code, customerName(cpo.data.customerId), CPO_TYPE_LABEL[cpo.data.type],
+    rows: shown.map((cpo, i) => [i + 1, stamp(cpo.createdAt), stamp(cpo.updatedAt), cpo.code, customerName(cpo.data.customerId), CPO_TYPE_LABEL[cpo.data.type],
       cpo.data.poNo, day(cpo.data.poDate), cpo.data.value, cpo.data.remarks ?? '', cpo.createdBy ?? '']),
   }]);
 
@@ -168,8 +163,8 @@ export function CpoPage() {
                       <td className="right num">{cpo.data.lines.length}{cpo.data.type === 'rc' && <small className="st-dim"> · {(cpo.data.releases ?? []).length} RO</small>}</td>
                       <td>{files.length ? <FileIcons files={files} onOpen={setGallery} /> : '—'}</td>
                       <td className="st-dim wrap">{cpo.data.remarks || '—'}</td>
-                      <td className="st-dim">{when(cpo.createdAt)}<small className="block">{cpo.createdBy}</small></td>
-                      <td className="st-dim">{when(cpo.updatedAt)}</td>
+                      <td className="st-dim">{stamp(cpo.createdAt)}<small className="block">{cpo.createdBy}</small></td>
+                      <td className="st-dim">{stamp(cpo.updatedAt)}</td>
                       <td className="m-actions">
                         <span className="m-row-actions">
                           {canEdit && <button type="button" className="m-icon-btn" aria-label={`Edit ${cpo.code}`} title="Edit" onClick={() => setEditing(cpo)}><HiOutlinePencil aria-hidden="true" /></button>}

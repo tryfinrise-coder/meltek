@@ -39,6 +39,8 @@ const PendencyPage = lazy(() => import('./inventory/PurchasePage').then(module =
 const IndentPage = lazy(() => import('./inventory/IndentPage').then(module => ({ default: module.IndentPage })));
 const CpoPage = lazy(() => import('./inventory/CpoPage').then(module => ({ default: module.CpoPage })));
 const CpoPendencyPage = lazy(() => import('./inventory/CpoPendencyPage').then(module => ({ default: module.CpoPendencyPage })));
+const ProductionListPage = lazy(() => import('./inventory/ProductionListPage').then(module => ({ default: module.ProductionListPage })));
+const ProductionDetailsPage = lazy(() => import('./inventory/ProductionListPage').then(module => ({ default: module.ProductionDetailsPage })));
 const CpoPlanPage = lazy(() => import('./inventory/CpoPlanPage').then(module => ({ default: module.CpoPlanPage })));
 const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: module.Admin })));
 
@@ -83,6 +85,11 @@ const routes = [
     getParentRoute: () => rootRoute, path: '/customer-order/plan', component: CpoPlanPage,
     // CPO Pendency's Plan Prod.: the order line to plan for.
     validateSearch: (search: Record<string, unknown>): { cpo: string; key: string } => ({ cpo: String(search.cpo ?? ''), key: String(search.key ?? '') }),
+  }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/customer-order/production', component: ProductionListPage }),
+  createRoute({
+    getParentRoute: () => rootRoute, path: '/customer-order/production-details', component: ProductionDetailsPage,
+    validateSearch: (search: Record<string, unknown>): { id: string } => ({ id: String(search.id ?? '') }),
   }),
   createRoute({ getParentRoute: () => rootRoute, path: '/production/plans', component: PlansPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/purchase/compilation', component: CompilationPage }),

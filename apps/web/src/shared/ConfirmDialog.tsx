@@ -13,7 +13,7 @@ import { Button, Callout } from './primitives';
  * what is about to happen (§16).
  */
 export function ConfirmDialog({
-  open, onClose, onConfirm, title, children, confirmLabel = 'Delete',
+  open, onClose, onConfirm, title, children, confirmLabel = 'Delete', dismissLabel = 'Cancel',
   tone = 'warning', busy, error, typeToConfirm,
 }: {
   open: boolean;
@@ -22,6 +22,8 @@ export function ConfirmDialog({
   title: string;
   children: ReactNode;
   confirmLabel?: string;
+  /** The button that changes nothing; name it when the action itself is a cancellation. */
+  dismissLabel?: string;
   tone?: 'warning' | 'primary';
   busy?: boolean;
   error?: string | null;
@@ -84,7 +86,7 @@ export function ConfirmDialog({
               {error && <Callout tone="warn" title="That did not work">{error}</Callout>}
             </div>
             <div className="cf-actions">
-              <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+              <Button variant="ghost" onClick={onClose} disabled={busy}>{dismissLabel}</Button>
               <Button variant="primary" onClick={onConfirm} disabled={busy || !armed}>{busy ? 'Working…' : confirmLabel}</Button>
             </div>
           </motion.div>

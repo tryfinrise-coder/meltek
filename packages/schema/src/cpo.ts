@@ -116,6 +116,8 @@ export const dispatchSchema = z.object({
   vehicle: optional(40),
   driver: optional(80),
   phone: optional(30),
+  /** Where the goods go, written out as it was on the day; empty = the customer's registered address. */
+  shipTo: optional(1500),
   remarks: optional(1000),
   lines: z.array(z.object({
     key: z.string().min(1).max(200),
@@ -128,7 +130,10 @@ export type DispatchData = Omit<DispatchDto, 'lines'> & {
   company?: string | null;
   /** The rate is kept as it was on the day, so a later change to the order does not rewrite what was sent. */
   lines: { key: string; itemId: string; qty: number; rate: number }[];
+  /** A cancelled dispatch stays on record, but its goods are back in stock and pending again. */
+  cancelled?: { at: string; by: string; reason: string } | null;
 };
+export const dispatchCancelSchema = z.object({ reason: text(400, 'Enter the reason for cancelling.') });
 export interface DispatchDoc { id: string; code: string; data: DispatchData; createdAt: string; updatedAt: string; createdBy: string | null }
 
 export interface ScheduleLine { key: string; roNo: string | null; itemId: string; rate: number; schedule: number; lastDelDate: string | null; batchQty: number | null }
@@ -154,10 +159,10 @@ export interface PendencyRow {
 export function cpoPendency(
   cpos: readonly Pick<CpoDoc, 'id' | 'code' | 'data'>[],
   plans: readonly { cpo?: CpoLink | null; qty: number; status: string; produced: number | null }[],
-  dispatches: readonly Pick<DispatchData, 'cpoId' | 'lines'>[] = [],
+  dispatches: readonly Pick<DispatchData, 'cpoId' | 'lines' | 'cancelled'>[] = [],
 ): PendencyRow[] {
   const sent = new Map<string, number>();
-  for (const dispatch of dispatches) for (const row of dispatch.lines) {
+  for (const dispatch of dispatches) if (!dispatch.cancelled) for (const row of dispatch.lines) {
     const id = `${dispatch.cpoId}#${row.key}`;
     sent.set(id, round((sent.get(id) ?? 0) + row.qty));
   }

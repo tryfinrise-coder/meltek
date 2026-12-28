@@ -302,8 +302,8 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
           </div>
         ))}
 
-      {section('Required SFGs', lines.filter(line => byId.get(line.itemId)?.kind === 'sfg'))}
-      {section('Required RMs (BOM × production qty)', lines.filter(line => byId.get(line.itemId)?.kind !== 'sfg'))}
+      {section('Required SFGs / FGs', lines.filter(line => ['sfg', 'fg'].includes(byId.get(line.itemId)?.kind ?? '')))}
+      {section('Required RMs (BOM × production qty)', lines.filter(line => !['sfg', 'fg'].includes(byId.get(line.itemId)?.kind ?? '')))}
 
       {canIssueNow && (
         <div className="st-actions st-actions-left">

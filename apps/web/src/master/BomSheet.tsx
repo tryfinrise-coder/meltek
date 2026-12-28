@@ -62,15 +62,15 @@ export function bomTree(root: MasterRecord, items: MasterRecord[]) {
 }
 
 // A4 at 96 px to the inch: 5 mm margins, 8 mm kept for the page number.
-const MM = 96 / 25.4;
+export const MM = 96 / 25.4;
 const BODY = (297 - 10 - 8) * MM;
 
 /** One piece of the sheet that is never split: a block, or one table row. */
-type Unit = { key: string; table?: string; keepNext?: boolean; render: (key: string) => ReactNode };
-type Table = { cols: number[]; head: ReactNode };
+export type Unit = { key: string; table?: string; keepNext?: boolean; render: (key: string) => ReactNode };
+export type Table = { cols: number[]; head: ReactNode };
 
 /** Units in order; consecutive rows of one table become one table, with its heading repeated on each page. */
-function Flow({ units, tables }: { units: Unit[]; tables: Record<string, Table> }) {
+export function Flow({ units, tables }: { units: Unit[]; tables: Record<string, Table> }) {
   const out: ReactNode[] = [];
   for (let i = 0; i < units.length;) {
     const unit = units[i];

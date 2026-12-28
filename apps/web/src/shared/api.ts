@@ -256,6 +256,7 @@ export const api = {
   updateCpo: (id: string, body: CpoDto) => request<CpoDoc>(`/cpo/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   dispatches: () => request<DispatchDoc[]>('/dispatch'),
   createDispatch: (body: DispatchDto) => request<DispatchDoc>('/dispatch', { method: 'POST', body: JSON.stringify(body) }),
+  cancelDispatch: (id: string, reason: string) => request<DispatchDoc>(`/dispatch/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   cpoStock: (id: string) => request<Record<string, number>>(`/cpo/${id}/stock`),
   deleteCpo: (id: string) => requestVoid(`/cpo/${id}`, { method: 'DELETE' }),
   indents: () => request<InventoryDoc<IndentData>[]>('/inventory/indent'),

@@ -6,12 +6,12 @@ import {
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
+import { Refused, companyFor } from './docs.js';
 import type { Store } from '../store/index.js';
 
 /* shortcut: plans are rows of the generic master table under the private kind 'plan', like GRNs. */
 const PLAN_KIND = 'plan' as unknown as MasterKind;
 
-class Refused extends Error {}
 
 async function getPlan(req: Request, store: Store, id: string): Promise<MasterRecord & { data: PlanData }> {
   const record = await store.getMaster(id);
@@ -54,21 +54,22 @@ export function buildProductionRouter(): Router {
     const body = planSchema.parse(req.body);
     const item = await store.getMaster(body.itemId);
     if (!item || (item.kind !== 'sfg' && item.kind !== 'fg') || !masterInScope(item, companiesOf(req).allowed)) throw new Refused('Choose an SFG or FG item.');
-    // Every plan belongs to the company chosen in the top bar.
-    const { selected: company } = companiesOf(req);
-    if (!company && (await store.listMaster('vertical')).length) throw new Refused('Choose the company you are working for in the top bar first.');
     if (body.customerId && (await store.getMaster(body.customerId))?.kind !== 'customer') throw new Refused('Choose a customer from the Customer master.');
+    // A plan for a customer order belongs to the order's company; any other to the one chosen in the top bar.
+    let company: string | null = null;
     if (body.cpo) {
       const cpo = await store.getMaster(body.cpo.id);
       if (!cpo || (cpo.kind as string) !== 'cpo' || !docInScope(cpo, companiesOf(req).allowed)) throw new Refused('That customer order no longer exists.');
+      company = String(cpo.data.company ?? '') || null;
     }
+    company ??= await companyFor(req, store);
     // The BOM names components by code; turn them into item ids now, so later master edits do not change this plan.
-    const byCode = new Map([...(await store.listMaster('rm')), ...(await store.listMaster('sfg'))].map(record => [record.code, record.id]));
+    const byCode = new Map([...(await store.listMaster('rm')), ...(await store.listMaster('sfg')), ...(await store.listMaster('fg'))].map(record => [record.code, record.id]));
     const components = Array.isArray(item.data.components) ? (item.data.components as { item?: unknown; quantity?: unknown }[]) : [];
     const bom: PlanData['bom'] = [];
     for (const component of components) {
       const id = byCode.get(String(component.item ?? ''));
-      if (!id) throw new Refused(`BOM component ${String(component.item ?? '?')} of ${item.code} is not in the RM or SFG master.`);
+      if (!id) throw new Refused(`BOM component ${String(component.item ?? '?')} of ${item.code} is not in the RM, SFG or FG master.`);
       const existing = bom.find(line => line.itemId === id);
       if (existing) existing.perUnit = round(existing.perUnit + (Number(component.quantity) || 0));
       else bom.push({ itemId: id, perUnit: round(Number(component.quantity) || 0) });

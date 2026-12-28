@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
-import { cpoAllocateSchema, cpoPendency, cpoSchedule, cpoSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
+import { cpoAllocateSchema, cpoPendency, cpoSchedule, cpoSchema, dispatchCancelSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
 import type { Store } from '../store/index.js';
@@ -145,6 +145,22 @@ export function buildCpoRouter(): Router {
     return res.status(201).json(toDoc(record));
   }));
 
+  /** Cancel a dispatch: puts back exactly the stock it took, today, and makes the quantity pending again. The record stays. */
+  r.post('/dispatch/:id/cancel', requirePermission('cpo.dispatch'), refusing(async (req, res) => {
+    const store = store_(req);
+    const { reason } = dispatchCancelSchema.parse(req.body);
+    const record = await store.getMaster(param(req, 'id'));
+    if (!record || record.kind !== DISPATCH_KIND || !docInScope(record, companiesOf(req).allowed)) throw new Refused('That dispatch no longer exists.');
+    if ((record.data as unknown as DispatchData).cancelled) throw new Refused(`${record.code} is already cancelled.`);
+    const now = new Date().toISOString();
+    const taken = (await store.listStockMoves({ refPrefix: record.code! })).filter(move => move.ref === record.code && move.type === 'dispatch');
+    const saved: MasterRecord = { ...record, data: { ...record.data, cancelled: { at: now, by: actorOf(req), reason } }, updatedAt: now };
+    await store.saveMaster([saved]);
+    await store.addStockMoves(taken.map(move => ({ ...move, id: randomUUID(), qty: -move.qty, note: `Dispatch cancelled: ${reason}`, at: now, actor: actorOf(req) })));
+    await audit(store, 'dispatch', record.id, 'cancel', actorOf(req), record.data, saved.data);
+    return res.json(toDoc(saved));
+  }));
+
   r.post('/cpo', requirePermission('cpo.create'), refusing(async (req, res) => {
     const store = store_(req);
     const body = cpoSchema.parse(req.body);
@@ -183,7 +199,7 @@ export function buildCpoRouter(): Router {
   r.delete('/cpo/:id', requirePermission('cpo.delete'), refusing(async (req, res) => {
     const store = store_(req);
     const existing = await getCpo(req, store);
-    if ((await dispatchesOf(store)).some(dispatch => dispatch.cpoId === existing.id)) throw new Refused('Goods were already dispatched on this order, so it cannot be deleted.');
+    if ((await dispatchesOf(store)).some(dispatch => dispatch.cpoId === existing.id && !dispatch.cancelled)) throw new Refused('Goods were already dispatched on this order, so it cannot be deleted. Cancel its dispatches first.');
     await store.deleteMaster(existing.id);
     await audit(store, 'cpo', existing.id, 'delete', actorOf(req), existing.data, null);
     return res.status(204).end();

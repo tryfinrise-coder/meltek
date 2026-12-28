@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cpoPendency, cpoSchema, dispatchSchema } from '@meltek/schema';
+import { cpoPendency, cpoSchema, dispatchCancelSchema, dispatchSchema } from '@meltek/schema';
 
 const base = {
   type: 'single', customerId: 'c1', enquiryNo: 'ENQ-1', poNo: 'PO/77', value: 1000, poDate: '2026-12-20',
@@ -53,6 +53,13 @@ describe('CPO pendency', () => {
     expect(send(80)).toEqual([80, 0, 20]);
     expect(send(100)).toEqual([100, 0, 0]);
     expect(cpoPendency([order], [{ ...made[0]!, produced: 130 }], [{ cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty: 90, rate: 10 }] }])[0]!.allocated).toBe(10);
+  });
+  it('a cancelled dispatch no longer counts as delivered', () => {
+    const order = { id: 'a', code: 'PO-0001', data: cpoSchema.parse(base) };
+    const sent = { cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty: 3, rate: 10 }] };
+    const gone = { ...sent, cancelled: { at: '', by: '', reason: 'wrong qty' } };
+    expect(cpoPendency([order], [], [sent, gone]).map(row => [row.delivered, row.pending])).toEqual([[3, 2]]);
+    expect(dispatchCancelSchema.safeParse({ reason: '  ' }).success).toBe(false);
   });
   it('a dispatch needs a date and at least one quantity above zero, each line once', () => {
     const dto = { cpoId: 'a', date: '2026-12-28', lines: [{ key: '|fg1', qty: 5 }] };

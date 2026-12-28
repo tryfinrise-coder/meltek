@@ -798,10 +798,48 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .cpo-panel > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .cpo-panel > header > svg { width: 17px; height: 17px; flex: none; color: var(--brand); }
 .cpo-panel h4 { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; font-weight: 650; color: var(--text); }
+/* Production Planning: the order line beside the plan, then its components. */
+.plan-top { align-items: stretch; }
+.plan-form { display: flex; flex-direction: column; }
+.plan-body { flex: 1; display: grid; align-content: start; gap: 16px; padding: 14px; }
+.plan-qty { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr); gap: 14px; }
+.plan-dates { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.plan-qty .ux-field > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.plan-qty .ux-field button { font-size: 11.5px; font-weight: 600; color: var(--brand); }
+.plan-qty .ux-field button:hover { text-decoration: underline; }
+.plan-qty .st-in { font-size: 16px; font-weight: 650; }
+.plan-cover { display: grid; align-content: start; gap: 9px; padding: 10px 14px; border-radius: 10px; background: var(--surface-2); font-size: 12px; color: var(--text-2); }
+.plan-cover > span:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.plan-cover b { color: var(--text); }
+.plan-cover .cpo-bar { width: 100%; height: 9px; }
+.plan-cover .cpo-bar i { transition: width .35s cubic-bezier(.2, .8, .2, 1); }
+.plan-cover .cpo-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
+.plan-cover .cpo-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.plan-cover .cpo-legend i { margin: 0; }
+.plan-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface-2) 55%, var(--surface-1)); }
+.plan-foot > span { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-2); }
+.plan-foot svg { width: 16px; height: 16px; flex: none; }
+.plan-foot > span > svg { color: #d97706; } .plan-foot > span > svg.ok { color: #16a34a; }
+.plan-foot > span[data-bad], .plan-foot > span[data-bad] > svg { color: #dc2626; }
+.cpo-panel > .plan-comp .ux-search { flex: 0 1 260px; margin-left: auto; }
+.cpo-panel > .plan-comp .uz-section button { height: 26px; font-size: 12px; }
+.plan-note { margin: 0; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--text-2); }
+@media (max-width: 900px) { .plan-qty { grid-template-columns: repeat(2, minmax(0, 1fr)); } .plan-cover { grid-column: 1 / -1; } .plan-dates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .plan-qty { grid-template-columns: minmax(0, 1fr); } }
+/* Delivery challan, on the BOM's A4 pages. */
+.chal-seller strong { display: block; font-size: 20px; line-height: 1.3; color: #c00; }
+.chal-title { margin: 12px 0 10px; font-size: 17px; font-weight: 700; text-align: center; }
+.chal-info { width: 100%; margin-bottom: 12px; border-collapse: collapse; table-layout: fixed; }
+.chal-info th, .chal-info td { padding: 5px 8px; border: 1px solid #cbd5e1; font-size: 12.5px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.chal-info th { background: #f1f5f9; font-weight: 700; }
+.chal-info:not(.chal-parties) th { width: 17%; }
+.chal-notes { margin: 10px 0 16px; font-size: 12.5px; }
+.chal-gap { height: 60px; }
 /* Dispatch Order: an order's dispatches one under another; the chosen order's facts in the form; the low-stock note. */
 .disp-list { display: grid; gap: 14px; }
 .disp-list > * + * { padding-top: 14px; border-top: 1px dashed var(--line-strong); }
 .disp-list .cpo-main { gap: 0; }
+.disp-acts { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
 .disp-order { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); font-size: 12.5px; color: var(--text-2); }
 .disp-order b { color: var(--text); }
 .disp-short { display: flex; gap: 8px; margin-top: 10px; padding: 9px 11px; border: 1px solid #fcd34d; border-radius: 10px; background: #fffbeb; color: #92400e; font-size: 12.5px; }

@@ -5,7 +5,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChevronRight, HiOutlineClock, HiOutlineCube, HiOutlineCurrencyRupee, HiOutlineDownload, HiOutlineExclamation,
-  HiOutlineInbox, HiOutlineInformationCircle, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTruck, HiX,
+  HiOutlineInbox, HiOutlineInformationCircle, HiOutlinePrinter, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTruck, HiX,
 } from 'react-icons/hi';
 import { DISPATCH_MODES, DISPATCH_MODE_LABEL, cpoSchedule, round, type CpoDoc, type DispatchDoc, type DispatchDto, type MasterRecord, type PendencyRow } from '@meltek/schema';
 import { api } from '../shared/api';
@@ -16,6 +16,7 @@ import { SearchSelect } from '../master/SearchSelect';
 import { Rise } from '../master/ImportDialog';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
+import { ChallanSheet, locationText, registeredText } from './ChallanSheet';
 import { HeadTools, InvHero, Kpi, NoAccess, Tag, day, errorText, fmt, mTh, money, nameOf, stamp, text, today } from './common';
 
 const rupees = (value: number) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -33,7 +34,7 @@ export function DispatchPage() {
   const dispatches = useQuery({ queryKey: ['cpo', 'dispatch'], queryFn: api.dispatches, enabled: canView });
   const orders = useQuery({ queryKey: ['cpo'], queryFn: api.cpos, enabled: canView });
   const rows = useQuery({ queryKey: ['cpo', 'pendency'], queryFn: api.cpoPendency, enabled: canView });
-  const masters = useQueries({ queries: (['fg', 'sfg', 'customer'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView })) });
+  const masters = useQueries({ queries: (['fg', 'sfg', 'customer', 'vertical'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView })) });
   const byId = useMemo(() => new Map(masters.flatMap(query => query.data ?? []).map(record => [record.id, record])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     masters.map(query => query.data));
@@ -42,6 +43,14 @@ export function DispatchPage() {
   const [open, setOpen] = useState<string | null>(null);
   // The order to start the form with; '' = none chosen yet, null = closed.
   const [creating, setCreating] = useState<string | null>(asked || null);
+  const [printing, setPrinting] = useState<{ dispatch: DispatchDoc; order: CpoDoc } | null>(null);
+  const [cancelling, setCancelling] = useState<DispatchDoc | null>(null);
+  const [reason, setReason] = useState('');
+  const qc = useQueryClient();
+  const cancel = useMutation({
+    mutationFn: () => api.cancelDispatch(cancelling!.id, reason),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['cpo'] }); void qc.invalidateQueries({ queryKey: ['stock'] }); setCancelling(null); },
+  });
   if (!canView) return <NoAccess page="Dispatch Order" />;
 
   const linesOf = new Map<string, PendencyRow[]>();
@@ -53,8 +62,9 @@ export function DispatchPage() {
   const list = (orders.data ?? []).filter(order => sentOf.has(order.id)).map(order => {
     const lines = linesOf.get(order.id) ?? [];
     const sent = sentOf.get(order.id)!;
-    return { order, sent, lines, status: (lines.some(row => left(row) > 0) ? 'pending' : 'done') as Status,
-      items: new Set(sent.flatMap(dispatch => dispatch.data.lines.map(line => line.itemId))).size,
+    const live = sent.filter(dispatch => !dispatch.data.cancelled);
+    return { order, sent, live, lines, status: (lines.some(row => left(row) > 0) ? 'pending' : 'done') as Status,
+      items: new Set(live.flatMap(dispatch => dispatch.data.lines.map(line => line.itemId))).size,
       schedule: round(lines.reduce((sum, row) => sum + row.schedule, 0)), delivered: round(lines.reduce((sum, row) => sum + row.delivered, 0)) };
   }).sort((a, b) => b.sent[0]!.createdAt.localeCompare(a.sent[0]!.createdAt));
   const needle = search.trim().toLowerCase();
@@ -62,7 +72,8 @@ export function DispatchPage() {
     || `${order.code} ${order.data.poNo} ${customer(order)} ${sent.map(({ code, data }) => `${code} ${data.vehicle ?? ''} ${data.invoiceNo ?? ''}`).join(' ')}`.toLowerCase().includes(needle));
   const shown = found.filter(entry => !status || entry.status === status);
   const count = (which: Status) => found.filter(entry => entry.status === which).length;
-  const all = dispatches.data ?? [];
+  // Cancelled ones stay in the list but count nowhere.
+  const all = (dispatches.data ?? []).filter(dispatch => !dispatch.data.cancelled);
   const thisMonth = all.filter(dispatch => dispatch.data.date.slice(0, 7) === today().slice(0, 7));
   const waiting = (orders.data ?? []).filter(order => !sentOf.has(order.id) && (linesOf.get(order.id) ?? []).some(row => left(row) > 0)).length;
   const loading = dispatches.isLoading || orders.isLoading || rows.isLoading;
@@ -70,12 +81,12 @@ export function DispatchPage() {
 
   const exportExcel = () => saveWorkbook(`Meltek_dispatch_orders_${today()}.xlsx`, [{
     name: 'Dispatch orders',
-    columns: [{ header: '#', kind: 'number', width: 6 }, { header: 'Dispatch Order No.', width: 18 }, { header: 'Dispatch Date', width: 14 }, { header: 'POR No.', width: 12 }, { header: 'RO No.', width: 14 }, { header: 'Customer Name', width: 36 },
+    columns: [{ header: '#', kind: 'number', width: 6 }, { header: 'Dispatch Order No.', width: 18 }, { header: 'Status', width: 12 }, { header: 'Dispatch Date', width: 14 }, { header: 'POR No.', width: 12 }, { header: 'RO No.', width: 14 }, { header: 'Customer Name', width: 36 },
       { header: 'Invoice No.', width: 18 }, { header: 'Mode', width: 16 }, { header: 'Vehicle', width: 16 }, { header: 'Driver', width: 18 }, { header: 'Item Code', width: 12 }, { header: 'Item Name', width: 50 },
-      { header: 'Dispatch Qty', kind: 'number', width: 12 }, { header: 'Rate/Unit', kind: 'number', width: 12 }, { header: 'Total Value', kind: 'number', width: 14 }, { header: 'Remarks', width: 30 }, { header: 'Created At', width: 22 }, { header: 'Created By', width: 26 }],
+      { header: 'Dispatch Qty', kind: 'number', width: 12 }, { header: 'Rate/Unit', kind: 'number', width: 12 }, { header: 'Total Value', kind: 'number', width: 14 }, { header: 'Remarks', width: 30 }, { header: 'Created At', width: 22 }, { header: 'Created By', width: 26 }, { header: 'Cancel Reason', width: 30 }],
     rows: shown.flatMap(({ order, sent }) => sent.flatMap(dispatch => dispatch.data.lines.map(line => ({ order, dispatch, line })))).map(({ order, dispatch: { code, data, createdAt, createdBy }, line }, i) => [
-      i + 1, code, day(data.date), order.code, line.key.slice(0, line.key.lastIndexOf('|')), customer(order), data.invoiceNo ?? '', data.mode ? DISPATCH_MODE_LABEL[data.mode] : '', data.vehicle ?? '', data.driver ?? '',
-      byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)), line.qty, line.rate, round(line.qty * line.rate), data.remarks ?? '', stamp(createdAt), createdBy ?? '']),
+      i + 1, code, data.cancelled ? 'Cancelled' : 'Dispatched', day(data.date), order.code, line.key.slice(0, line.key.lastIndexOf('|')), customer(order), data.invoiceNo ?? '', data.mode ? DISPATCH_MODE_LABEL[data.mode] : '', data.vehicle ?? '', data.driver ?? '',
+      byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)), line.qty, line.rate, round(line.qty * line.rate), data.remarks ?? '', stamp(createdAt), createdBy ?? '', data.cancelled?.reason ?? '']),
   }]);
 
   return (
@@ -86,7 +97,7 @@ export function DispatchPage() {
         <Kpi label="Dispatches" value={all.length} foot="Deliveries sent" icon={HiOutlineTruck} />
         <Kpi label="Qty sent" tone="hold" value={round(all.reduce((sum, dispatch) => sum + qtyOf(dispatch), 0))} format={fmt} foot="Total pieces" icon={HiOutlineCube} />
         <Kpi label="Fully sent" tone="ok" value={list.filter(entry => entry.status === 'done').length} foot="Completed orders" icon={HiOutlineCheckCircle} />
-        <Kpi label="Pending PORs" tone="warn" value={list.filter(entry => entry.status === 'pending').length} foot="Partly sent" icon={HiOutlineClock} />
+        <Kpi label="Pending PORs" tone="warn" value={list.filter(entry => entry.status === 'pending').length} foot="Still to finish" icon={HiOutlineClock} />
         <Kpi label="Not started" tone="hold" value={waiting} foot="Nothing sent yet" icon={HiOutlineInbox} />
         <Kpi label="Value sent" tone="ok" value={all.reduce((sum, dispatch) => sum + valueOf(dispatch), 0)} format={money} foot="Basic amount sent" icon={HiOutlineCurrencyRupee} />
         <Kpi label="This month" value={thisMonth.length} foot={`${money(thisMonth.reduce((sum, dispatch) => sum + valueOf(dispatch), 0))} in value`} icon={HiOutlineCalendar} />
@@ -114,7 +125,7 @@ export function DispatchPage() {
                 {mTh('Last Dispatch')}{mTh('Delivered')}{mTh('Status')}{canDispatch && mTh('Action', 'm-actions')}
               </tr></thead>
               <tbody>
-                {shown.map(({ order, sent, lines, items, schedule, delivered, status: state }, i) => {
+                {shown.map(({ order, sent, live, lines, items, schedule, delivered, status: state }, i) => {
                   const share = schedule > 0 ? Math.min(100, Math.floor((delivered / schedule) * 100)) : 100;
                   return (
                     <Fragment key={order.id}>
@@ -125,14 +136,15 @@ export function DispatchPage() {
                         <td className="num whitespace-nowrap"><b>{order.code}</b></td>
                         <td className="wrap">{customer(order)}</td>
                         <td className="whitespace-nowrap">{order.data.poNo}</td>
-                        <td className="right num"><b>{sent.length}</b></td>
+                        <td className="right num"><b>{live.length}</b></td>
                         <td className="right num">{items}</td>
-                        <td className="whitespace-nowrap">{day(sent.reduce((last, dispatch) => (dispatch.data.date > last ? dispatch.data.date : last), ''))}</td>
+                        <td className="whitespace-nowrap">{day(live.reduce((last, dispatch) => (dispatch.data.date > last ? dispatch.data.date : last), ''))}</td>
                         <td><span className="cpo-cover" title={`${fmt(delivered)} of ${fmt(schedule)} delivered`}><span className="cpo-bar" role="img" aria-label={`${share}% delivered`}><i className="d" style={{ width: `${share}%` }} /></span><small className="num">{share}%</small></span></td>
                         <td className="whitespace-nowrap"><Tag tone={state === 'done' ? 'completed' : 'pending'}>{state === 'done' ? 'Fully Dispatched' : 'Pending'}</Tag></td>
                         {canDispatch && <td className="m-actions">{state === 'pending' && <button type="button" className="ux-tool cpo-plan" title="Dispatch what is left" aria-label={`Dispatch more of ${order.code}`} onClick={() => setCreating(order.id)}><HiOutlineTruck aria-hidden="true" />Dispatch</button>}</td>}
                       </tr>
-                      {open === order.id && <tr className="cpo-detail"><td colSpan={11}><div className="disp-list">{sent.map(dispatch => <DispatchDetail key={dispatch.id} dispatch={dispatch} order={order} byId={byId} lines={lines} />)}</div></td></tr>}
+                      {open === order.id && <tr className="cpo-detail"><td colSpan={11}><div className="disp-list">{sent.map(dispatch => <DispatchDetail key={dispatch.id} dispatch={dispatch} order={order} byId={byId} lines={lines}
+                        onPrint={() => setPrinting({ dispatch, order })} onCancel={canDispatch ? () => { cancel.reset(); setReason(''); setCancelling(dispatch); } : undefined} />)}</div></td></tr>}
                     </Fragment>
                   );
                 })}
@@ -149,7 +161,7 @@ export function DispatchPage() {
             )}
           </div>
           {shown.length > 0 && <div className="master-foot"><span>Showing <strong className="num">{shown.length}</strong> of <strong className="num">{list.length}</strong> orders</span>
-            <span>Value shown <strong className="num">{money(shown.flatMap(entry => entry.sent).reduce((sum, dispatch) => sum + valueOf(dispatch), 0))}</strong></span></div>}
+            <span>Value shown <strong className="num">{money(shown.flatMap(entry => entry.live).reduce((sum, dispatch) => sum + valueOf(dispatch), 0))}</strong></span></div>}
           </>
         )}
       </section>
@@ -157,12 +169,18 @@ export function DispatchPage() {
         <DispatchForm key="form" start={creating} orders={orders.data ?? []} linesOf={linesOf} byId={byId}
           onClose={saved => { setCreating(null); if (saved) setOpen(saved); if (asked) void navigate({ to: '/customer-order/dispatch', search: {}, replace: true }); }} />
       )}</AnimatePresence>
+      {printing && <ChallanSheet {...printing} byId={byId} company={masters[3]!.data?.find(record => record.data.name === printing.dispatch.data.company)} onClose={() => setPrinting(null)} />}
+      <ConfirmDialog open={Boolean(cancelling)} onClose={() => setCancelling(null)} title={`Cancel ${cancelling?.code ?? ''}?`} confirmLabel="Cancel dispatch" dismissLabel="Keep it" busy={cancel.isPending}
+        error={cancel.error && (reason.trim() ? errorText(cancel.error) : 'Enter the reason for cancelling.')} onConfirm={() => cancel.mutate()}>
+        <p><strong>{fmt(round(cancelling ? qtyOf(cancelling) : 0))}</strong> goes back into stock today and is pending on the order again. The dispatch stays on record as cancelled; this cannot be undone.</p>
+        <label className="ux-field text-left"><span>Reason<em className="text-[var(--brand)]"> *</em></span><input className="st-in" maxLength={400} placeholder="e.g. wrong quantity entered" value={reason} onChange={event => setReason(event.target.value)} /></label>
+      </ConfirmDialog>
     </div>
   );
 }
 
 /** One dispatch: how it went, beside what was on it. */
-function DispatchDetail({ dispatch, order, byId, lines }: { dispatch: DispatchDoc; order: CpoDoc; byId: Map<string, MasterRecord>; lines: PendencyRow[] }) {
+function DispatchDetail({ dispatch, order, byId, lines, onPrint, onCancel }: { dispatch: DispatchDoc; order: CpoDoc; byId: Map<string, MasterRecord>; lines: PendencyRow[]; onPrint: () => void; onCancel?: () => void }) {
   const { data } = dispatch;
   const schedule = cpoSchedule(order.data);
   const fact = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value || '—'}</dd></div>;
@@ -170,11 +188,17 @@ function DispatchDetail({ dispatch, order, byId, lines }: { dispatch: DispatchDo
   return (
     <div className="cpo-detail-in">
       <section className="cpo-panel cpo-side">
-        <header><HiOutlineTruck aria-hidden="true" /><h4>{dispatch.code}</h4><Tag tone="completed">Dispatched</Tag></header>
+        <header><HiOutlineTruck aria-hidden="true" /><h4>{dispatch.code}</h4><Tag tone={data.cancelled ? 'cancelled' : 'completed'}>{data.cancelled ? 'Cancelled' : 'Dispatched'}</Tag></header>
         <dl className="cpo-facts">
           {fact('Dispatch Date', day(data.date))}{fact('Invoice No.', data.invoiceNo)}{fact('Mode', data.mode && DISPATCH_MODE_LABEL[data.mode])}{fact('Vehicle', data.vehicle)}
           {fact('Driver', data.driver)}{fact('Driver Phone', data.phone)}{fact('Remarks', data.remarks)}{fact('Created At', stamp(dispatch.createdAt))}{fact('Created By', dispatch.createdBy)}
+          {data.shipTo && fact('Ship To', <span className="whitespace-pre-line">{data.shipTo}</span>)}
+          {data.cancelled && <>{fact('Cancelled At', stamp(data.cancelled.at))}{fact('Cancelled By', data.cancelled.by)}{fact('Reason', data.cancelled.reason)}</>}
         </dl>
+        <div className="disp-acts">
+          <button type="button" className="m-btn" onClick={onPrint}><HiOutlinePrinter aria-hidden="true" />Challan</button>
+          {onCancel && !data.cancelled && <button type="button" className="m-btn quiet" onClick={onCancel}><HiX aria-hidden="true" />Cancel dispatch</button>}
+        </div>
       </section>
       <section className="cpo-panel cpo-main">
         <header><HiOutlineCube aria-hidden="true" /><h4>Items dispatched<span className="m-count">{data.lines.length}</span></h4>
@@ -214,6 +238,8 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
   const [cpoId, setCpoId] = useState(first?.id ?? '');
   const [form, setForm] = useState({ date: today(), invoiceNo: '', mode: '', vehicle: '', driver: '', phone: '', remarks: '' });
   const [qty, setQty] = useState<Record<string, string>>({});
+  // null = not chosen yet, '' = the customer's registered address.
+  const [shipTo, setShipTo] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'save' | 'leave' | null>(null);
   const customers = [...new Set(openOrders.map(order => order.data.customerId))].map(id => ({ value: id, label: text(byId.get(id)?.data.name) || 'Customer no longer exists' })).sort((a, b) => a.label.localeCompare(b.label));
   const choices = openOrders.filter(order => order.data.customerId === customerId);
@@ -228,13 +254,17 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
   const value = chosen.reduce((sum, line) => sum + typed(line.key) * line.rate, 0);
   // Items asked for beyond what is in the store: allowed, but said out loud.
   const short = [...new Set(chosen.map(line => line.itemId))].filter(id => stock.data && round(chosen.filter(line => line.itemId === id).reduce((sum, line) => sum + typed(line.key), 0)) > (stock.data[id] ?? 0));
+  const buyer = byId.get(customerId);
+  const places = [...new Set((Array.isArray(buyer?.data.deliveryLocations) ? buyer.data.deliveryLocations as Record<string, unknown>[] : []).map(locationText).filter(Boolean))];
+  // One location is the answer; with several, someone has to say which.
+  const ship = shipTo ?? (places.length === 1 ? places[0]! : places.length ? null : '');
   const chooseOrder = (id: string) => { setCpoId(id); setQty({}); };
-  const chooseCustomer = (id: string) => { setCustomerId(id); const own = openOrders.filter(entry => entry.data.customerId === id); chooseOrder(own.length === 1 ? own[0]!.id : ''); };
+  const chooseCustomer = (id: string) => { setCustomerId(id); setShipTo(null); const own = openOrders.filter(entry => entry.data.customerId === id); chooseOrder(own.length === 1 ? own[0]!.id : ''); };
   const dirty = chosen.length > 0 || Object.entries(form).some(([key, entry]) => key !== 'date' && entry);
 
   const save = useMutation({
     mutationFn: () => api.createDispatch({
-      cpoId, date: form.date, invoiceNo: form.invoiceNo || null, mode: (form.mode || null) as DispatchDto['mode'], vehicle: form.vehicle || null, driver: form.driver || null, phone: form.phone || null,
+      cpoId, date: form.date, invoiceNo: form.invoiceNo || null, mode: (form.mode || null) as DispatchDto['mode'], vehicle: form.vehicle || null, driver: form.driver || null, phone: form.phone || null, shipTo: ship || null,
       remarks: form.remarks || null, lines: chosen.map(line => ({ key: line.key, qty: typed(line.key) })),
     }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['cpo'] }); void qc.invalidateQueries({ queryKey: ['stock'] }); onClose(cpoId); },
@@ -256,7 +286,7 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
   const field = (label: string, key: keyof typeof form, max: number, placeholder: string, type = 'text') => (
     <label className="ux-field"><span>{label}</span><input className="st-in" type={type} maxLength={max} placeholder={placeholder} value={form[key]} onChange={event => setForm({ ...form, [key]: event.target.value })} /></label>
   );
-  const missing = !customerId ? 'Choose the customer.' : !order ? 'Choose the purchase order.' : !form.date ? 'Enter the dispatch date.' : wrong ? 'A quantity is more than what is pending.' : !chosen.length ? 'Enter a dispatch quantity on at least one item.' : '';
+  const missing = !customerId ? 'Choose the customer.' : !order ? 'Choose the purchase order.' : !form.date ? 'Enter the dispatch date.' : ship === null ? 'Choose where the goods go (Ship To).' : wrong ? 'A quantity is more than what is pending.' : !chosen.length ? 'Enter a dispatch quantity on at least one item.' : '';
 
   return (
     <motion.div className="m-import-backdrop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18 }}
@@ -288,6 +318,9 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
             <label className="ux-field"><span>Dispatch Mode</span><select className="st-in" value={form.mode} onChange={event => setForm({ ...form, mode: event.target.value })}>
               <option value="">Select Mode</option>{DISPATCH_MODES.map(mode => <option key={mode} value={mode}>{DISPATCH_MODE_LABEL[mode]}</option>)}</select></label>
             {field('Vehicle Number', 'vehicle', 40, 'Enter vehicle number')}{field('Driver Name', 'driver', 80, 'Enter driver name')}{field('Driver Phone', 'phone', 30, 'Enter driver phone', 'tel')}
+            {places.length > 0 && <label className="ux-field cpo-wide"><span>Ship To<em className="text-[var(--brand)]"> *</em></span><select className="st-in" value={ship ?? '?'} onChange={event => setShipTo(event.target.value)}>
+              {ship === null && <option value="?" disabled>Select delivery location</option>}
+              {places.map(place => <option key={place} value={place}>{place.replace(/\n/g, ', ')}</option>)}<option value="">Registered address: {registeredText(buyer).split('\n').slice(1).join(', ')}</option></select></label>}
             <label className="ux-field cpo-wide"><span>Remarks</span><textarea className="st-in" rows={2} maxLength={1000} placeholder="Enter any remarks or special instructions" value={form.remarks} onChange={event => setForm({ ...form, remarks: event.target.value })} /></label>
           </div>)}
           {order && sec(HiOutlineCube, <>Items<span className="m-count">{schedule.length}</span></>, <div className="overflow-x-auto">
@@ -323,7 +356,7 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
         </footer>
       </motion.div>
       <ConfirmDialog open={confirm === 'save'} onClose={() => setConfirm(null)} tone="primary" confirmLabel="Save & Dispatch" busy={save.isPending} title={`Dispatch against ${order?.code ?? ''}?`} onConfirm={() => save.mutate()}>
-        <p><strong>{fmt(total)}</strong> in {chosen.length} item{chosen.length === 1 ? '' : 's'}, worth <strong>{rupees(value)}</strong>, will be marked as sent and taken out of stock. A saved dispatch cannot be changed.</p>
+        <p><strong>{fmt(total)}</strong> in {chosen.length} item{chosen.length === 1 ? '' : 's'}, worth <strong>{rupees(value)}</strong>, will be marked as sent and taken out of stock. A saved dispatch cannot be edited, only cancelled.</p>
         {short.length > 0 && <p className="disp-short"><HiOutlineExclamation aria-hidden="true" /><span>There is less in stock than you are sending of {short.map(id => byId.get(id)?.code).join(', ')}. Stock will go below zero.</span></p>}
       </ConfirmDialog>
       <ConfirmDialog open={confirm === 'leave'} onClose={() => setConfirm(null)} title="Discard this dispatch?" confirmLabel="Discard" onConfirm={() => { setConfirm(null); onClose(); }}>

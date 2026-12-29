@@ -18,8 +18,8 @@ function Found({ text, words }: { text: string; words: string[] }) {
 
 /** A dropdown you can type in to narrow the choices. The list floats above the page so a scrolling form cannot clip it.
  * With `note` the list is wide, one line per choice, with the note and the count on top. */
-export function SearchSelect({ id, label, value, options, onChange, className = '', note }: {
-  id?: string; label?: string; value: string; options: Choice[]; onChange: (value: string) => void; className?: string; note?: string;
+export function SearchSelect({ id, label, value, options, onChange, className = '', note, empty = 'Nothing left to choose.' }: {
+  id?: string; label?: string; value: string; options: Choice[]; onChange: (value: string) => void; className?: string; note?: string; empty?: string;
 }) {
   const listId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -98,7 +98,7 @@ export function SearchSelect({ id, label, value, options, onChange, className = 
               </>}{option.value === value && <HiCheck aria-hidden="true" />}
             </li>
           ))}
-          {shown.length === 0 && <li className="m-combo-none" role="presentation">{query ? <>Nothing matches “{query}”.</> : 'Nothing left to choose.'}</li>}
+          {shown.length === 0 && <li className="m-combo-none" role="presentation">{query ? <>Nothing matches “{query}”.</> : empty}</li>}
           {matches.length > SHOWN && <li className="m-combo-none" role="presentation">Showing {SHOWN} of {matches.length}. Type more to narrow it down.</li>}
         </ul>, document.body,
       )}

@@ -317,12 +317,25 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const [release, setRelease] = useState<{ index: number | null; ro: Release } | null>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
-  // The customer's own items (Customer master, Items Mapping); a customer with none can order anything.
+  // Only the customer's own items can be ordered (Customer master, Items Mapping).
   const customer = (customers.data ?? []).find(record => record.id === form.customerId);
-  const mapped = new Set((Array.isArray(customer?.data.items) ? customer.data.items as { item?: unknown }[] : []).map(row => text(row.item)));
-  const linked = itemOptions.filter(option => mapped.has(option.code));
-  const choices = linked.length ? linked : itemOptions;
-  const itemNote = !customer ? 'All items. Choose the customer first to see only theirs.' : linked.length ? `Items linked to ${text(customer.data.name)}` : `No items linked to ${text(customer.data.name)}, showing all`;
+  const linkedTo = (record: MasterRecord | undefined) => {
+    const mapped = new Set((Array.isArray(record?.data.items) ? record.data.items as { item?: unknown }[] : []).map(row => text(row.item)));
+    return itemOptions.filter(option => mapped.has(option.code));
+  };
+  const linked = linkedTo(customer);
+  const itemNote = !customer ? 'Choose the customer first' : linked.length ? `Items linked to ${text(customer.data.name)}` : `No items linked to ${text(customer.data.name)}`;
+  const itemEmpty = !customer ? 'The items linked to that customer will show here.' : linked.length ? 'Every linked item is already on this order.' : 'Link items to this customer in Customer Master, under Items Mapping.';
+  // Another customer drops only the items not linked to them.
+  const setCustomer = (customerId: string) => {
+    if (!customerId || customerId === form.customerId) return set({ customerId });
+    const ok = new Set(linkedTo((customers.data ?? []).find(record => record.id === customerId)).map(option => option.value));
+    set({
+      customerId, lines: form.lines.map(row => (ok.has(row.itemId) ? row : { ...row, itemId: '' })),
+      releases: form.releases.map(ro => ({ ...ro, lines: ro.lines.filter(row => ok.has(row.itemId)) })).filter(ro => ro.lines.length > 0),
+    });
+    setRelease(null);
+  };
   const setLine = (index: number, patch: Partial<Line>) => set({ lines: form.lines.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
   const pick = (name: string) => {
     // Changing the company drops only what the new one cannot use.
@@ -410,7 +423,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
         <div className="m-record-body st-form flex flex-col gap-3">
       {sec(HiOutlineInformationCircle, 'Order details', <div className="cpo-grid">
         <div className="ux-field cpo-wide"><span>Customer Name<em className="text-[var(--brand)]"> *</em></span>
-          <SearchSelect label="Customer Name" value={form.customerId} options={customerOptions} onChange={customerId => set({ customerId })} /></div>
+          <SearchSelect label="Customer Name" value={form.customerId} options={customerOptions} onChange={setCustomer} /></div>
         {field('Enquiry Registration No', 'enquiryNo')}
         {field(rc ? 'RC No.' : 'PO No.', 'poNo')}
         {field(rc ? 'RC Value' : 'PO Basic Amount', 'value', { type: 'number', before: '₹' })}
@@ -441,8 +454,8 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
               );
               return (
                 <tr key={index}>
-                  <td><SearchSelect label={`Item, row ${index + 1}`} value={row.itemId} note={itemNote}
-                    options={itemOptions.filter(option => option.value === row.itemId || (choices.includes(option) && !form.lines.some(other => other.itemId === option.value)))}
+                  <td><SearchSelect label={`Item, row ${index + 1}`} value={row.itemId} note={itemNote} empty={itemEmpty}
+                    options={itemOptions.filter(option => option.value === row.itemId || (linked.includes(option) && !form.lines.some(other => other.itemId === option.value)))}
                     onChange={itemId => setLine(index, { itemId })} /></td>
                   {cell('rate', 'Rate per unit')}
                   <td><select className="st-in" aria-label={`Sales category, row ${index + 1}`} value={row.salesCategory} onChange={event => setLine(index, { salesCategory: event.target.value })}>

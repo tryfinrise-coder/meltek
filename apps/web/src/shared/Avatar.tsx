@@ -44,3 +44,7 @@ export function Avatar({ size = 30 }: { size?: number }) {
     </svg>
   );
 }
+
+/** The letters and colour of a person's circle (.ux-avatar). */
+export const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]!.toUpperCase()).join('') || '?';
+export const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);

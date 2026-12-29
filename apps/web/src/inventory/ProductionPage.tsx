@@ -93,7 +93,7 @@ function PlanTable({ plans, loading, byId, customerName, onOpen, action }: {
               {shown.map(plan => {
                 const item = byId.get(plan.data.itemId);
                 return (
-                  <tr key={plan.id} onClick={() => onOpen(plan)}>
+                  <tr key={plan.id} className="cursor-pointer" onClick={() => onOpen(plan)}>
                     <td className="num"><b>{plan.code}</b><small className="st-dim block">{plan.data.issueCode}</small></td>
                     <td>{plan.data.jobOrder ? <><b className="num">{plan.data.jobOrder.code}</b><small className="st-dim block">{JOB_ORDER_TYPE_LABEL[plan.data.jobOrder.type]}</small></> : <Tag tone="scrap">Not created</Tag>}</td>
                     <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · {plan.data.itemKind.toUpperCase()}</small></span></td>

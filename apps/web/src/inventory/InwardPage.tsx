@@ -77,7 +77,7 @@ export function InwardPage() {
               <thead><tr>{th('at', 'Received')}{th('code', 'GRN no.')}{th('type', 'Type')}{th('vendor', 'Supplier')}{th('invoice', 'Invoice')}{th('po', 'PO no.')}{th('items', 'Items', 'r')}{th('value', 'Value', 'r')}{th('iqc', 'IQC')}</tr></thead>
               <tbody>
                 {sorted.map(grn => (
-                  <tr key={grn.id} onClick={() => setOpen(grn)}>
+                  <tr key={grn.id} className="cursor-pointer" onClick={() => setOpen(grn)}>
                     <td className="st-dim">{when(grn.createdAt)}</td>
                     <td className="num"><b>{grn.code}</b></td>
                     <td>{GRN_TYPE_LABEL[grn.data.type]}</td>
@@ -339,7 +339,7 @@ export function IqcPage() {
               <thead><tr><th>Received</th><th>GRN no.</th><th>Type</th><th>Supplier</th><th>Invoice</th><th className="r">Items to inspect</th><th>Status</th><th>Inspected</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {shown.map(grn => (
-                  <tr key={grn.id} onClick={() => setOpen(grn)}>
+                  <tr key={grn.id} className="cursor-pointer" onClick={() => setOpen(grn)}>
                     <td className="st-dim">{when(grn.createdAt)}</td>
                     <td className="num"><b>{grn.code}</b></td>
                     <td>{GRN_TYPE_LABEL[grn.data.type]}</td>

@@ -242,7 +242,7 @@ function PoTable({ rows, filters, byStatus, onOpen }: { rows: PoRow[]; filters: 
           <thead><tr>{th('created', 'Created')}{th('enquiry', 'Enquiry')}{th('po', 'PO no.')}{th('vendor', 'Vendor')}{th('due', 'Delivery by')}{th('items', 'Items', 'r')}{th('total', 'Total', 'r')}{th('status', 'Status')}</tr></thead>
           <tbody>
             {sorted.map(row => (
-              <tr key={row.po.id} onClick={() => onOpen(row)}>
+              <tr key={row.po.id} className="cursor-pointer" onClick={() => onOpen(row)}>
                 <td className="st-dim">{when(row.po.createdAt)}</td>
                 <td className="num">{row.po.data.enquiryNo}</td>
                 <td className="num"><b>{row.po.code}</b></td>

@@ -302,7 +302,7 @@ function Register({ items, rows, loading, onOpen }: {
             <tbody>
               {sorted.slice(0, limit).map(item => {
                 return (
-                  <tr key={item.id} onClick={() => onOpen(item)} title="Open this item's stock movements">
+                  <tr key={item.id} className="cursor-pointer" onClick={() => onOpen(item)} title="Open this item's stock movements">
                     <td className="st-stick">
                       <span className="st-item">
                         <span className="st-code">{item.code}</span><b>{nameOf(item)}</b>{item.data.description ? <small>{text(item.data.description)}</small> : null}
@@ -429,7 +429,7 @@ function History({ byId, onOpen }: { byId: Map<string, MasterRecord>; onOpen: (i
               {counts.map(({ ref, list, first }) => {
                 const item = byId.get(first.itemId)!;
                 return (
-                  <tr key={ref} onClick={() => onOpen(item)}>
+                  <tr key={ref} className="cursor-pointer" onClick={() => onOpen(item)}>
                     <td className="num"><b>{ref}</b></td>
                     <td><span className="st-item"><b>{nameOf(item)}</b><small>{item.code}</small></span></td>
                     <td><span className={`st-tag ${first.type}`}>{first.type === 'opening' ? 'Opening' : 'Count'}</span></td>

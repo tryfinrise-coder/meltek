@@ -43,7 +43,8 @@ export function buildCpoRouter(): Router {
   r.get('/cpo', requirePermission('cpo.view'), wrap(async (req, res) => {
     const { scope } = companiesOf(req);
     const list = (await store_(req).listMaster(CPO_KIND)).filter(record => docInScope(record, scope));
-    res.json(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(toDoc));
+    const names = new Map((await store_(req).listUsers()).map(user => [user.email.toLowerCase(), user.name]));
+    res.json(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(record => ({ ...toDoc(record), createdByName: names.get(record.createdBy?.toLowerCase() ?? '') })));
   }));
 
   /** CPO Pendency: per order item (per release order item for a rate contract), scheduled against what production covers. */

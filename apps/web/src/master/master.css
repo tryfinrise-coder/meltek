@@ -366,6 +366,22 @@ button.m-status:hover:not(:disabled) { background: color-mix(in srgb, var(--tone
 .m-combo-list li[aria-selected='true'] { font-weight: 600; color: var(--brand); }
 .m-combo-list li svg { width: 15px; height: 15px; flex: none; }
 .m-combo-list .m-combo-none { cursor: default; color: var(--text-3); font-size: 12px; }
+/* The wide list: code, name on one line, type; what the list holds stays on top while it scrolls. */
+.m-combo-list.wide { padding: 0 6px 6px; border-radius: 14px; scroll-padding-top: 42px; box-shadow: 0 24px 56px -16px rgba(16, 24, 40, .42); }
+.m-combo-list.wide li { gap: 10px; min-height: 36px; padding: 4px 10px; transition: background .12s ease; }
+.m-combo-list.wide li + li:not(.m-combo-none) { margin-top: 1px; }
+.m-combo-list.wide li[data-active='true'] { box-shadow: inset 3px 0 0 var(--brand); }
+.m-combo-list.wide .m-code { flex: none; min-width: 66px; text-align: center; }
+.m-combo-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-combo-list.wide .m-chip { flex: none; font-size: 10.5px; font-weight: 700; color: #1d4ed8; background: color-mix(in srgb, #1d4ed8 9%, var(--surface-1)); border-color: transparent; }
+.m-combo-list.wide .m-chip[data-tag='FG'] { color: #15803d; background: color-mix(in srgb, #16a34a 11%, var(--surface-1)); }
+:root[data-theme='dark'] .m-combo-list.wide .m-chip { color: #93c5fd; }
+:root[data-theme='dark'] .m-combo-list.wide .m-chip[data-tag='FG'] { color: #86efac; }
+.m-combo-list mark { padding: 0; border-radius: 3px; color: inherit; font-weight: 700; background: color-mix(in srgb, #f59e0b 34%, transparent); }
+.m-combo-list.wide .m-combo-head { position: sticky; top: 0; z-index: 1; min-height: 36px; margin: 0 -6px 4px; padding: 6px 16px; border-radius: 0; cursor: default;
+  background: var(--surface-2); border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 11.5px; font-weight: 600; }
+.m-combo-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-combo-head b { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--brand-wash); color: var(--brand); font-size: 11px; }
 @media (prefers-reduced-motion: reduce) { .m-combo-list { animation: none; } }
 
 /* ── filter panel ── */

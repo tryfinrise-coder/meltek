@@ -90,7 +90,7 @@ export type CpoData = Omit<CpoDto, 'poFiles' | 'tsFiles' | 'releases'> & {
   /** Made-to-stock quantity set aside for an order line (Allocate from Stock on Production Planning). */
   allocations?: { key: string; itemId: string; qty: number; at: string; by: string }[];
 };
-export interface CpoDoc { id: string; code: string; data: CpoData; createdAt: string; updatedAt: string; createdBy: string | null }
+export interface CpoDoc { id: string; code: string; data: CpoData; createdAt: string; updatedAt: string; createdBy: string | null; createdByName?: string }
 
 /** Which part of an order a production plan is made for: the order, and the item (with its release order for a rate contract). */
 export interface CpoLink { id: string; key: string }

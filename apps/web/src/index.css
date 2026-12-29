@@ -132,6 +132,8 @@
 }
 
 @layer base {
+  /* The hand on everything that can be clicked; Tailwind leaves buttons on the arrow. */
+  :is(button, summary, select, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [role='switch'], input:is([type='checkbox'], [type='radio'], [type='file'], [type='range'], [type='color']), label:has(input:is([type='checkbox'], [type='radio'], [type='file']))):not(:disabled, [aria-disabled='true']) { cursor: pointer; }
   * { border-color: var(--line); }
 
   body {

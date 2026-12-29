@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { momentDay } from '../shared/dates';
+import { hue, initials } from '../shared/Avatar';
 import { Modal, ModalBody, ModalFooter } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -218,7 +219,7 @@ export function UsersPanel() {
                   const list = effectiveOf(u, roles);
                   const pages = list ? pagesWith(list) : PERMISSION_PAGES.length;
                   return (
-                    <tr key={u.id} className={`${u.isActive ? '' : 'off'} ${picked.includes(u.id) ? 'picked' : ''} ${selected?.id === u.id ? 'sel' : ''}`}
+                    <tr key={u.id} className={`cursor-pointer ${u.isActive ? '' : 'off'} ${picked.includes(u.id) ? 'picked' : ''} ${selected?.id === u.id ? 'sel' : ''}`}
                       onClick={() => setSelectedId(u.id)} onDoubleClick={() => setDialog({ mode: 'edit', user: u })}>
                       <td className="ux-check">
                         {!isSelf && !locked && <input type="checkbox" aria-label={`Select ${u.name}`} checked={picked.includes(u.id)} onClick={event => event.stopPropagation()}
@@ -335,8 +336,6 @@ function sortValue(u: AccountUser, key: SortKey, roles: CustomRole[]): string | 
   return u.name.toLowerCase();
 }
 
-const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]!.toUpperCase()).join('') || '?';
-const hue = (name: string) => [...name].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 360, 7);
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 /** "3 hours ago", "yesterday", "05-03-2026". */
 function ago(iso: string): string {

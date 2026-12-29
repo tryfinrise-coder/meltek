@@ -136,7 +136,7 @@ function IndentList({ list, loading, byId, issueMode, onOpen }: { list: Indent[]
               {list.map(indent => {
                 const status = indentStatus(indent.data);
                 return (
-                  <tr key={indent.id} onClick={() => onOpen(indent)}>
+                  <tr key={indent.id} className="cursor-pointer" onClick={() => onOpen(indent)}>
                     <td className="num"><b>{indent.code}</b></td>
                     <td className="st-dim">{when(indent.createdAt)}</td>
                     <td>{indent.data.purpose}</td>

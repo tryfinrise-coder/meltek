@@ -65,7 +65,7 @@ export function ReturnsPage() {
                 {list.map(challan => {
                   const status = statusOf(challan);
                   return (
-                    <tr key={challan.id} onClick={() => setOpen(challan)}>
+                    <tr key={challan.id} className="cursor-pointer" onClick={() => setOpen(challan)}>
                       <td className="st-dim">{when(challan.createdAt)}</td>
                       <td className="num"><b>{challan.code}</b></td>
                       <td>{CHALLAN_TYPE_LABEL[challan.data.type]}</td>

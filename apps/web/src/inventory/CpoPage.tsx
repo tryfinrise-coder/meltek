@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { IconType } from 'react-icons';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,9 @@ import {
   CPO_TYPES, CPO_TYPE_LABEL, SALES_CATEGORIES, masterRefLabel,
   type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile, type MasterRecord,
 } from '@meltek/schema';
+import { Tooltip } from 'flowbite-react';
 import { api } from '../shared/api';
+import { hue, initials } from '../shared/Avatar';
 import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { useCompany } from '../shared/company';
@@ -68,6 +70,16 @@ function dtoOf(form: Form): CpoDto {
     })) : [],
   };
 }
+
+/** The date with its time underneath, to keep the column narrow. */
+const stampLines = (iso: string) => { const [date, time] = stamp(iso).split(', '); return <>{date}<small className="block">{time}</small></>; };
+
+/** Who did it, as a circle with their letters; hovering shows the name and email. */
+const By = ({ email, name = email.split('@')[0]!.replace(/[._-]+/g, ' ') }: { email: string; name?: string }) => (
+  <Tooltip placement="left" content={<span className="block text-left leading-tight"><b className="block">{name}</b><small>{email}</small></span>}>
+    <span role="img" aria-label={`By ${name}, ${email}`} tabIndex={0} className="ux-avatar sm" style={{ '--h': hue(name) } as CSSProperties}>{initials(name)}</span>
+  </Tooltip>
+);
 
 /** Customer Order → CPO Registration, as in the old system: the list with its totals, and the add/edit form. */
 export function CpoPage() {
@@ -137,7 +149,7 @@ export function CpoPage() {
             {CPO_TYPES.map(kind => <button key={kind} type="button" role="tab" aria-selected={type === kind} onClick={() => setType(kind)}>{CPO_TYPE_LABEL[kind].replace('Rate Contract PO', 'RC PO')}<span>{count(kind)}</span></button>)}
           </div>
           <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-          {canCreate && <Button variant="primary" onClick={() => setEditing('new')}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />Customer Order</Button>}
+          {canCreate && <button type="button" className="m-btn primary" onClick={() => setEditing('new')}><HiOutlinePlus aria-hidden="true" />Customer Order</button>}
         </HeadTools>
         {cpos.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
           <>
@@ -152,7 +164,12 @@ export function CpoPage() {
                   const files = [...(cpo.data.poFiles ?? []), ...(cpo.data.tsFiles ?? [])];
                   return (
                     <Fragment key={cpo.id}>
-                    <tr className={open === cpo.id ? 'cpo-open' : undefined} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
+                    <tr className={`cursor-pointer ${open === cpo.id ? 'cpo-open' : ''}`} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}
+                      onClick={event => {
+                        // Links and buttons in the row do their own thing, and dragging over text to copy it is not a click.
+                        if ((event.target as Element).closest('a, button, .m-actions') || window.getSelection()?.toString()) return;
+                        setOpen(open === cpo.id ? null : cpo.id);
+                      }}>
                       <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === cpo.id} aria-label={`Items of ${cpo.code}`} title="Show items" onClick={() => setOpen(open === cpo.id ? null : cpo.id)}>
                         <HiOutlineChevronRight aria-hidden="true" /></button></td>
                       <td className="right num">{i + 1}</td>
@@ -165,8 +182,8 @@ export function CpoPage() {
                       <td className="right num">{cpo.data.lines.length}{cpo.data.type === 'rc' && <small className="st-dim"> · {(cpo.data.releases ?? []).length} RO</small>}</td>
                       <td>{files.length ? <FileIcons files={files} onOpen={setGallery} /> : '—'}</td>
                       <td className="st-dim wrap">{cpo.data.remarks || '—'}</td>
-                      <td className="st-dim">{stamp(cpo.createdAt)}<small className="block">{cpo.createdBy}</small></td>
-                      <td className="st-dim">{stamp(cpo.updatedAt)}</td>
+                      <td className="st-dim leading-tight"><span className="flex items-center gap-2">{cpo.createdBy && <By email={cpo.createdBy} name={cpo.createdByName} />}<span>{stampLines(cpo.createdAt)}</span></span></td>
+                      <td className="st-dim leading-tight">{stampLines(cpo.updatedAt)}</td>
                       <td className="m-actions">
                         <span className="m-row-actions">
                           {canEdit && <button type="button" className="m-icon-btn" aria-label={`Edit ${cpo.code}`} title="Edit" onClick={() => setEditing(cpo)}><HiOutlinePencil aria-hidden="true" /></button>}
@@ -288,7 +305,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const customerOptions = useMemo(() => (customers.data ?? []).filter(record => record.status === 'active' && fits(record, picked)).map(record => ({ value: record.id, label: `${text(record.data.name)} (${record.code ?? ''})` })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [customers.data, picked, asks]);
-  const itemOptions = useMemo(() => [...(fg.data ?? []), ...(sfg.data ?? [])].filter(record => record.status === 'active' && fits(record, picked)).map(record => ({ value: record.id, label: masterRefLabel(record) })),
+  const itemOptions = useMemo(() => [...(fg.data ?? []), ...(sfg.data ?? [])].filter(record => record.status === 'active' && fits(record, picked)).map(record => ({ value: record.id, label: masterRefLabel(record), code: record.code ?? '', name: text(record.data.itemName), tag: record.kind.toUpperCase() })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [fg.data, sfg.data, picked, asks]);
   const itemLabel = (id: string) => itemOptions.find(option => option.value === id)?.label ?? 'Item no longer exists';
@@ -300,6 +317,12 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   const [release, setRelease] = useState<{ index: number | null; ro: Release } | null>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(start);
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
+  // The customer's own items (Customer master, Items Mapping); a customer with none can order anything.
+  const customer = (customers.data ?? []).find(record => record.id === form.customerId);
+  const mapped = new Set((Array.isArray(customer?.data.items) ? customer.data.items as { item?: unknown }[] : []).map(row => text(row.item)));
+  const linked = itemOptions.filter(option => mapped.has(option.code));
+  const choices = linked.length ? linked : itemOptions;
+  const itemNote = !customer ? 'All items. Choose the customer first to see only theirs.' : linked.length ? `Items linked to ${text(customer.data.name)}` : `No items linked to ${text(customer.data.name)}, showing all`;
   const setLine = (index: number, patch: Partial<Line>) => set({ lines: form.lines.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
   const pick = (name: string) => {
     // Changing the company drops only what the new one cannot use.
@@ -418,8 +441,8 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
               );
               return (
                 <tr key={index}>
-                  <td><SearchSelect label={`Item, row ${index + 1}`} value={row.itemId}
-                    options={itemOptions.filter(option => option.value === row.itemId || !form.lines.some(other => other.itemId === option.value))}
+                  <td><SearchSelect label={`Item, row ${index + 1}`} value={row.itemId} note={itemNote}
+                    options={itemOptions.filter(option => option.value === row.itemId || (choices.includes(option) && !form.lines.some(other => other.itemId === option.value)))}
                     onChange={itemId => setLine(index, { itemId })} /></td>
                   {cell('rate', 'Rate per unit')}
                   <td><select className="st-in" aria-label={`Sales category, row ${index + 1}`} value={row.salesCategory} onChange={event => setLine(index, { salesCategory: event.target.value })}>

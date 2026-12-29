@@ -109,7 +109,7 @@ function Register({ items, rows, loading, onOpen }: {
       if (['cancelled', 'completed'].includes(plan.data.status)) continue;
       for (const line of planLines(plan.data)) add(allocated, line.itemId, line.pending);
     }
-    for (const grn of grns.data ?? []) for (const line of grn.data.lines) add(excess, line.itemId, excessOf(line));
+    for (const grn of grns.data ?? []) if (!grn.data.cancelled) for (const line of grn.data.lines) add(excess, line.itemId, excessOf(line));
     for (const move of counts.data ?? []) if (move.type === 'opening' && move.bucket === 'physical') opening.set(move.itemId, { qty: move.qty, at: move.at });
     return { allocated, excess, opening };
   }, [plans.data, grns.data, counts.data]);

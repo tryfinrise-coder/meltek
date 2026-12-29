@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   HiOutlineBan, HiOutlineCalculator, HiOutlineCheckCircle, HiOutlineChartBar, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate,
-  HiOutlineDownload, HiOutlinePlus, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTrash,
+  HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTrash,
 } from 'react-icons/hi';
 import {
   PO_STATUS_LABEL, masterRefLabel, planLines, poReceived, poStatus, round, suggestedQty,
@@ -16,10 +16,10 @@ import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import {
-  DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
+  CancelDoc, DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
 } from './common';
 
-const STATUS_TONE: Record<PoStatus, string> = { pending: 'pending', approved: 'approved', partial: 'partial', rejected: 'rejected', delivered: 'completed', closed: 'scrap' };
+const STATUS_TONE: Record<PoStatus, string> = { pending: 'pending', approved: 'approved', partial: 'partial', rejected: 'rejected', delivered: 'completed', closed: 'scrap', cancelled: 'cancelled' };
 const poValue = (po: PoData, onlyApproved = false) => po.lines
   .filter(line => onlyApproved ? line.status === 'approved' : line.status !== 'rejected' || po.status === 'rejected')
   .reduce((sum, line) => sum + line.qty * line.rate * (1 + (line.gstPercent ?? 0) / 100), 0);
@@ -77,7 +77,7 @@ export function CompilationPage() {
     const lastRate = new Map<string, number>();
     for (const { po, received, status } of [...pos.list].reverse()) {
       for (const line of po.data.lines) {
-        if (line.status !== 'rejected') lastRate.set(line.itemId, line.rate);
+        if (line.status !== 'rejected' && status !== 'cancelled') lastRate.set(line.itemId, line.rate);
         if (!['pending', 'approved', 'partial'].includes(status) || line.status === 'rejected') continue;
         const item = byId.get(line.itemId);
         const left = Math.max(0, line.qty - (received.get(line.itemId) ?? 0)) * (item ? factorOf(item) : 1);
@@ -270,7 +270,7 @@ export function DraftPoPage() {
     <div className="flex flex-col gap-2">
       <InvHero icon={HiOutlineClipboardCheck} title="Draft PO" />
       {loading ? <Skeleton className="h-24 w-full" /> : <PoTable rows={list} byStatus filters={['all', 'pending', 'partial', 'approved', 'rejected']} onOpen={row => setOpenId(row.po.id)} />}
-      {open && <PoDialog row={open} onClose={() => setOpenId(null)} />}
+      {open && <PoWindow key={open.po.id} row={open} onClose={() => setOpenId(null)} />}
     </div>
   );
 }
@@ -287,23 +287,39 @@ export function PoPage() {
       <InvHero icon={HiOutlineDocumentDuplicate} title="PO management">
         {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New PO</Button>}
       </InvHero>
-      {loading ? <Skeleton className="h-24 w-full" /> : <PoTable rows={list} filters={['all', 'pending', 'partial', 'approved', 'rejected', 'delivered', 'closed']} onOpen={row => setOpenId(row.po.id)} />}
-      {open && <PoDialog row={open} onClose={() => setOpenId(null)} />}
+      {loading ? <Skeleton className="h-24 w-full" /> : <PoTable rows={list} filters={['all', 'pending', 'partial', 'approved', 'rejected', 'delivered', 'closed', 'cancelled']} onOpen={row => setOpenId(row.po.id)} />}
+      {open && <PoWindow key={open.po.id} row={open} onClose={() => setOpenId(null)} />}
       {creating && <NewPoDialog onClose={() => setCreating(false)} onSaved={id => { setCreating(false); setOpenId(id); }} />}
     </div>
   );
 }
 
-function NewPoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
+/** A saved PO, and from there editing or cancelling it. */
+function PoWindow({ row, onClose }: { row: PoRow; onClose: () => void }) {
+  const [step, setStep] = useState<'view' | 'edit' | 'cancel'>('view');
+  if (step === 'edit') return <NewPoDialog row={row} onClose={onClose} onSaved={() => setStep('view')} />;
+  if (step === 'cancel') return (
+    <CancelDoc title={`Cancel ${row.po.code}?`} confirmLabel="Cancel PO" save={reason => api.cancelPo(row.po.id, reason)} onClose={onClose}>
+      <p>Its items are no longer on order and nothing can be received against it. The PO stays on record as cancelled; this cannot be undone. Tell the vendor if they already have it.</p>
+    </CancelDoc>
+  );
+  return <PoDialog row={row} onClose={onClose} onEdit={() => setStep('edit')} onCancel={() => setStep('cancel')} />;
+}
+
+/** A new PO, or (with `row`) editing a saved one. */
+function NewPoDialog({ row, onClose, onSaved }: { row?: PoRow; onClose: () => void; onSaved: (id: string) => void }) {
+  const was = row?.po.data;
+  // Once goods came in, what is bought stays; the date and remarks can still change.
+  const locked = Boolean(row?.received.size);
   const qc = useQueryClient();
   const { items, byId } = useItems();
   const vendors = useVendors();
   const companies = useCompanies();
-  const [vendorId, setVendorId] = useState('');
-  const [companyId, setCompanyId] = useState('');
-  const [dueDate, setDueDate] = useState('');
-  const [note, setNote] = useState('');
-  const [lines, setLines] = useState<{ itemId: string; qty: string; rate: string; gst: string }[]>([]);
+  const [vendorId, setVendorId] = useState(was?.vendorId ?? '');
+  const [companyId, setCompanyId] = useState(was?.companyId ?? '');
+  const [dueDate, setDueDate] = useState(was?.dueDate ?? '');
+  const [note, setNote] = useState(was?.note ?? '');
+  const [lines, setLines] = useState<{ itemId: string; qty: string; rate: string; gst: string }[]>(() => (was?.lines ?? []).map(line => ({ itemId: line.itemId, qty: String(line.qty), rate: String(line.rate), gst: text(line.gstPercent) })));
   const [picker, setPicker] = useState('');
   const vendor = vendors.list.find(v => v.id === vendorId);
   const rms = useMemo(() => items.filter(item => item.kind === 'rm'), [items]);
@@ -321,16 +337,22 @@ function NewPoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
   };
   const set = (index: number, patch: Partial<(typeof lines)[number]>) => setLines(lines.map((line, i) => (i === index ? { ...line, ...patch } : line)));
   const save = useMutation({
-    mutationFn: () => api.createPo({ vendorId, companyId: companyId || null, dueDate: dueDate || null, note: note.trim() || null, lines: lines.map(line => ({ itemId: line.itemId, qty: Number(line.qty), rate: Number(line.rate) || 0, gstPercent: num(line.gst) })) }),
-    onSuccess: po => { void qc.invalidateQueries({ queryKey: ['inventory'] }); onSaved(po.id); },
+    mutationFn: () => { const body = { vendorId, companyId: companyId || null, dueDate: dueDate || null, note: note.trim() || null, lines: lines.map(line => ({ itemId: line.itemId, qty: Number(line.qty), rate: Number(line.rate) || 0, gstPercent: num(line.gst) })) }; return row ? api.editPo(row.po.id, body) : api.createPo(body); },
+    onSuccess: async po => { void qc.invalidateQueries({ queryKey: ['cpo'] }); await qc.invalidateQueries({ queryKey: ['inventory'] }); onSaved(po.id); },
   });
   const total = lines.reduce((sum, line) => sum + (Number(line.qty) || 0) * (Number(line.rate) || 0) * (1 + (Number(line.gst) || 0) / 100), 0);
   return (
-    <DocDialog icon={HiOutlineShoppingCart} title="New purchase order" sub="Goes to Draft PO for approval. ★ marks items this vendor supplies in the Vendor master." onClose={onClose}>
+    <DocDialog icon={HiOutlineShoppingCart} title={row ? `Edit ${row.po.code}` : 'New purchase order'}
+      sub={locked ? 'Goods were already received: only the delivery date and remarks can change.' : row && was?.status !== 'pending' ? 'Changing the vendor, company or items sends it back to Draft PO for approval. A new date or remark does not.' : 'Goes to Draft PO for approval. ★ marks items this vendor supplies in the Vendor master.'} onClose={onClose}>
       <div className="st-grid">
+        {locked ? <>
+          <label className="ux-field"><span>Vendor</span><input className="st-in" disabled value={vendors.name(vendorId)} /></label>
+          <label className="ux-field"><span>Company</span><input className="st-in" disabled value={companies.find(company => company.value === companyId)?.label ?? '—'} /></label>
+        </> : <>
         <div className="ux-field"><span>Vendor</span><SearchSelect label="Vendor" value={vendorId} options={vendors.list.map(v => ({ value: v.id, label: `${v.code ?? ''} — ${text(v.data.name)}` }))} onChange={setVendorId} /></div>
         <div className="ux-field"><span>Company</span><SearchSelect label="Company" value={companyId} options={companies} onChange={setCompanyId} /></div>
-        <label className="ux-field"><span>Delivery by</span><DateInput value={dueDate} min={today()} onChange={setDueDate} /></label>
+        </>}
+        <label className="ux-field"><span>Delivery by</span><DateInput value={dueDate} min={row ? undefined : today()} onChange={setDueDate} /></label>
       </div>
       <div className="ux-card overflow-x-auto">
         <table className="ux-table st-table st-lines">
@@ -341,18 +363,18 @@ function NewPoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
               return (
                 <tr key={line.itemId}>
                   <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · buy in {purUom(item) || '—'}</small></span></td>
-                  <td className="r"><QtyInput label="Quantity" value={line.qty} onChange={value => set(index, { qty: value })} /></td>
-                  <td className="r"><QtyInput label="Rate" value={line.rate} onChange={value => set(index, { rate: value })} /></td>
-                  <td className="r"><QtyInput label="GST percent" value={line.gst} onChange={value => set(index, { gst: value })} /></td>
+                  <td className="r"><QtyInput label="Quantity" disabled={locked} value={line.qty} onChange={value => set(index, { qty: value })} /></td>
+                  <td className="r"><QtyInput label="Rate" disabled={locked} value={line.rate} onChange={value => set(index, { rate: value })} /></td>
+                  <td className="r"><QtyInput label="GST percent" disabled={locked} value={line.gst} onChange={value => set(index, { gst: value })} /></td>
                   <td className="r num">{money((Number(line.qty) || 0) * (Number(line.rate) || 0) * (1 + (Number(line.gst) || 0) / 100))}</td>
-                  <td><button type="button" className="st-icon" aria-label="Remove line" onClick={() => setLines(lines.filter((_, i) => i !== index))}><HiOutlineTrash aria-hidden="true" /></button></td>
+                  <td>{!locked && <button type="button" className="st-icon" aria-label="Remove line" onClick={() => setLines(lines.filter((_, i) => i !== index))}><HiOutlineTrash aria-hidden="true" /></button>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
         <div className="st-addline">
-          <SearchSelect label="Add item" value={picker} options={options} onChange={add} />
+          {locked ? <span /> : <SearchSelect label="Add item" value={picker} options={options} onChange={add} />}
           <span className="st-dim">Total with GST <b className="num">{money(total)}</b></span>
         </div>
       </div>
@@ -360,14 +382,15 @@ function NewPoDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}
       <div className="st-actions">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={!vendorId || !lines.length || !lines.every(line => Number(line.qty) > 0) || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Create PO'}</Button>
+        <Button variant="primary" disabled={!vendorId || !lines.length || !lines.every(line => Number(line.qty) > 0) || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : row ? 'Save changes' : 'Create PO'}</Button>
       </div>
     </DocDialog>
   );
 }
 
 /** One PO: approve it while pending, otherwise see what has been received; short-close an open one. */
-function PoDialog({ row, onClose }: { row: PoRow; onClose: () => void }) {
+function PoDialog({ row, onClose, onEdit, onCancel }: { row: PoRow; onClose: () => void; onEdit: () => void; onCancel: () => void }) {
+  const canEdit = usePermission('purchase.edit');
   const qc = useQueryClient();
   const canApprove = usePermission('purchase.approve');
   const { byId } = useItems();
@@ -392,6 +415,7 @@ function PoDialog({ row, onClose }: { row: PoRow; onClose: () => void }) {
 
   return (
     <DocDialog icon={HiOutlineShoppingCart} title={`${po.code} · ${d.enquiryNo}`} sub={`${vendors.name(d.vendorId)} · raised ${when(po.createdAt)} by ${po.createdBy ?? '—'}`} onClose={onClose}>
+      {d.cancelled && <Callout tone="warn" title={`Cancelled on ${when(d.cancelled.at)} by ${d.cancelled.by}`}>{d.cancelled.reason}</Callout>}
       <dl className="st-facts">
         <div><dt>Status</dt><dd><Tag tone={STATUS_TONE[status]}>{PO_STATUS_LABEL[status]}</Tag></dd></div>
         <div><dt>Company</dt><dd>{companies.find(c => c.value === d.companyId)?.label ?? '—'}</dd></div>
@@ -434,6 +458,10 @@ function PoDialog({ row, onClose }: { row: PoRow; onClose: () => void }) {
       {(approve.error || close.error) && <Callout tone="warn" title="That did not save">{errorText(approve.error ?? close.error)}</Callout>}
       <div className="st-actions">
         <Button variant="ghost" onClick={onClose}>Close</Button>
+        {canEdit && !['closed', 'cancelled'].includes(d.status) && <>
+          {received.size === 0 && <Button variant="ghost" onClick={onCancel}><HiOutlineBan className="mr-1.5 h-4 w-4" aria-hidden="true" />Cancel PO</Button>}
+          <Button variant="secondary" onClick={onEdit}><HiOutlinePencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit</Button>
+        </>}
         {approving && <Button variant="secondary" disabled={!reason.trim() || approve.isPending} onClick={() => approve.mutate('reject')}><HiOutlineBan className="mr-1.5 h-4 w-4" aria-hidden="true" />Reject all</Button>}
         {approving && <Button variant="primary" disabled={missingReason || approve.isPending} onClick={() => approve.mutate('save')}><HiOutlineCheckCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />{approve.isPending ? 'Saving…' : 'Submit approval'}</Button>}
         {canApprove && (status === 'approved' || status === 'partial') && <Button variant="secondary" disabled={close.isPending} onClick={() => close.mutate()}>Short close</Button>}

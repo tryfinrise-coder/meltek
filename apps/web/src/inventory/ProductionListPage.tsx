@@ -186,8 +186,8 @@ export function ProductionDetailsPage() {
   const total = (key: 'issued' | 'returned') => round(lines.reduce((sum, line) => sum + line[key], 0));
   const outside = data.jobOrder?.type === 'jobwork';
   const onFloor = lines.some(line => line.balance > 0);
-  const issueStatus = !data.issues.length ? 'Pending' : lines.some(line => line.pending > 0) ? 'Partial' : 'Completed';
   const history = data.issues.flatMap(issue => issue.lines.map(line => ({ issue, line }))).reverse();
+  const issueStatus = !history.length ? 'Pending' : lines.some(line => line.pending > 0) ? 'Partial' : 'Completed';
   const fact = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value || '—'}</dd></div>;
   const itemCell = (itemId: string) => { const part = byId.get(itemId); return <td className="wrap"><span className="cpo-item">{part && <span className="m-code">{part.code}</span>}<span>{nameOf(part)}</span></span></td>; };
   const close = () => { setAsking(null); change.reset(); };
@@ -265,7 +265,7 @@ export function ProductionDetailsPage() {
         <p>The plan for <strong>{fmt(data.qty)}</strong> of {nameOf(item)} will be cancelled.{data.cpo && ' Its quantity goes back to pending in CPO Pendency.'}</p>
       </ConfirmDialog>
       <ConfirmDialog open={asking === 'hold' || asking === 'resume'} onClose={close} tone="primary" title={asking === 'resume' ? `Resume ${plan.code}?` : `Put ${plan.code} on hold?`} confirmLabel={asking === 'resume' ? 'Resume' : 'Put on hold'} busy={change.isPending} error={change.error ? errorText(change.error) : undefined}
-        onConfirm={() => change.mutate(asking === 'resume' ? (data.issues.length || output.made ? 'progress' : 'pending') : 'hold')}>
+        onConfirm={() => change.mutate(asking === 'resume' ? (history.length || output.made ? 'progress' : 'pending') : 'hold')}>
         <p>{asking === 'resume' ? 'Material can be issued to it again.' : 'No material can be issued to it until it is resumed.'}</p>
       </ConfirmDialog>
     </div>

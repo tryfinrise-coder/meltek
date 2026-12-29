@@ -140,11 +140,15 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
   useEffect(() => { stage.current?.focus(); }, []);
   // The sheet is worked out for this many pieces; a blank or odd entry counts as one.
   const pcs = Math.min(100000, Math.max(1, Math.floor(Number(pieces)) || 1));
-  const nodes = bomTree(record, items).map(node => ({ ...node, total: node.total * pcs, rows: node.rows.map(row => ({ ...row, qty: row.qty * pcs, cost: row.cost * pcs })) }));
-  const grand = nodes.reduce((sum, node) => sum + node.total * node.need, 0);
+  // Every table is for all the pieces needed of its item: 3 × SFG-113 lists three times its parts.
+  const nodes = bomTree(record, items).map(node => {
+    const need = node.need * pcs;
+    return { ...node, need, total: node.total * need, rows: node.rows.map(row => ({ ...row, qty: row.qty * need, cost: row.cost * need })) };
+  });
+  const grand = nodes.reduce((sum, node) => sum + node.total, 0);
   const kind = record.kind.toUpperCase();
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const all = nodes.flatMap(node => node.rows.map((row, index) => ({ key: `c-${node.record.id}-${index}`, row, cost: row.cost * node.need })));
+  const all = nodes.flatMap(node => node.rows.map((row, index) => ({ key: `c-${node.record.id}-${index}`, row, cost: row.cost })));
   const hits = words.length ? all.filter(({ row }) => words.every(word => `${row.code} ${text(row.item?.data.itemName)} ${text(row.item?.data.description)}`.toLowerCase().includes(word))).map(line => line.key) : [];
   const hitSet = new Set(hits);
   const current = hits[at];
@@ -226,13 +230,13 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
     ) },
     { key: 'tree-title', keepNext: true, render: () => <h2>{kind} Hierarchy</h2> },
     ...nodes.map((node): Unit => ({ key: `tree-${node.record.id}`, table: 'tree',
-      render: key => <tr key={key} data-k={key}><td>L{node.level}</td><td><button type="button" className="bom-link" title="Go to its components" onClick={() => toTable(node.record.id)}>{node.record.code}</button></td><td>{text(node.record.data.itemName)}</td><td className="right num">{amount(node.need * pcs)}</td></tr> })),
+      render: key => <tr key={key} data-k={key}><td>L{node.level}</td><td><button type="button" className="bom-link" title="Go to its components" onClick={() => toTable(node.record.id)}>{node.record.code}</button></td><td>{text(node.record.data.itemName)}</td><td className="right num">{amount(node.need)}</td></tr> })),
     { key: 'grand', render: () => <div className="bom-grand"><span>Grand Total</span><small>Total Cost of All Components{pcs > 1 ? ` for ${pcs} pieces` : ''}</small><strong className="num">₹{money(grand)}</strong></div> },
   ];
   for (const node of nodes) {
     const id = `c-${node.record.id}`;
     tables[id] = { cols: [4, 9, 22, 25, 5, 9, 9, 6, 11], head: <tr><th>#</th><th>SKU Code</th><th>Item Name</th><th>Description</th><th>Type</th><th className="right">Qty</th><th className="right">Base rate</th><th>UOM</th><th className="right">Cost</th></tr> };
-    units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level}){node.need !== 1 ? ` × ${short(node.need)}${pcs > 1 ? ` in each ${record.code}` : ''}` : ''}</h2> });
+    units.push({ key: `${id}-title`, keepNext: true, render: () => <h2>Components for {node.record.code} (Level {node.level}){node.need !== 1 ? ` - total for ${short(node.need)} ${text(node.record.data.stockUom ?? node.record.data.uom) || 'pieces'}` : ''}</h2> });
     if (!node.rows.length) units.push({ key: `${id}-none`, table: id, render: key => <tr key={key} data-k={key}><td colSpan={9} className="bom-empty">No components.</td></tr> });
     node.rows.forEach((row, index) => units.push({ key: `${id}-${index}`, table: id, render: key => (
       <tr key={key} data-k={key} className={row.item?.kind === 'sfg' || row.item?.kind === 'fg' ? 'bom-sub' : undefined} data-hit={hitSet.has(key) || undefined} data-now={key === current || undefined}>
@@ -312,9 +316,9 @@ export function BomSheet({ record, items, onClose, onExcel }: { record: MasterRe
           <h4><HiOutlineCollection aria-hidden="true" />Structure<span className="m-count">{nodes.length}</span></h4>
           {nodes.map(node => (
             <button key={node.record.id} type="button" className="bom-node" style={{ '--l': Math.min(node.level, 5) } as React.CSSProperties} aria-current={here === node.record.id || undefined} onClick={() => toTable(node.record.id)}>
-              <span><b>{node.record.code}</b>{node.need * pcs !== 1 && <em className="num">× {short(node.need * pcs)}</em>}<i className="num">{inr(node.total * node.need)}</i></span>
+              <span><b>{node.record.code}</b>{node.need !== 1 && <em className="num">× {short(node.need)}</em>}<i className="num">{inr(node.total)}</i></span>
               <small>{text(node.record.data.itemName)}</small>
-              <span className="bom-share"><i style={{ width: `${share(node.total * node.need)}%` }} /></span>
+              <span className="bom-share"><i style={{ width: `${share(node.total)}%` }} /></span>
             </button>
           ))}
         </section>

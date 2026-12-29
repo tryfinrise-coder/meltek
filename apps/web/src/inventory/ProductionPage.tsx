@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  HiOutlineChip, HiOutlineDocumentText, HiOutlineDownload, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePlus, HiOutlineSearch, HiOutlineUserGroup,
+  HiOutlineChip, HiOutlineDocumentText, HiOutlineDownload, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineUserGroup,
 } from 'react-icons/hi';
 import {
   JOB_ORDER_TYPES, JOB_ORDER_TYPE_LABEL, MANUAL_PLAN_STATUSES, PLAN_STATUS_LABEL, masterRefLabel, planLines, round,
@@ -15,7 +15,7 @@ import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { ProduceDialog } from './ProductionBatches';
-import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
+import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, ReasonField, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
 
 type Plan = InventoryDoc<PlanData>;
 const STATUS_TONE: Record<PlanStatus, string> = { pending: 'pending', progress: 'partial', hold: 'scrap', cancelled: 'cancelled', completed: 'completed' };
@@ -302,6 +302,8 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
         </div>
       )}
 
+      {mode === 'issue' && <IssuesMade plan={plan} byId={byId} canFix={canIssue && !closed} onSaved={done} />}
+
       {error && <Callout tone="warn" title="That did not save">{errorText(error)}</Callout>}
       {mode === 'plan' && canCreate && !closed && (
         <div className="st-actions">
@@ -313,6 +315,61 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
       )}
       {completing && <ProduceDialog plan={plan} byId={byId} onClose={() => setCompleting(false)} />}
     </DocDialog>
+  );
+}
+
+/** What was issued to a plan, issue by issue, each open to correction while its material is still on the floor. */
+function IssuesMade({ plan, byId, canFix, onSaved }: { plan: Plan; byId: Map<string, MasterRecord>; canFix: boolean; onSaved: () => void }) {
+  const [fixing, setFixing] = useState<string | null>(null);
+  const [qty, setQty] = useState<Record<string, string>>({});
+  const [reason, setReason] = useState('');
+  const fix = useMutation({
+    mutationFn: (issue: PlanData['issues'][number]) => api.fixPlanIssue(plan.id, { at: issue.at, reason: reason.trim(), lines: issue.lines.map(line => ({ itemId: line.itemId, qty: Number(qty[line.itemId]) || 0 })) }),
+    onSuccess: () => { onSaved(); setFixing(null); },
+  });
+  const start = (issue: PlanData['issues'][number]) => { fix.reset(); setReason(''); setQty(Object.fromEntries(issue.lines.map(line => [line.itemId, String(line.qty)]))); setFixing(issue.at); };
+  if (!plan.data.issues.length) return null;
+  const listed = (lines: { itemId: string; qty: number }[]) => lines.map(line => `${byId.get(line.itemId)?.code ?? 'item'} × ${fmt(line.qty)}`).join(', ');
+  const floor = new Map(planLines(plan.data).map(line => [line.itemId, line.balance]));
+  return (
+    <div className="ux-card overflow-x-auto">
+      <div className="st-sec-title">Issued so far</div>
+      <table className="ux-table st-table st-lines">
+        <thead><tr><th>Issued at</th><th>Issued by</th><th>Items</th><th>Remarks</th>{canFix && <th aria-label="Actions" />}</tr></thead>
+        <tbody>{[...plan.data.issues].reverse().map(issue => {
+          const open = fixing === issue.at;
+          const changed = issue.lines.some(line => (Number(qty[line.itemId]) || 0) !== line.qty);
+          return (
+            <tr key={issue.at}>
+              <td className="st-dim">{when(issue.at)}</td>
+              <td className="st-dim">{issue.by}</td>
+              <td>
+                {open ? (
+                  <div className="flex flex-col gap-2 py-1">
+                    {issue.lines.map(line => (
+                      <label key={line.itemId} className="flex items-center justify-between gap-3">
+                        <span className="st-item"><b>{nameOf(byId.get(line.itemId))}</b><small>{byId.get(line.itemId)?.code} · issued {fmt(line.qty)} · {fmt(floor.get(line.itemId) ?? 0)} on the floor</small></span>
+                        <QtyInput label="Correct quantity" value={qty[line.itemId] ?? ''} onChange={value => setQty({ ...qty, [line.itemId]: value })} />
+                      </label>
+                    ))}
+                    <ReasonField value={reason} onChange={setReason} />
+                    {fix.error && <Callout tone="warn" title="That did not save">{errorText(fix.error)}</Callout>}
+                    <div className="st-actions">
+                      <Button size="sm" variant="ghost" onClick={() => setFixing(null)}>Keep as it is</Button>
+                      <Button size="sm" variant="secondary" onClick={() => setQty(Object.fromEntries(issue.lines.map(line => [line.itemId, '0'])))}>Take all back</Button>
+                      <Button size="sm" variant="primary" disabled={!changed || !reason.trim() || fix.isPending} onClick={() => fix.mutate(issue)}>{fix.isPending ? 'Saving…' : 'Save correction'}</Button>
+                    </div>
+                  </div>
+                ) : listed(issue.lines) || <Tag tone="cancelled">Taken back</Tag>}
+                {issue.fixes?.map(entry => <small key={entry.at} className="st-dim block">Corrected {when(entry.at)} by {entry.by}: {entry.reason} (was {listed(entry.was)})</small>)}
+              </td>
+              <td className="st-dim">{issue.note ?? '—'}</td>
+              {canFix && <td>{!open && issue.lines.length > 0 && <button type="button" className="st-count" onClick={() => start(issue)}><HiOutlinePencil aria-hidden="true" />Correct</button>}</td>}
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </div>
   );
 }
 
@@ -344,7 +401,8 @@ export function IssuedPage() {
   const [view, setView] = useKept<'plan' | 'item'>('view', 'plan');
   const [search, setSearch] = useKept('search', '');
   if (!canView) return <NoAccess page="Issued history" />;
-  const issued = (plans.data ?? []).filter(plan => plan.data.issues.length > 0);
+  // An issue taken back in full no longer counts; it stays listed under Material issue.
+  const issued = (plans.data ?? []).map(plan => ({ ...plan, data: { ...plan.data, issues: plan.data.issues.filter(issue => issue.lines.length > 0) } })).filter(plan => plan.data.issues.length > 0);
   const items = issued.flatMap(plan => plan.data.issues.flatMap(issue => issue.lines.map(line => ({ plan, issue, line }))))
     .sort((a, b) => b.issue.at.localeCompare(a.issue.at));
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);

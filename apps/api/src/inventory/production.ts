@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
-  jobOrderSchema, nextCode, batchFigures, batchUse, planCheckSchema, planIssueSchema, planLines, planProduceSchema, planSchema, planStatusSchema, round,
+  jobOrderSchema, nextCode, batchFigures, batchUse, planCheckSchema, fixIssue, planIssueFixSchema, planIssueSchema, planLines, planProduceSchema, planSchema, planStatusSchema, round,
   type MasterKind, type MasterRecord, type PlanData, type ProductionBatch, type StockKind, type StockMove, docInScope, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
@@ -142,6 +142,25 @@ export function buildProductionRouter(): Router {
     await store.addStockMoves(moves);
     await audit(store, 'plan', record.id, 'issue', actorOf(req), null, body);
     return res.json(toDoc(record, data));
+  }));
+
+  /** Correct a saved issue: only the difference moves between the store and the floor, and never what is already used. */
+  r.post('/production/plans/:id/issue/fix', requirePermission('production.issue'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getPlan(req, store, param(req, 'id'));
+    const body = planIssueFixSchema.parse(req.body);
+    const result = fixIssue(record.data, body, actorOf(req), new Date().toISOString());
+    if (typeof result === 'string') throw new Refused(result);
+    const moves: StockMove[] = [];
+    for (const { itemId, qty } of result.changes) {
+      const item = await stockItem(req, store, itemId);
+      const note = `Issue corrected: ${body.reason}`;
+      moves.push(move(req, item, 'physical', -qty, 'issue', record.data.issueCode, note), move(req, item, 'wip', qty, 'issue', record.data.issueCode, note));
+    }
+    await save(store, record, result.plan);
+    await store.addStockMoves(moves);
+    await audit(store, 'plan', record.id, 'correct issue', actorOf(req), record.data.issues, result.plan.issues);
+    return res.json(toDoc(record, result.plan));
   }));
 
   /** Record a batch made. It waits in quality check unless the item's master says none is needed; "finish" also settles the material and closes the plan. */

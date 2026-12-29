@@ -55,6 +55,27 @@ export interface StockRow {
   lastAt: string | null;
 }
 
+/** Who changed a saved document, when and why. */
+export interface DocStamp { at: string; by: string; reason: string }
+export const reasonSchema = z.object({ reason: z.string().trim().min(1, 'Enter the reason.').max(400) });
+
+/**
+ * What to book so that a document's movements add up to what it should have moved (nothing, when it is cancelled).
+ * Working from the ledger itself, a second correction or a finished inspection comes out right too.
+ */
+export function ledgerFix(
+  booked: readonly Pick<StockMove, 'itemId' | 'itemKind' | 'bucket' | 'qty'>[], wanted: readonly Pick<StockMove, 'itemId' | 'itemKind' | 'bucket' | 'qty'>[],
+): Pick<StockMove, 'itemId' | 'itemKind' | 'bucket' | 'qty'>[] {
+  const left = new Map<string, Pick<StockMove, 'itemId' | 'itemKind' | 'bucket' | 'qty'>>();
+  const add = (move: Pick<StockMove, 'itemId' | 'itemKind' | 'bucket' | 'qty'>, sign: 1 | -1) => {
+    const key = `${move.itemId}|${move.bucket}`;
+    left.set(key, { itemId: move.itemId, itemKind: move.itemKind, bucket: move.bucket, qty: round((left.get(key)?.qty ?? 0) + sign * move.qty) });
+  };
+  for (const move of wanted) add(move, 1);
+  for (const move of booked) add(move, -1);
+  return [...left.values()].filter(move => move.qty !== 0);
+}
+
 /** Folds bucket balances into one row per item. Items with no movements are left out. */
 export function stockRows(balances: readonly StockBalance[], kindOf: (itemId: string) => StockKind | null): StockRow[] {
   const rows = new Map<string, StockRow>();
@@ -152,6 +173,10 @@ export interface GrnData {
   type: GrnType; vendorId: string; invoiceNo: string | null; invoiceDate: string | null; poNo: string | null; poId?: string | null;
   transport: string | null; challanId: string | null; note: string | null; lines: GrnLine[];
   iqc: IqcStatus; iqcReason: string | null; iqcAt: string | null; iqcBy: string | null;
+  /** The last correction; every one is in the audit log. */
+  corrected?: DocStamp;
+  /** A cancelled GRN stays on record and counts nowhere. */
+  cancelled?: DocStamp;
 }
 
 /** Received beyond the order, in the stock UOM (0 when no order quantity was given). */
@@ -167,6 +192,7 @@ export type IqcDto = z.infer<typeof iqcSchema>;
 
 /** Checks an inspection against its GRN and works out the outcome: an error message, or the result. */
 export function checkIqc(grn: GrnData, body: IqcDto): string | { status: IqcStatus; lines: GrnLine[] } {
+  if (grn.cancelled) return 'This GRN is cancelled.';
   if (grn.iqc !== 'pending') return 'This GRN has already been inspected.';
   if (body.lines.length !== grn.lines.length) return 'The inspection does not match the GRN lines.';
   let accepted = 0;

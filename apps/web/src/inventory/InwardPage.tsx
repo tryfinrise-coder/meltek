@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  HiOutlineBadgeCheck, HiOutlineDownload, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiOutlineTrendingUp, HiOutlineTruck,
+  HiOutlineBadgeCheck, HiOutlineBan, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiOutlineTrendingUp, HiOutlineTruck,
 } from 'react-icons/hi';
 import {
   GRN_TYPES, GRN_TYPE_LABEL, IQC_STATUS_LABEL, excessOf, masterRefLabel, poReceived, poStatus, round,
@@ -15,11 +15,12 @@ import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import {
-  DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
+  CancelDoc, DocDialog, HeadTools, InvHero, ReasonField, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
 } from './common';
 
 type Grn = InventoryDoc<GrnData>;
 const lineValue = (line: GrnData['lines'][number]) => line.receivedQty * (line.rate ?? 0) * (1 + (line.gstPercent ?? 0) / 100);
+const iqcLabel = (grn: Grn) => (grn.data.cancelled ? 'Cancelled' : IQC_STATUS_LABEL[grn.data.iqc]);
 const grnValue = (grn: Grn) => grn.data.lines.reduce((sum, line) => sum + lineValue(line), 0);
 
 function useGrns(enabled = true) {
@@ -44,7 +45,7 @@ export function InwardPage() {
   });
   const { sorted, th } = useSort(shown, {
     at: grn => grn.createdAt, code: grn => grn.code, type: grn => GRN_TYPE_LABEL[grn.data.type], vendor: grn => vendors.name(grn.data.vendorId),
-    invoice: grn => grn.data.invoiceNo ?? '', po: grn => grn.data.poNo ?? '', items: grn => grn.data.lines.length, value: grn => grnValue(grn), iqc: grn => IQC_STATUS_LABEL[grn.data.iqc],
+    invoice: grn => grn.data.invoiceNo ?? '', po: grn => grn.data.poNo ?? '', items: grn => grn.data.lines.length, value: grn => grnValue(grn), iqc: iqcLabel,
   });
   if (!canView) return <NoAccess page="Material inward" />;
   const exportExcel = () => saveWorkbook(`Meltek_GRN_${today()}.xlsx`, [{
@@ -55,7 +56,7 @@ export function InwardPage() {
       { header: 'Rate', kind: 'money', width: 12 }, { header: 'GST %', kind: 'number', width: 8 }, { header: 'IQC', width: 16 }],
     rows: shown.flatMap(grn => grn.data.lines.map(line => [when(grn.createdAt), grn.code, GRN_TYPE_LABEL[grn.data.type], vendors.name(grn.data.vendorId),
       grn.data.invoiceNo ?? '', grn.data.invoiceDate ?? '', grn.data.poNo ?? '', byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)),
-      line.receivedQty, line.stockQty, line.rate ?? '', line.gstPercent ?? '', IQC_STATUS_LABEL[grn.data.iqc]])),
+      line.receivedQty, line.stockQty, line.rate ?? '', line.gstPercent ?? '', iqcLabel(grn)])),
   }]);
 
   return (
@@ -85,7 +86,7 @@ export function InwardPage() {
                     <td className="st-dim">{grn.data.poNo ?? '—'}</td>
                     <td className="r num">{grn.data.lines.length}</td>
                     <td className="r num">{money(grnValue(grn))}</td>
-                    <td><Tag tone={grn.data.iqc}>{IQC_STATUS_LABEL[grn.data.iqc]}</Tag></td>
+                    <td><Tag tone={grn.data.cancelled ? 'cancelled' : grn.data.iqc}>{iqcLabel(grn)}</Tag></td>
                   </tr>
                 ))}
               </tbody>
@@ -95,14 +96,33 @@ export function InwardPage() {
         )}
       </section>
       {creating && <GrnDialog onClose={() => setCreating(false)} />}
-      {open && <GrnView grn={open} vendor={vendors.name(open.data.vendorId)} byId={byId} onClose={() => setOpen(null)} />}
+      {open && <GrnWindow grn={open} vendor={vendors.name(open.data.vendorId)} byId={byId} onClose={() => setOpen(null)} />}
     </div>
   );
 }
 
 interface Draft { itemId: string; ordered: string; received: string; factor: string; rate: string; gst: string }
 
-function GrnDialog({ onClose }: { onClose: () => void }) {
+/** A saved GRN, and from there its correction or cancelling. */
+function GrnWindow({ grn, vendor, byId, onClose }: { grn: Grn; vendor: string; byId: Map<string, MasterRecord>; onClose: () => void }) {
+  const [step, setStep] = useState<'view' | 'edit' | 'cancel'>('view');
+  const d = grn.data;
+  if (step === 'edit') return <GrnDialog grn={grn} onClose={onClose} />;
+  if (step === 'cancel') return (
+    <CancelDoc title={`Cancel ${grn.code}?`} confirmLabel="Cancel GRN" save={reason => api.cancelGrn(grn.id, reason)} onClose={onClose}>
+      <p>The stock it brought in is taken out again today{d.poId ? <>, and <strong>{d.poNo}</strong> waits for these goods again</> : d.challanId ? ', and its return challan waits for the replacement again' : ''}. The GRN stays on record as cancelled; this cannot be undone.</p>
+      <p className="st-dim">If you have used some of it, that item's stock goes down by the full quantity. If you counted an item after this GRN, count it again.</p>
+    </CancelDoc>
+  );
+  return <GrnView grn={grn} vendor={vendor} byId={byId} onClose={onClose} onEdit={() => setStep('edit')} onCancel={() => setStep('cancel')} />;
+}
+
+/** A new GRN, or (with `grn`) the correction of a saved one. */
+function GrnDialog({ grn, onClose }: { grn?: Grn; onClose: () => void }) {
+  const was = grn?.data;
+  // After IQC the quantities are settled; the rest can still be corrected.
+  const locked = Boolean(was?.iqcAt);
+  const [reason, setReason] = useState('');
   const qc = useQueryClient();
   const { items, byId } = useItems();
   const vendors = useVendors();
@@ -110,16 +130,18 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
   const canPo = usePermission('purchase.view');
   const pos = useQuery({ queryKey: ['inventory', 'po'], queryFn: api.pos, enabled: canPo });
   const grns = useGrns();
-  const [poId, setPoId] = useState('');
-  const [type, setType] = useState<GrnType>('purchase');
-  const [vendorId, setVendorId] = useState('');
-  const [challanId, setChallanId] = useState('');
-  const [invoiceNo, setInvoiceNo] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState(today());
-  const [poNo, setPoNo] = useState('');
-  const [transport, setTransport] = useState('');
-  const [note, setNote] = useState('');
-  const [lines, setLines] = useState<Draft[]>([]);
+  const [poId, setPoId] = useState(was?.poId ?? '');
+  const [type, setType] = useState<GrnType>(was?.type ?? 'purchase');
+  const [vendorId, setVendorId] = useState(was?.vendorId ?? '');
+  const [challanId, setChallanId] = useState(was?.challanId ?? '');
+  const [invoiceNo, setInvoiceNo] = useState(was?.invoiceNo ?? '');
+  const [invoiceDate, setInvoiceDate] = useState(was ? was.invoiceDate ?? '' : today());
+  const [poNo, setPoNo] = useState(was?.poNo ?? '');
+  const [transport, setTransport] = useState(was?.transport ?? '');
+  const [note, setNote] = useState(was?.note ?? '');
+  const [lines, setLines] = useState<Draft[]>(() => (was?.lines ?? []).map(line => ({
+    itemId: line.itemId, ordered: text(line.orderedQty), received: String(line.receivedQty), factor: String(line.factor), rate: text(line.rate), gst: text(line.gstPercent),
+  })));
   const [picker, setPicker] = useState('');
 
   const draftFor = (item: MasterRecord, received = ''): Draft => ({
@@ -156,22 +178,30 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
   };
 
   const save = useMutation({
-    mutationFn: () => api.createGrn({
+    mutationFn: () => {
+      const body = {
       type, vendorId, poId: type !== 'replacement' && poId ? poId : null, challanId: type === 'replacement' ? challanId : null, invoiceNo: invoiceNo.trim() || null, invoiceDate: invoiceDate || null,
       poNo: poNo.trim() || null, transport: transport.trim() || null, note: note.trim() || null,
       lines: lines.map(line => ({ itemId: line.itemId, orderedQty: num(line.ordered), receivedQty: Number(line.received), factor: Number(line.factor), rate: num(line.rate), gstPercent: num(line.gst) })),
-    }),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ['inventory'] }); void qc.invalidateQueries({ queryKey: ['stock'] }); onClose(); },
+      };
+      return grn ? api.editGrn(grn.id, { ...body, reason: reason.trim() }) : api.createGrn(body);
+    },
+    onSuccess: () => { for (const key of ['inventory', 'stock', 'cpo']) void qc.invalidateQueries({ queryKey: [key] }); onClose(); },
   });
-  const ready = vendorId && lines.length > 0 && lines.every(line => Number(line.received) > 0 && Number(line.factor) > 0) && (type !== 'replacement' || challanId);
+  const ready = (!grn || reason.trim()) && vendorId && lines.length > 0 && lines.every(line => Number(line.received) > 0 && Number(line.factor) > 0) && (type !== 'replacement' || challanId);
   const total = lines.reduce((sum, line) => sum + (Number(line.received) || 0) * (Number(line.rate) || 0) * (1 + (Number(line.gst) || 0) / 100), 0);
   const itemOptions = useMemo(() => items.map(item => ({ value: item.id, label: masterRefLabel(item) })), [items]);
   const vendorOptions = useMemo(() => vendors.list.map(vendor => ({ value: vendor.id, label: `${vendor.code ?? ''} — ${text(vendor.data.name)}` })), [vendors.list]);
   const challanOptions = (challans.data ?? []).filter(c => c.data.type === 'rejected').map(c => ({ value: c.id, label: `${c.code} — ${vendors.name(c.data.lines[0]?.vendorId)}` }));
 
   return (
-    <DocDialog icon={HiOutlineTruck} title="New material inward" sub="The GRN number is given when you save." onClose={onClose}>
+    <DocDialog icon={HiOutlineTruck} title={grn ? `Correct ${grn.code}` : 'New material inward'} sub={!grn ? 'The GRN number is given when you save.' : locked ? 'Already inspected: only the invoice, rates and remarks can change. For a wrong quantity, cancel it and enter it again.' : 'Stock is corrected by the difference. For another supplier or PO, cancel it and enter it again.'} onClose={onClose}>
       <div className="st-grid">
+        {grn ? <>
+          <label className="ux-field"><span>GRN type</span><input className="st-in" disabled value={GRN_TYPE_LABEL[type]} /></label>
+          <label className="ux-field"><span>Supplier</span><input className="st-in" disabled value={vendors.name(vendorId)} /></label>
+          {poId && <label className="ux-field"><span>Purchase order</span><input className="st-in" disabled value={poNo} /></label>}
+        </> : <>
         <label className="ux-field"><span>GRN type</span>
           <select className="st-in" value={type} onChange={event => { setType(event.target.value as GrnType); setChallanId(''); }}>
             {GRN_TYPES.map(t => <option key={t} value={t}>{GRN_TYPE_LABEL[t]}</option>)}
@@ -184,6 +214,7 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
             <SearchSelect label="Purchase order" value={poId} options={openPos.map(po => ({ value: po.id, label: `${po.code} · ${po.data.enquiryNo}` }))} onChange={pickPo} />
           </div>
         )}
+        </>}
         <label className="ux-field"><span>Invoice no.</span><input className="st-in" value={invoiceNo} maxLength={80} onChange={event => setInvoiceNo(event.target.value)} /></label>
         <label className="ux-field"><span>Invoice date</span><DateInput value={invoiceDate} max={today()} onChange={setInvoiceDate} /></label>
         {type !== 'replacement' && !poId && <label className="ux-field"><span>PO no.</span><input className="st-in" value={poNo} maxLength={80} placeholder="Optional, if not in the list" onChange={event => setPoNo(event.target.value)} /></label>}
@@ -202,38 +233,42 @@ function GrnDialog({ onClose }: { onClose: () => void }) {
                 <tr key={line.itemId}>
                   <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · buy in {text(item?.data.purchaseUom ?? item?.data.uom) || '—'}{item?.data.qualityInspection === 'Required' ? ' · goes to IQC' : ''}</small></span></td>
                   <td className="r"><QtyInput label="Ordered quantity" value={line.ordered} onChange={value => set(index, { ordered: value })} /></td>
-                  <td className="r"><QtyInput label="Received quantity" value={line.received} onChange={value => set(index, { received: value })} />{excess && <small className="st-held block">Over the order</small>}</td>
-                  <td className="r"><QtyInput label="Stock units in one purchase unit" value={line.factor} onChange={value => set(index, { factor: value })} /></td>
+                  <td className="r"><QtyInput label="Received quantity" disabled={locked} value={line.received} onChange={value => set(index, { received: value })} />{excess && <small className="st-held block">Over the order</small>}</td>
+                  <td className="r"><QtyInput label="Stock units in one purchase unit" disabled={locked} value={line.factor} onChange={value => set(index, { factor: value })} /></td>
                   <td className="r num"><b>{fmt(stock)}</b> <small className="st-dim">{item ? uomOf(item) : ''}</small></td>
                   <td className="r"><QtyInput label="Rate" value={line.rate} onChange={value => set(index, { rate: value })} /></td>
                   <td className="r"><QtyInput label="GST percent" value={line.gst} onChange={value => set(index, { gst: value })} /></td>
                   <td className="r num">{money((Number(line.received) || 0) * (Number(line.rate) || 0) * (1 + (Number(line.gst) || 0) / 100))}</td>
-                  <td><button type="button" className="st-icon" aria-label="Remove line" onClick={() => setLines(lines.filter((_, i) => i !== index))}><HiOutlineTrash aria-hidden="true" /></button></td>
+                  <td>{!locked && <button type="button" className="st-icon" aria-label="Remove line" onClick={() => setLines(lines.filter((_, i) => i !== index))}><HiOutlineTrash aria-hidden="true" /></button>}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
         <div className="st-addline">
-          <SearchSelect label="Add item" value={picker} options={itemOptions.filter(option => !lines.some(line => line.itemId === option.value))} onChange={add} />
+          {locked ? <span /> : <SearchSelect label="Add item" value={picker} options={itemOptions.filter(option => !lines.some(line => line.itemId === option.value))} onChange={add} />}
           <span className="st-dim">Total with GST <b className="num">{money(total)}</b></span>
         </div>
       </div>
 
       <label className="ux-field"><span>Remarks</span><input className="st-in" value={note} maxLength={500} onChange={event => setNote(event.target.value)} /></label>
+      {grn && <ReasonField value={reason} onChange={setReason} />}
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}
       <div className="st-actions">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={!ready || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save GRN'}</Button>
+        <Button variant="primary" disabled={!ready || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : grn ? 'Save correction' : 'Save GRN'}</Button>
       </div>
     </DocDialog>
   );
 }
 
-function GrnView({ grn, vendor, byId, onClose }: { grn: Grn; vendor: string; byId: Map<string, MasterRecord>; onClose: () => void }) {
+function GrnView({ grn, vendor, byId, onClose, onEdit, onCancel }: { grn: Grn; vendor: string; byId: Map<string, MasterRecord>; onClose: () => void; onEdit?: () => void; onCancel?: () => void }) {
+  const canEdit = usePermission('inward.edit');
   const d = grn.data;
   return (
     <DocDialog icon={HiOutlineTruck} title={grn.code} sub={`${GRN_TYPE_LABEL[d.type]} · ${vendor} · received ${when(grn.createdAt)} by ${grn.createdBy ?? '—'}`} onClose={onClose}>
+      {d.cancelled && <Callout tone="warn" title={`Cancelled on ${when(d.cancelled.at)} by ${d.cancelled.by}`}>{d.cancelled.reason}</Callout>}
+      {d.corrected && !d.cancelled && <Callout tone="info" title={`Corrected on ${when(d.corrected.at)} by ${d.corrected.by}`}>{d.corrected.reason}</Callout>}
       <dl className="st-facts">
         <div><dt>Invoice</dt><dd>{d.invoiceNo ?? '—'} · {day(d.invoiceDate)}</dd></div>
         <div><dt>PO no.</dt><dd>{d.poNo ?? '—'}</dd></div>
@@ -263,6 +298,13 @@ function GrnView({ grn, vendor, byId, onClose }: { grn: Grn; vendor: string; byI
         </table>
       </div>
       {d.note && <p className="st-dim">Remarks: {d.note}</p>}
+      {canEdit && onEdit && onCancel && !d.cancelled && (
+        <div className="st-actions">
+          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button variant="secondary" onClick={onCancel}><HiOutlineBan className="mr-1.5 h-4 w-4" aria-hidden="true" />Cancel GRN</Button>
+          <Button variant="primary" onClick={onEdit}><HiOutlinePencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Correct</Button>
+        </div>
+      )}
     </DocDialog>
   );
 }
@@ -278,7 +320,7 @@ export function IqcPage() {
   const [tab, setTab] = useKept<'pending' | 'done'>('tab', 'pending');
   const [open, setOpen] = useState<Grn | null>(null);
   if (!canView) return <NoAccess page="IQC" />;
-  const needing = (grns.data ?? []).filter(grn => grn.data.iqc !== 'not-needed');
+  const needing = (grns.data ?? []).filter(grn => grn.data.iqc !== 'not-needed' && !grn.data.cancelled);
   const pending = needing.filter(grn => grn.data.iqc === 'pending');
   const shown = tab === 'pending' ? pending : needing.filter(grn => grn.data.iqc !== 'pending');
 
@@ -384,6 +426,7 @@ export function ExcessPage() {
   const rows = useMemo(() => {
     const sums = new Map<string, { vendorId: string; itemId: string; qty: number; last: string; refs: string[] }>();
     for (const grn of grns.data ?? []) {
+      if (grn.data.cancelled) continue;
       for (const line of grn.data.lines) {
         const qty = excessOf(line);
         if (!qty) continue;

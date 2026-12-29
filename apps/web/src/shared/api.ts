@@ -1,6 +1,6 @@
 import { companyHeader } from './company';
 import type {
-  ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCheckDto, PlanProduceDto, WorkAlerts, PlanData, PlanDto, PlanIssueDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
+  ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCheckDto, PlanProduceDto, WorkAlerts, PlanData, PlanDto, PlanIssueDto, PlanIssueFixDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
   MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, StockRow,
 } from '@meltek/schema';
 
@@ -244,6 +244,8 @@ export const api = {
     request<StockMove[]>(`/stock/moves?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
   grns: () => request<InventoryDoc<GrnData>[]>('/inventory/grn'),
   createGrn: (body: GrnDto) => request<InventoryDoc<GrnData>>('/inventory/grn', { method: 'POST', body: JSON.stringify(body) }),
+  editGrn: (id: string, body: GrnDto & { reason: string }) => request<InventoryDoc<GrnData>>(`/inventory/grn/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  cancelGrn: (id: string, reason: string) => request<InventoryDoc<GrnData>>(`/inventory/grn/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   inspectGrn: (id: string, body: IqcDto) => request<InventoryDoc<GrnData>>(`/inventory/grn/${id}/iqc`, { method: 'POST', body: JSON.stringify(body) }),
   challans: () => request<InventoryDoc<ChallanData>[]>('/inventory/challan'),
   createChallan: (body: ChallanDto) => request<InventoryDoc<ChallanData>>('/inventory/challan', { method: 'POST', body: JSON.stringify(body) }),
@@ -269,11 +271,14 @@ export const api = {
   planJobOrder: (id: string, body: JobOrderDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/job-order`, { method: 'POST', body: JSON.stringify(body) }),
   planStatus: (id: string, status: string) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }),
   planIssue: (id: string, body: PlanIssueDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/issue`, { method: 'POST', body: JSON.stringify(body) }),
+  fixPlanIssue: (id: string, body: PlanIssueFixDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/issue/fix`, { method: 'POST', body: JSON.stringify(body) }),
   planCheck: (id: string, body: PlanCheckDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/check`, { method: 'POST', body: JSON.stringify(body) }),
   planProduce: (id: string, body: PlanProduceDto) => request<InventoryDoc<PlanData>>(`/production/plans/${id}/produce`, { method: 'POST', body: JSON.stringify(body) }),
   pos: () => request<InventoryDoc<PoData>[]>('/inventory/po'),
   createPo: (body: PoDto) => request<InventoryDoc<PoData>>('/inventory/po', { method: 'POST', body: JSON.stringify(body) }),
   createPoBatch: (body: PoBatchDto) => request<InventoryDoc<PoData>[]>('/inventory/po/batch', { method: 'POST', body: JSON.stringify(body) }),
+  editPo: (id: string, body: PoDto) => request<InventoryDoc<PoData>>(`/inventory/po/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  cancelPo: (id: string, reason: string) => request<InventoryDoc<PoData>>(`/inventory/po/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
   approvePo: (id: string, body: PoApprovalDto) => request<InventoryDoc<PoData>>(`/inventory/po/${id}/approve`, { method: 'POST', body: JSON.stringify(body) }),
   closePo: (id: string) => request<InventoryDoc<PoData>>(`/inventory/po/${id}/close`, { method: 'POST' }),
   stockRecon: (body: StockReconDto) => request<{ ref: string; moves: StockMove[] }>('/stock/recon', { method: 'POST', body: JSON.stringify(body) }),

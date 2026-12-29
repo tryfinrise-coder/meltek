@@ -2,7 +2,7 @@ import '../master/master.css';
 import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal, ModalBody } from 'flowbite-react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { HiArrowDown, HiArrowUp, HiSelector, HiX } from 'react-icons/hi';
 import type { IconType } from 'react-icons';
@@ -10,6 +10,7 @@ import type { MasterRecord, StockKind } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
 import { allowedFor, useCompany } from '../shared/company';
 import { momentDay, momentText, todayIso } from '../shared/dates';
+import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 
@@ -95,6 +96,25 @@ export function DocDialog({ icon: Icon, title, sub, onClose, children }: { icon:
     </Modal>
   );
 }
+
+/** Asks why before a saved document is cancelled. `save` does it; the lists refresh and the window closes. */
+export function CancelDoc({ title, confirmLabel, save, onClose, children }: { title: string; confirmLabel: string; save: (reason: string) => Promise<unknown>; onClose: () => void; children: ReactNode }) {
+  const qc = useQueryClient();
+  const [reason, setReason] = useState('');
+  const [missing, setMissing] = useState(false);
+  const cancel = useMutation({ mutationFn: () => save(reason.trim()), onSuccess: () => { for (const key of ['inventory', 'stock', 'cpo']) void qc.invalidateQueries({ queryKey: [key] }); onClose(); } });
+  return (
+    <ConfirmDialog open onClose={onClose} title={title} confirmLabel={confirmLabel} dismissLabel="Keep it" busy={cancel.isPending}
+      error={missing && !reason.trim() ? 'Enter the reason for cancelling.' : cancel.error ? errorText(cancel.error) : null}
+      onConfirm={() => { if (reason.trim()) cancel.mutate(); else setMissing(true); }}>
+      {children}
+      <ReasonField value={reason} onChange={setReason} />
+    </ConfirmDialog>
+  );
+}
+export const ReasonField = ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
+  <label className="ux-field text-left"><span>Reason<em className="text-[var(--brand)]"> *</em></span><input className="st-in" maxLength={400} placeholder="e.g. wrong quantity entered" value={value} onChange={event => onChange(event.target.value)} /></label>
+);
 
 /** Number input that keeps what is typed as text, so a half-typed "1." is not lost. */
 export function QtyInput({ value, onChange, label, disabled }: { value: string; onChange: (value: string) => void; label: string; disabled?: boolean }) {

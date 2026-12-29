@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyApproval, poStatus, suggestedQty, type PoData } from '@meltek/schema';
+import { applyApproval, editPo, poReceived, poStatus, type GrnData, suggestedQty, type PoData } from '@meltek/schema';
 
 const po = (): PoData => ({
   enquiryNo: 'ENQ-0001', vendorId: 'v', companyId: null, dueDate: null, note: null, status: 'pending', reason: null,
@@ -24,6 +24,22 @@ describe('purchase orders', () => {
     const data = { ...po(), ...(out as object) } as PoData;
     expect(poStatus(data, new Map([['a', 4]]))).toBe('partial');
     expect(poStatus(data, new Map([['a', 10]]))).toBe('delivered');
+  });
+
+  it('keeps its approval for a new date, and asks again when what is bought changes', () => {
+    const data: PoData = { ...po(), status: 'approved', approvedAt: 'x', approvedBy: 'y', lines: po().lines.map(line => ({ ...line, status: 'approved' })) };
+    const body = { vendorId: 'v', companyId: null, dueDate: '2027-01-05', note: 'n', lines: data.lines.map(({ itemId, qty, rate, gstPercent }) => ({ itemId, qty, rate, gstPercent })) };
+    const more = { ...body, lines: [{ ...body.lines[0]!, qty: 12 }, body.lines[1]!] };
+    const got = new Map([['a', 4]]);
+    expect(editPo(data, body, got)).toMatchObject({ status: 'approved', dueDate: '2027-01-05' });
+    expect(editPo(data, more, new Map())).toMatchObject({ status: 'pending', approvedAt: null, lines: [{ qty: 12, status: 'pending' }, { status: 'pending' }] });
+    expect(editPo(data, more, got)).toMatch(/already received/);
+    expect(editPo({ ...data, status: 'closed' }, body, new Map())).toMatch(/short closed/);
+  });
+
+  it('does not count a cancelled GRN as received', () => {
+    const grn = { poId: 'p', lines: [{ itemId: 'a', receivedQty: 4 }] } as unknown as GrnData;
+    expect(poReceived('p', [{ data: grn }, { data: { ...grn, cancelled: { at: '', by: '', reason: '' } } }]).get('a')).toBe(4);
   });
 
   it('suggests at least the MOQ, in whole packs', () => {

@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { round, type GrnData } from './stock.js';
+import { round, type DocStamp, type GrnData } from './stock.js';
 
 /**
  * Purchase: an order to a vendor goes through approval line by line, then GRNs receive against
  * its approved lines. What is still to come is the order less what the GRNs brought in.
  */
 
-export type PoStatus = 'pending' | 'approved' | 'partial' | 'rejected' | 'delivered' | 'closed';
+export type PoStatus = 'pending' | 'approved' | 'partial' | 'rejected' | 'delivered' | 'closed' | 'cancelled';
 export const PO_STATUS_LABEL: Record<PoStatus, string> = {
-  pending: 'Pending approval', approved: 'Approved', partial: 'Partially approved', rejected: 'Rejected', delivered: 'Delivered', closed: 'Short closed',
+  pending: 'Pending approval', approved: 'Approved', partial: 'Partially approved', rejected: 'Rejected', delivered: 'Delivered', closed: 'Short closed', cancelled: 'Cancelled',
 };
 export type PoLineStatus = 'pending' | 'approved' | 'rejected';
 
@@ -53,6 +53,7 @@ export interface PoData {
   /** pending → approved / partial / rejected; closed when short-closed. Delivered is worked out from the GRNs. */
   status: Exclude<PoStatus, 'delivered'>;
   reason: string | null; approvedAt: string | null; approvedBy: string | null; closedAt: string | null; closedBy: string | null;
+  cancelled?: DocStamp;
 }
 
 /** Checks an approval against its PO; an error message, or the updated lines and status. */
@@ -70,11 +71,28 @@ export function applyApproval(po: PoData, body: PoApprovalDto): string | { statu
   return { status: approved === lines.length ? 'approved' : approved === 0 ? 'rejected' : 'partial', lines };
 }
 
+/**
+ * A PO edited after saving: an error message, or the new data. A new date or remark keeps its approval;
+ * anything that changes what is bought goes back for approval, and only while nothing has been received.
+ */
+export function editPo(po: PoData, body: PoDto, received: Map<string, number>): string | PoData {
+  if (po.status === 'closed' || po.status === 'cancelled') return `This PO is ${po.status === 'closed' ? 'short closed' : 'cancelled'}.`;
+  const data: PoData = { ...po, vendorId: body.vendorId, companyId: body.companyId || null, dueDate: body.dueDate || null, note: body.note || null };
+  const same = data.vendorId === po.vendorId && data.companyId === po.companyId && body.lines.length === po.lines.length
+    && body.lines.every((line, i) => { const was = po.lines[i]!; return line.itemId === was.itemId && line.qty === was.qty && line.rate === was.rate && (line.gstPercent ?? null) === was.gstPercent; });
+  if (same) return data;
+  if (received.size) return 'Goods were already received on this PO, so only its delivery date and remarks can change. Short close it and raise a new PO for the rest.';
+  return {
+    ...data, status: 'pending', reason: null, approvedAt: null, approvedBy: null,
+    lines: body.lines.map(line => ({ itemId: line.itemId, qty: line.qty, rate: line.rate, gstPercent: line.gstPercent ?? null, status: 'pending', reason: null })),
+  };
+}
+
 /** Received so far per PO item, in the purchase UOM, from GRNs made against the PO. */
 export function poReceived(poId: string, grns: readonly { data: GrnData }[]): Map<string, number> {
   const received = new Map<string, number>();
   for (const grn of grns) {
-    if (grn.data.poId !== poId) continue;
+    if (grn.data.poId !== poId || grn.data.cancelled) continue;
     for (const line of grn.data.lines) received.set(line.itemId, round((received.get(line.itemId) ?? 0) + line.receivedQty));
   }
   return received;

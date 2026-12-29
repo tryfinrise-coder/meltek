@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { round } from './stock.js';
+import { round, type DocStamp } from './stock.js';
 
 /**
  * Production plans: make a quantity of an SFG or FG from its BOM (the master's consumed components).
@@ -58,6 +58,15 @@ export const planIssueSchema = z.object({
 });
 export type PlanIssueDto = z.infer<typeof planIssueSchema>;
 
+/** Correcting a saved issue: what each of its items should have been; zero takes that item back. */
+export const planIssueFixSchema = z.object({
+  /** The moment of the issue, which names it. */
+  at: z.string().min(1),
+  lines: z.array(z.object({ itemId: z.string().min(1), qty: zeroOrMore })).min(1).max(500),
+  reason: z.string().trim().min(1, 'Enter the reason.').max(400),
+});
+export type PlanIssueFixDto = z.infer<typeof planIssueFixSchema>;
+
 /** Recording production: one batch made, or (finish) the last one, saying what leftover material goes back to the store. */
 export const planProduceSchema = z.object({
   /** Zero only when finishing a plan with nothing more to make. */
@@ -102,7 +111,9 @@ export interface PlanData {
   /** The BOM as it was when the plan was made: quantity of each component per unit made. */
   bom: { itemId: string; perUnit: number }[];
   jobOrder: { code: string; type: JobOrderType; vendorId: string | null; at: string; by: string } | null;
-  issues: { at: string; by: string; note: string | null; lines: { itemId: string; qty: number }[] }[];
+  issues: { at: string; by: string; note: string | null; lines: { itemId: string; qty: number }[];
+    /** Corrections, oldest first, each with the quantities it replaced. */
+    fixes?: (DocStamp & { was: { itemId: string; qty: number }[] })[] }[];
   /** Made so far, all batches together. */
   produced: number | null; batches?: ProductionBatch[]; completedAt: string | null;
   returned: Record<string, number>;
@@ -126,6 +137,27 @@ export function planOutput(plan: Pick<PlanData, 'qty' | 'produced' | 'batches'> 
 /** Material a batch uses up: its share by the BOM, never more than is in WIP; the last batch settles everything. */
 export function batchUse(plan: PlanData, qty: number): Map<string, number> {
   return new Map(planLines(plan).map(line => [line.itemId, Math.max(0, Math.min(line.balance, round((plan.bom.find(part => part.itemId === line.itemId)?.perUnit ?? 0) * qty)))]));
+}
+
+/** Applies a correction to one issue: an error message, or the plan and what each item changes by. */
+export function fixIssue(plan: PlanData, body: PlanIssueFixDto, by: string, now: string): string | { plan: PlanData; changes: { itemId: string; qty: number }[] } {
+  if (plan.status === 'completed' || plan.status === 'cancelled') return `This plan is ${plan.status}, so its material is already settled.`;
+  const issue = plan.issues.find(entry => entry.at === body.at);
+  if (!issue) return 'That issue no longer exists.';
+  const lines = issue.lines.map(line => ({ ...line, qty: body.lines.find(entry => entry.itemId === line.itemId)?.qty ?? line.qty }));
+  const changes = lines.map((line, i) => ({ itemId: line.itemId, qty: round(line.qty - issue.lines[i]!.qty) })).filter(change => change.qty !== 0);
+  if (!changes.length) return 'Nothing is changed.';
+  const figures = planLines(plan);
+  for (const change of changes) {
+    if (change.qty > 0 && plan.status === 'hold') return 'This plan is on hold, so no more material can go to it.';
+    const { balance } = figures.find(line => line.itemId === change.itemId)!;
+    if (-change.qty > balance) return `Only ${balance} of an item is still on the floor; the rest is already used or returned.`;
+  }
+  const issues = plan.issues.map(entry => (entry === issue
+    ? { ...issue, lines: lines.filter(line => line.qty > 0), fixes: [...(issue.fixes ?? []), { at: now, by, reason: body.reason, was: issue.lines }] } : entry));
+  // Nothing issued and nothing made: the plan has not started after all.
+  const status = plan.status === 'progress' && !plan.batches?.length && issues.every(entry => !entry.lines.length) ? 'pending' : plan.status;
+  return { plan: { ...plan, issues, status }, changes };
 }
 
 export interface PlanLine {

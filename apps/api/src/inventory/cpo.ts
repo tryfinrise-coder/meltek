@@ -93,7 +93,7 @@ export function buildCpoRouter(): Router {
       count.qcPlans = plans.filter(plan => planOutput(plan).waiting > 0).length;
       count.latePlans = plans.filter(plan => !['completed', 'cancelled'].includes(plan.status) && plan.dueDate && plan.dueDate < today).length;
     }
-    if (may('inward.view')) count.iqcGrns = (await docs<GrnData>('grn')).filter(grn => grn.iqc === 'pending').length;
+    if (may('inward.view')) count.iqcGrns = (await docs<GrnData>('grn')).filter(grn => grn.iqc === 'pending' && !grn.cancelled).length;
     if (may('purchase.view')) count.draftPos = (await docs<PoData>('po')).filter(po => po.status === 'pending').length;
     if (may('stock.view')) {
       const physical = new Map((await store.stockBalances()).filter(balance => balance.bucket === 'physical').map(balance => [balance.itemId, balance.qty]));

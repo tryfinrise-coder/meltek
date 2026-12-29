@@ -23,7 +23,8 @@ function timelineOf(order: CpoDoc, plans: Plan[], dispatches: DispatchDoc[], ite
   for (const { code, data, createdAt, createdBy } of plans) {
     steps.push({ at: createdAt, icon: HiOutlineChip, tone: 'info', title: `${code} planned`, detail: `${fmt(data.qty)} of ${itemCode(data.itemId)}`, by: createdBy });
     if (data.jobOrder) steps.push({ at: data.jobOrder.at, icon: HiOutlineClipboardList, tone: 'info', title: 'Job order created', detail: `${data.jobOrder.code} · ${code}`, by: data.jobOrder.by });
-    for (const issue of data.issues) steps.push({ at: issue.at, icon: HiOutlineLogout, tone: 'hold', title: 'Material issued', detail: `${issue.lines.length} ${issue.lines.length === 1 ? 'item' : 'items'} · ${code}`, by: issue.by });
+    for (const issue of data.issues) steps.push({ at: issue.at, icon: HiOutlineLogout, tone: 'hold', title: 'Material issued', detail: `${issue.lines.length ? `${issue.lines.length} ${issue.lines.length === 1 ? 'item' : 'items'}` : 'Taken back later'} · ${code}`, by: issue.by });
+    for (const fix of data.issues.flatMap(issue => issue.fixes ?? [])) steps.push({ at: fix.at, icon: HiOutlineLogout, tone: 'warn', title: 'Material issue corrected', detail: `${fix.reason} · ${code}`, by: fix.by });
     for (const batch of data.batches ?? []) {
       steps.push({ at: batch.at, icon: HiOutlineCog, tone: 'hold', title: `${fmt(batch.qty)} made`, detail: batch.code, by: batch.by });
       for (const check of batch.checks) {
@@ -139,11 +140,12 @@ export function OrderPage() {
                   <thead><tr>{mTh('Prod. ID')}{mTh('Item')}{mTh('Planned', 'right')}{mTh('Made', 'right')}{mTh('In QC', 'right')}{mTh('Passed', 'right')}{mTh('Job Order')}{mTh('Material')}{mTh('Exp. Delivery')}{mTh('Status')}</tr></thead>
                   <tbody>{ownPlans.map(({ id: planId, code: planCode, data: plan }) => {
                     const output = planOutput(plan);
+                    const issues = plan.issues.filter(issue => issue.lines.length).length;
                     return (
                       <tr key={planId}>
                         <td className="whitespace-nowrap"><Link to="/customer-order/production-details" search={{ id: planId }} className="m-code">{planCode}</Link></td>{itemCell(plan.itemId)}
                         <td className="right num"><b>{fmt(plan.qty)}</b></td><td className="right num">{fmt(output.made)}</td><td className="right num">{fmt(output.waiting)}</td><td className="right num st-pos">{fmt(output.passed)}</td>
-                        <td className="whitespace-nowrap">{plan.jobOrder?.code ?? 'Not created'}</td><td>{plan.issues.length ? `${plan.issues.length} ${plan.issues.length === 1 ? 'issue' : 'issues'}` : 'Not issued'}</td><td className="whitespace-nowrap">{day(plan.dueDate)}</td>
+                        <td className="whitespace-nowrap">{plan.jobOrder?.code ?? 'Not created'}</td><td>{issues ? `${issues} ${issues === 1 ? 'issue' : 'issues'}` : 'Not issued'}</td><td className="whitespace-nowrap">{day(plan.dueDate)}</td>
                         <td><Tag tone={{ pending: 'pending', progress: 'partial', hold: 'scrap', cancelled: 'cancelled', completed: 'completed' }[plan.status]}>{plan.status === 'pending' ? 'Planned' : PLAN_STATUS_LABEL[plan.status]}</Tag></td>
                       </tr>
                     );

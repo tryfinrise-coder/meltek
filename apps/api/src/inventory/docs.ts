@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
-  CHALLAN_BUCKET, applyApproval, challanSchema, poApprovalSchema, poBatchSchema, poSchema, type PoDto, checkIqc, grnSchema, iqcSchema, indentSchema, issueSchema, isStockKind, nextCode, round,
+  CHALLAN_BUCKET, applyApproval, editPo, ledgerFix, poReceived, reasonSchema, type GrnDto, challanSchema, poApprovalSchema, poBatchSchema, poSchema, type PoDto, checkIqc, grnSchema, iqcSchema, indentSchema, issueSchema, isStockKind, nextCode, round,
   type ChallanData, type GrnData, type GrnLine, type IndentData, type PoData, type MasterKind, type MasterRecord, type Permission,
   type StockBucket, type StockKind, type StockMove, type StockMoveType, docInScope, masterInScope,
 } from '@meltek/schema';
@@ -67,6 +67,18 @@ const move = (req: Request, item: { id: string; kind: StockKind }, bucket: Stock
   id: randomUUID(), itemId: item.id, itemKind: item.kind, bucket, qty: round(qty), type, ref, note, at: new Date().toISOString(), actor: actorOf(req),
 });
 
+/** Books what makes a document's stock movements add up to `wanted`. Held stock (in QC, rejected) must still be there; usable stock may go below zero, as with an issue. */
+async function settle(req: Request, store: Store, ref: string, wanted: Parameters<typeof ledgerFix>[1], note: string): Promise<StockMove[]> {
+  const booked = (await store.listStockMoves({ refPrefix: ref })).filter(entry => entry.ref === ref);
+  const moves = ledgerFix(booked, wanted).map(fix => move(req, { id: fix.itemId, kind: fix.itemKind }, fix.bucket, fix.qty, 'grn', ref, note));
+  for (const entry of moves) {
+    if (entry.qty < 0 && entry.bucket !== 'physical' && (await balance(store, entry.itemId, entry.bucket)) + entry.qty < 0) {
+      throw new Refused(`${(await store.getMaster(entry.itemId))?.code ?? 'An item'}: the ${entry.bucket} goods of ${ref} have already gone out, so this cannot be undone.`);
+    }
+  }
+  return moves;
+}
+
 const toDoc = (record: MasterRecord) => ({ id: record.id, code: record.code, data: record.data, createdAt: record.createdAt, createdBy: record.createdBy });
 
 /** Inventory documents: material inward (GRN) with IQC, return challans, consumable indents with issue slips. */
@@ -87,6 +99,18 @@ export function buildInventoryDocsRouter(): Router {
     }));
   }
 
+  /** Every item received on a PO must be one of its approved lines. */
+  const onPo = (po: PoData, lines: { itemId: string }[]) => {
+    for (const line of lines) {
+      if (!po.lines.some(poLine => poLine.itemId === line.itemId && poLine.status === 'approved')) throw new Refused('Every item must be an approved line of the PO.');
+    }
+  };
+  const grnLine = (line: GrnDto['lines'][number], inspect: boolean): GrnLine => ({
+    itemId: line.itemId, orderedQty: line.orderedQty ?? null, receivedQty: line.receivedQty, factor: line.factor,
+    stockQty: round(line.receivedQty * line.factor), rate: line.rate ?? null, gstPercent: line.gstPercent ?? null,
+    inspect, accepted: null, rejected: null, reason: null,
+  });
+
   /* ── material inward ── */
   r.post('/inventory/grn', requirePermission('inward.create'), refusing(async (req, res) => {
     const store = store_(req);
@@ -102,17 +126,11 @@ export function buildInventoryDocsRouter(): Router {
       const po = await getDoc<PoData>(req, store, 'po', body.poId);
       if (po.data.vendorId !== body.vendorId) throw new Refused('That PO is for another vendor.');
       if (po.data.status !== 'approved' && po.data.status !== 'partial') throw new Refused('Only an approved PO can be received against.');
-      for (const line of body.lines) {
-        if (!po.data.lines.some(poLine => poLine.itemId === line.itemId && poLine.status === 'approved')) throw new Refused('Every item must be an approved line of the PO.');
-      }
+      onPo(po.data, body.lines);
       poNo = po.code;
     }
     const items = await Promise.all(body.lines.map(line => stockItem(req, store, line.itemId)));
-    const lines: GrnLine[] = body.lines.map((line, index) => ({
-      itemId: line.itemId, orderedQty: line.orderedQty ?? null, receivedQty: line.receivedQty, factor: line.factor,
-      stockQty: round(line.receivedQty * line.factor), rate: line.rate ?? null, gstPercent: line.gstPercent ?? null,
-      inspect: items[index]!.data.qualityInspection === 'Required', accepted: null, rejected: null, reason: null,
-    }));
+    const lines: GrnLine[] = body.lines.map((line, index) => grnLine(line, items[index]!.data.qualityInspection === 'Required'));
     const data: GrnData = {
       type: body.type, vendorId: body.vendorId, invoiceNo: body.invoiceNo || null, invoiceDate: body.invoiceDate || null,
       poNo, poId: body.poId || null, transport: body.transport || null, challanId: body.type === 'replacement' ? body.challanId! : null,
@@ -123,6 +141,57 @@ export function buildInventoryDocsRouter(): Router {
     await store.addStockMoves(lines.map((line, index) => move(req, items[index]!, line.inspect ? 'inspection' : 'physical', line.stockQty, 'grn', record.code!, data.invoiceNo ? `Invoice ${data.invoiceNo}` : null)));
     await audit(store, 'grn', record.id, 'create', actorOf(req), null, data);
     return res.status(201).json(toDoc(record));
+  }));
+
+  /** Correct a saved GRN. Its type, supplier, PO and challan stay; after IQC its quantities stay too. */
+  r.put('/inventory/grn/:id', requirePermission('inward.edit'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getDoc<GrnData>(req, store, 'grn', param(req, 'id'));
+    const was = record.data;
+    const body = grnSchema.parse(req.body);
+    const { reason } = reasonSchema.parse(req.body);
+    if (was.cancelled) throw new Refused('This GRN is cancelled.');
+    const added = body.lines.filter(line => !was.lines.some(old => old.itemId === line.itemId));
+    if (was.iqcAt && (added.length || body.lines.length !== was.lines.length
+      || was.lines.some(old => !body.lines.some(line => line.itemId === old.itemId && line.receivedQty === old.receivedQty && line.factor === old.factor)))) {
+      throw new Refused('This GRN is already inspected, so its quantities cannot change. Cancel it and enter it again.');
+    }
+    if (was.poId) onPo((await getDoc<PoData>(req, store, 'po', was.poId)).data, added);
+    const wanted: Parameters<typeof ledgerFix>[1][number][] = [];
+    const lines: GrnLine[] = [];
+    for (const line of body.lines) {
+      const old = was.lines.find(entry => entry.itemId === line.itemId);
+      const item = await stockItem(req, store, line.itemId);
+      const next = grnLine(line, old ? old.inspect : item.data.qualityInspection === 'Required');
+      lines.push(old ? { ...next, accepted: old.accepted, rejected: old.rejected, reason: old.reason } : next);
+      wanted.push({ itemId: item.id, itemKind: item.kind, bucket: next.inspect ? 'inspection' : 'physical', qty: next.stockQty });
+    }
+    const now = new Date().toISOString();
+    const data: GrnData = {
+      ...was, invoiceNo: body.invoiceNo || null, invoiceDate: body.invoiceDate || null, poNo: was.poId ? was.poNo : body.poNo || null,
+      transport: body.transport || null, note: body.note || null, lines,
+      iqc: was.iqcAt ? was.iqc : lines.some(line => line.inspect) ? 'pending' : 'not-needed', corrected: { at: now, by: actorOf(req), reason },
+    };
+    const moves = was.iqcAt ? [] : await settle(req, store, record.code!, wanted, `GRN corrected: ${reason}`);
+    await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: now }]);
+    await store.addStockMoves(moves);
+    await audit(store, 'grn', record.id, 'edit', actorOf(req), was, data);
+    return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
+  }));
+
+  /** Cancel a GRN: takes out exactly the stock it brought in, wherever IQC put it. The PO or challan waits for the goods again. */
+  r.post('/inventory/grn/:id/cancel', requirePermission('inward.edit'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getDoc<GrnData>(req, store, 'grn', param(req, 'id'));
+    const { reason } = reasonSchema.parse(req.body);
+    if (record.data.cancelled) throw new Refused('This GRN is already cancelled.');
+    const now = new Date().toISOString();
+    const data: GrnData = { ...record.data, cancelled: { at: now, by: actorOf(req), reason } };
+    const moves = await settle(req, store, record.code!, [], `GRN cancelled: ${reason}`);
+    await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: now }]);
+    await store.addStockMoves(moves);
+    await audit(store, 'grn', record.id, 'cancel', actorOf(req), record.data, data);
+    return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
   }));
 
   r.post('/inventory/grn/:id/iqc', requirePermission('iqc.inspect'), refusing(async (req, res) => {
@@ -216,11 +285,15 @@ export function buildInventoryDocsRouter(): Router {
   }));
 
   /* ── purchase orders ── */
-  const createPo = async (req: Request, body: PoDto) => {
-    const store = store_(req);
+  const checkPo = async (req: Request, store: Store, body: PoDto) => {
     await vendor(req, store, body.vendorId);
     if (body.companyId && (await store.getMaster(body.companyId))?.kind !== 'vertical') throw new Refused('Choose the company from the Vertical master.');
     for (const line of body.lines) await stockItem(req, store, line.itemId, 'rm');
+  };
+  const receivedOn = async (store: Store, poId: string) => poReceived(poId, (await store.listMaster(kindOf('grn'))) as unknown as { data: GrnData }[]);
+  const createPo = async (req: Request, body: PoDto) => {
+    const store = store_(req);
+    await checkPo(req, store, body);
     const enquiryNo = nextCode('ENQ-', (await store.listMaster(kindOf('po'))).map(record => (record.data as unknown as PoData).enquiryNo));
     const data: PoData = {
       enquiryNo, vendorId: body.vendorId, companyId: body.companyId || null, dueDate: body.dueDate || null, note: body.note || null,
@@ -237,6 +310,31 @@ export function buildInventoryDocsRouter(): Router {
     const made = [];
     for (const order of body.orders) made.push(await createPo(req, order));
     return res.status(201).json(made);
+  }));
+
+  r.put('/inventory/po/:id', requirePermission('purchase.edit'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getDoc<PoData>(req, store, 'po', param(req, 'id'));
+    const body = poSchema.parse(req.body);
+    await checkPo(req, store, body);
+    const data = editPo(record.data, body, await receivedOn(store, record.id));
+    if (typeof data === 'string') throw new Refused(data);
+    await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: new Date().toISOString() }]);
+    await audit(store, 'po', record.id, 'edit', actorOf(req), record.data, data);
+    return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
+  }));
+
+  r.post('/inventory/po/:id/cancel', requirePermission('purchase.edit'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getDoc<PoData>(req, store, 'po', param(req, 'id'));
+    const { reason } = reasonSchema.parse(req.body);
+    if (record.data.status === 'cancelled' || record.data.status === 'closed') throw new Refused(`This PO is already ${record.data.status === 'closed' ? 'short closed' : 'cancelled'}.`);
+    if ((await receivedOn(store, record.id)).size) throw new Refused('Goods were already received on this PO. Short close it instead, or cancel its GRNs first.');
+    const now = new Date().toISOString();
+    const data: PoData = { ...record.data, status: 'cancelled', cancelled: { at: now, by: actorOf(req), reason } };
+    await store.saveMaster([{ ...record, data: data as unknown as Record<string, unknown>, updatedAt: now }]);
+    await audit(store, 'po', record.id, 'cancel', actorOf(req), record.data, data);
+    return res.json(toDoc({ ...record, data: data as unknown as Record<string, unknown> }));
   }));
 
   r.post('/inventory/po/:id/approve', requirePermission('purchase.approve'), refusing(async (req, res) => {

@@ -29,7 +29,7 @@ export function ReturnsPage() {
   const replaced = useMemo(() => {
     const sums = new Map<string, number>();
     for (const grn of grns.data ?? []) {
-      if (grn.data.type === 'replacement' && grn.data.challanId) sums.set(grn.data.challanId, (sums.get(grn.data.challanId) ?? 0) + grn.data.lines.reduce((sum, line) => sum + line.stockQty, 0));
+      if (grn.data.type === 'replacement' && grn.data.challanId && !grn.data.cancelled) sums.set(grn.data.challanId, (sums.get(grn.data.challanId) ?? 0) + grn.data.lines.reduce((sum, line) => sum + line.stockQty, 0));
     }
     return sums;
   }, [grns.data]);

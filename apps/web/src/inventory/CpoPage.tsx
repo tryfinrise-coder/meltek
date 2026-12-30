@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { IconType } from 'react-icons';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { HiOutlinePaperClip, HiOutlineCube, HiOutlineInformationCircle, HiOutlineOfficeBuilding, HiOutlineCalendar, HiOutlineClipboardCheck, HiOutlineUserGroup, HiOutlineCurrencyRupee, HiOutlineDocumentDuplicate, HiOutlineShoppingCart, HiOutlineViewGrid, HiOutlineChevronRight, HiOutlineDocumentAdd, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiX } from 'react-icons/hi';
-import {
+import { cpoItemKey,
   CPO_TYPES, CPO_TYPE_LABEL, SALES_CATEGORIES, masterRefLabel,
   type CpoData, type CpoDoc, type CpoDto, type CpoType, type MasterFile, type MasterRecord,
 } from '@meltek/schema';
@@ -23,7 +23,8 @@ import { useKept } from '../shared/useKept';
 import { Rise } from '../master/ImportDialog';
 import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, mTh, money, stamp, text, today } from './common';
 
-type Line = { itemId: string; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
+type Line = { itemId: string; no?: number; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
+type LineField = Exclude<keyof Line, 'no'>;
 type Release = { roNo: string; files?: MasterFile[]; lines: Line[] };
 type Form = {
   type: CpoType; customerId: string; enquiryNo: string; poNo: string; value: string; poDate: string; rcValidity: string;
@@ -44,12 +45,12 @@ function formOf(data: CpoData | null, type: CpoType = 'single'): Form {
     rcValidity: data.rcValidity ?? '', pbgNo: data.pbgNo, pbgAmount: data.pbgAmount, warrantyMonths: str(data.warrantyMonths),
     ldConditions: data.ldConditions ?? '', poFiles: data.poFiles, tsFiles: data.tsFiles, remarks: data.remarks ?? '',
     lines: data.lines.map(row => ({
-      itemId: row.itemId, rate: str(row.rate), salesCategory: row.salesCategory, fiPerUnit: str(row.fiPerUnit), gstPercent: str(row.gstPercent),
+      itemId: row.itemId, no: row.no, rate: str(row.rate), salesCategory: row.salesCategory, fiPerUnit: str(row.fiPerUnit), gstPercent: str(row.gstPercent),
       schQty: str(row.schQty), lastDelDate: row.lastDelDate ?? '', batchQtyTotal: str(row.batchQtyTotal),
     })),
     releases: (data.releases ?? []).map(ro => ({
       roNo: ro.roNo, files: ro.files,
-      lines: (ro.lines ?? []).map(item => ({ ...blankLine(), itemId: item.itemId, rate: str(item.rate), fiPerUnit: str(item.fiPerUnit), gstPercent: str(item.gstPercent), schQty: str(item.schQty), lastDelDate: item.lastDelDate, batchQtyTotal: str(item.batchQtyTotal) })),
+      lines: (ro.lines ?? []).map(item => ({ ...blankLine(), itemId: item.itemId, no: item.no, rate: str(item.rate), fiPerUnit: str(item.fiPerUnit), gstPercent: str(item.gstPercent), schQty: str(item.schQty), lastDelDate: item.lastDelDate, batchQtyTotal: str(item.batchQtyTotal) })),
     })),
   };
 }
@@ -61,12 +62,12 @@ function dtoOf(form: Form): CpoDto {
     rcValidity: rc ? form.rcValidity || null : null, pbgNo: form.pbgNo, pbgAmount: form.pbgAmount, warrantyMonths: Number(form.warrantyMonths),
     ldConditions: form.ldConditions || null, poFiles: form.poFiles, tsFiles: form.tsFiles, remarks: form.remarks || null,
     lines: form.lines.map(row => ({
-      itemId: row.itemId, rate: Number(row.rate), salesCategory: row.salesCategory as CpoDto['lines'][number]['salesCategory'],
+      itemId: row.itemId, no: row.no, rate: Number(row.rate), salesCategory: row.salesCategory as CpoDto['lines'][number]['salesCategory'],
       ...(rc ? {} : { fiPerUnit: numOrNull(row.fiPerUnit), gstPercent: numOrNull(row.gstPercent), schQty: numOrNull(row.schQty), lastDelDate: row.lastDelDate || null, batchQtyTotal: numOrNull(row.batchQtyTotal) }),
     })),
     releases: rc ? form.releases.map(ro => ({
       roNo: ro.roNo, files: ro.files,
-      lines: ro.lines.map(item => ({ itemId: item.itemId, rate: Number(item.rate), fiPerUnit: Number(item.fiPerUnit), gstPercent: Number(item.gstPercent), schQty: Number(item.schQty), lastDelDate: item.lastDelDate, batchQtyTotal: Number(item.batchQtyTotal) })),
+      lines: ro.lines.map(item => ({ itemId: item.itemId, no: item.no, rate: Number(item.rate), fiPerUnit: Number(item.fiPerUnit), gstPercent: Number(item.gstPercent), schQty: Number(item.schQty), lastDelDate: item.lastDelDate, batchQtyTotal: Number(item.batchQtyTotal) })),
     })) : [],
   };
 }
@@ -232,10 +233,10 @@ function DetailLines({ lines, itemLabel, schedule }: { lines: DetailLine[]; item
     <div className="master-scroll">
       <table className="m-table cpo-inner">
         <thead><tr>{mTh('Item')}{category && mTh('Sales Category')}{mTh('Rate/Unit', 'right')}{schedule && <>{mTh('F&I/Unit', 'right')}{mTh('GST (%)', 'right')}{mTh('Sch. Qty', 'right')}{mTh('Batch Qty Total', 'right')}{mTh('Last Del. Date')}{mTh('Basic Amount', 'right')}</>}</tr></thead>
-        <tbody>{lines.map(row => {
+        <tbody>{lines.map((row, i) => {
           const [code, ...name] = itemLabel(row.itemId).split(' — ');
           return (
-            <tr key={row.itemId}>
+            <tr key={i}>
               <td className="wrap"><span className="cpo-item">{name.length ? <><span className="m-code">{code}</span><span>{name.join(' — ')}</span></> : code}</span></td>
               {category && <td><span className="m-chip">{row.salesCategory}</span></td>}
               <td className="right num">{rupees(row.rate)}</td>
@@ -325,18 +326,30 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   };
   const linked = linkedTo(customer);
   const itemNote = !customer ? 'Choose the customer first' : linked.length ? `Items linked to ${text(customer.data.name)}` : `No items linked to ${text(customer.data.name)}`;
-  const itemEmpty = !customer ? 'The items linked to that customer will show here.' : linked.length ? 'Every linked item is already on this order.' : 'Link items to this customer in Customer Master, under Items Mapping.';
+  const itemEmpty = !customer ? 'The items linked to that customer will show here.' : 'Link items to this customer in Customer Master, under Items Mapping.';
   // Another customer drops only the items not linked to them.
   const setCustomer = (customerId: string) => {
     if (!customerId || customerId === form.customerId) return set({ customerId });
     const ok = new Set(linkedTo((customers.data ?? []).find(record => record.id === customerId)).map(option => option.value));
     set({
-      customerId, lines: form.lines.map(row => (ok.has(row.itemId) ? row : { ...row, itemId: '' })),
+      customerId, lines: form.lines.map(row => (ok.has(row.itemId) ? row : { ...row, itemId: '', no: undefined })),
       releases: form.releases.map(ro => ({ ...ro, lines: ro.lines.filter(row => ok.has(row.itemId)) })).filter(ro => ro.lines.length > 0),
     });
     setRelease(null);
   };
   const setLine = (index: number, patch: Partial<Line>) => set({ lines: form.lines.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+  // The row and item waiting for a yes to being on the order again.
+  const [again, setAgain] = useState<{ index: number; itemId: string } | null>(null);
+  const putItem = (index: number, itemId: string) => {
+    const used = form.lines.filter((row, i) => i !== index && itemId && row.itemId === itemId).map(row => row.no ?? 1);
+    let no = 1;
+    while (used.includes(no)) no += 1;
+    setLine(index, { itemId, no: no > 1 ? no : undefined });
+  };
+  const chooseItem = (index: number, itemId: string) => {
+    if (itemId === form.lines[index]!.itemId) return;
+    if (itemId && form.lines.some((row, i) => i !== index && row.itemId === itemId)) setAgain({ index, itemId }); else putItem(index, itemId);
+  };
   const pick = (name: string) => {
     // Changing the company drops only what the new one cannot use.
     const records = new Map([...(customers.data ?? []), ...(fg.data ?? []), ...(sfg.data ?? [])].map(record => [record.id, record]));
@@ -344,7 +357,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
     if (name !== picked) {
       set({
         customerId: ok(form.customerId) ? form.customerId : '',
-        lines: form.lines.map(row => (ok(row.itemId) ? row : { ...row, itemId: '' })),
+        lines: form.lines.map(row => (ok(row.itemId) ? row : { ...row, itemId: '', no: undefined })),
         releases: form.releases.map(ro => ({ ...ro, lines: ro.lines.filter(row => ok(row.itemId)) })).filter(ro => ro.lines.length > 0),
       });
       setRelease(null);
@@ -370,7 +383,7 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
   });
   const tryClose = () => (dirty ? setConfirm('leave') : onClose());
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !confirm) tryClose(); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !confirm && !again) tryClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
@@ -449,14 +462,14 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
           </tr></thead>
           <tbody>
             {form.lines.map((row, index) => {
-              const cell = (key: keyof Line, label: string, type = 'number') => (
+              const cell = (key: LineField, label: string, type = 'number') => (
                 <td>{type === 'date' ? <DateInput label={`${label}, row ${index + 1}`} value={row[key]} onChange={next => setLine(index, { [key]: next })} /> : <input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, row ${index + 1}`} value={row[key]} onChange={event => setLine(index, { [key]: event.target.value })} />}</td>
               );
               return (
                 <tr key={index}>
                   <td><SearchSelect label={`Item, row ${index + 1}`} value={row.itemId} note={itemNote} empty={itemEmpty}
-                    options={itemOptions.filter(option => option.value === row.itemId || (linked.includes(option) && !form.lines.some(other => other.itemId === option.value)))}
-                    onChange={itemId => setLine(index, { itemId })} /></td>
+                    options={itemOptions.filter(option => option.value === row.itemId || linked.includes(option)).map(option => ({ ...option, mark: form.lines.some((other, i) => i !== index && other.itemId === option.value) ? 'On this order' : undefined }))}
+                    onChange={itemId => chooseItem(index, itemId)} /></td>
                   {cell('rate', 'Rate per unit')}
                   <td><select className="st-in" aria-label={`Sales category, row ${index + 1}`} value={row.salesCategory} onChange={event => setLine(index, { salesCategory: event.target.value })}>
                     {SALES_CATEGORIES.map(category => <option key={category}>{category}</option>)}
@@ -479,10 +492,10 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
             <thead><tr><th>RO No.</th><th>RO Copy</th><th>Item</th><th className="r">Sch. Qty</th><th>Last Del. Date</th><th aria-label="Actions" /></tr></thead>
             <tbody>
               {form.releases.flatMap((ro, index) => ro.lines.map((item, at) => (
-                <tr key={`${index}-${item.itemId}`}>
+                <tr key={`${index}-${cpoItemKey(item)}`}>
                   {at === 0 && <td rowSpan={ro.lines.length}><b>{ro.roNo}</b></td>}
                   {at === 0 && <td rowSpan={ro.lines.length}>{ro.files?.length ? ro.files.map(file => file.name).join(', ') : '—'}</td>}
-                  <td>{itemLabel(item.itemId)}</td>
+                  <td>{itemLabel(item.itemId)}{item.no && ` (line ${item.no})`}</td>
                   <td className="r num">{item.schQty}</td>
                   <td className="whitespace-nowrap">{day(item.lastDelDate || null)}</td>
                   {at === 0 && (
@@ -500,8 +513,8 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
       {release && (() => {
         const ro = release.ro;
         const setRo = (patch: Partial<Release>) => setRelease({ ...release, ro: { ...ro, ...patch } });
-        const setItem = (itemId: string, patch: Partial<Line>) => setRo({ lines: ro.lines.map(item => (item.itemId === itemId ? { ...item, ...patch } : item)) });
-        const toggle = (row: Line, on: boolean) => setRo({ lines: on ? [...ro.lines, { ...blankLine(), itemId: row.itemId, rate: row.rate }] : ro.lines.filter(item => item.itemId !== row.itemId) });
+        const setItem = (line: Line, patch: Partial<Line>) => setRo({ lines: ro.lines.map(item => (item === line ? { ...item, ...patch } : item)) });
+        const toggle = (row: Line, on: boolean) => setRo({ lines: on ? [...ro.lines, { ...blankLine(), itemId: row.itemId, no: row.no, rate: row.rate }] : ro.lines.filter(item => cpoItemKey(item) !== cpoItemKey(row)) });
         const complete = ro.roNo.trim() && ro.lines.length > 0 && ro.lines.every(item => item.rate !== '' && item.fiPerUnit !== '' && item.gstPercent !== '' && item.schQty !== '' && item.lastDelDate && item.batchQtyTotal !== '');
         const taken = form.releases.some((other, i) => i !== release.index && other.roNo.trim().toLowerCase() === ro.roNo.trim().toLowerCase());
         return (
@@ -514,9 +527,9 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
             <fieldset className="ux-field"><span>Select Items<em className="text-[var(--brand)]"> *</em></span>
               <span className="flex flex-wrap gap-x-5 gap-y-1">
                 {form.lines.filter(row => row.itemId).map(row => (
-                  <label key={row.itemId} className="flex items-center gap-2">
-                    <input type="checkbox" checked={ro.lines.some(item => item.itemId === row.itemId)} onChange={event => toggle(row, event.target.checked)} />
-                    {itemLabel(row.itemId)}
+                  <label key={cpoItemKey(row)} className="flex items-center gap-2">
+                    <input type="checkbox" checked={ro.lines.some(item => cpoItemKey(item) === cpoItemKey(row))} onChange={event => toggle(row, event.target.checked)} />
+                    {itemLabel(row.itemId)}{row.no && ` (line ${row.no})`}
                   </label>
                 ))}
               </span>
@@ -528,12 +541,12 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
                   <thead><tr><th style={{ minWidth: 220 }}>Item Code &amp; Name</th><th>Rate/Unit *</th><th>F&amp;I/Unit *</th><th>GST (%) *</th><th>Sch. Qty *</th><th>Last Del. Date *</th><th>Batch Qty Total *</th></tr></thead>
                   <tbody>
                     {ro.lines.map(item => {
-                      const cell = (key: keyof Line, label: string, type = 'number') => (
-                        <td>{type === 'date' ? <DateInput label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={next => setItem(item.itemId, { [key]: next })} /> : <input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={event => setItem(item.itemId, { [key]: event.target.value })} />}</td>
+                      const cell = (key: LineField, label: string, type = 'number') => (
+                        <td>{type === 'date' ? <DateInput label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={next => setItem(item, { [key]: next })} /> : <input className="st-in num" type={type} min={0} step="any" aria-label={`${label}, ${itemLabel(item.itemId)}`} value={item[key]} onChange={event => setItem(item, { [key]: event.target.value })} />}</td>
                       );
                       return (
-                        <tr key={item.itemId}>
-                          <td>{itemLabel(item.itemId)}</td>
+                        <tr key={cpoItemKey(item)}>
+                          <td>{itemLabel(item.itemId)}{item.no && ` (line ${item.no})`}</td>
                           {cell('rate', 'RO rate per unit')}{cell('fiPerUnit', 'RO F&I per unit')}{cell('gstPercent', 'RO GST %')}{cell('schQty', 'RO schedule qty')}{cell('lastDelDate', 'RO last delivery date', 'date')}{cell('batchQtyTotal', 'RO batch qty total')}
                         </tr>
                       );
@@ -567,6 +580,10 @@ function CpoForm({ existing, onClose }: { existing: CpoDoc | null; onClose: () =
       <ConfirmDialog open={confirm === 'save'} onClose={() => setConfirm(null)} tone="primary" confirmLabel={existing ? 'Save changes' : 'Save order'} busy={save.isPending}
         title={existing ? `Save changes to ${existing.code}?` : 'Save this customer order?'} onConfirm={() => save.mutate()}>
         <p>{CPO_TYPE_LABEL[form.type]} for <strong>{customerOptions.find(option => option.value === form.customerId)?.label}</strong>, {form.lines.length} item{form.lines.length === 1 ? '' : 's'}{company && <>, under <strong>{company}</strong></>}.</p>
+      </ConfirmDialog>
+      <ConfirmDialog open={again !== null} onClose={() => setAgain(null)} tone="primary" title="Add this item again?" confirmLabel="Yes, add again" dismissLabel="No, don't add"
+        onConfirm={() => { putItem(again!.index, again!.itemId); setAgain(null); }}>
+        {again && <p><strong>{itemLabel(again.itemId)}</strong> is already on row {form.lines.flatMap((row, i) => (i !== again.index && row.itemId === again.itemId ? [i + 1] : [])).join(', ')} of this order. Adding it again makes a separate line with its own rate, quantity and delivery date.</p>}
       </ConfirmDialog>
       <ConfirmDialog open={confirm === 'leave'} onClose={() => setConfirm(null)} title="Discard your changes?" confirmLabel="Discard" onConfirm={() => { setConfirm(null); onClose(); }}>
         <p>What you entered in this order has not been saved.</p>

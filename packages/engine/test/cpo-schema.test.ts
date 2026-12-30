@@ -28,6 +28,21 @@ describe('customer order (CPO) form rules', () => {
 });
 
 describe('CPO pendency', () => {
+  it('the same item on two lines keeps its own schedule, deliveries and production', () => {
+    const [first] = base.lines;
+    const twice = { ...base, type: 'scatter', lines: [first, { ...first, no: 2, schQty: 20, lastDelDate: '2027-02-10' }] };
+    expect(cpoSchema.safeParse({ ...twice, lines: [first, first] }).success).toBe(false);
+    const order = { id: 'a', code: 'PO-0001', data: cpoSchema.parse(twice) };
+    const rows = cpoPendency([order], [{ cpo: { id: 'a', key: '|fg1#2' }, qty: 6, status: 'progress', produced: null }], [{ cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty: 4, rate: 10 }] }]);
+    expect(rows.map(row => [row.key, row.schedule, row.delivered, row.inProd, row.pending])).toEqual([['|fg1', 5, 4, 0, 1], ['|fg1#2', 20, 0, 6, 14]]);
+    // Stock is shared between the two lines, never counted twice.
+    expect([...readyToSend(rows, new Map([['fg1', 10]])).values()]).toEqual([1, 9]);
+  });
+  it('a release order says which of two lines of the same item it covers', () => {
+    const rc = { ...base, type: 'rc', rcValidity: '2027-12-31', lines: [{ itemId: 'fg1', rate: 10, salesCategory: 'HT' }, { itemId: 'fg1', no: 2, rate: 12, salesCategory: 'HT' }] };
+    expect(cpoSchema.safeParse({ ...rc, releases: [{ roNo: 'RO-1', lines: [ro('fg1'), { ...ro('fg1'), no: 2 }] }] }).success).toBe(true);
+    expect(cpoSchema.safeParse({ ...rc, releases: [{ roNo: 'RO-1', lines: [{ ...ro('fg1'), no: 3 }] }] }).success).toBe(false);
+  });
   it('one row per PO item, and per release order item of a rate contract, less what production covers', () => {
     const single = { id: 'a', code: 'PO-0001', data: cpoSchema.parse(base) };
     const rc = { id: 'b', code: 'PO-0002', data: { ...cpoSchema.parse({ ...base, type: 'rc', rcValidity: '2027-12-31', lines: [{ itemId: 'fg1', rate: 10, salesCategory: 'HT' }],

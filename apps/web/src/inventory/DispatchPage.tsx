@@ -363,7 +363,7 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
                 return (
                   <tr key={line.key}>
                     <td className="r num">{i + 1}</td>{order.data.type === 'rc' && <td className="whitespace-nowrap">{line.roNo}</td>}
-                    <td><span className="cpo-item">{item && <span className="m-code">{item.code}</span>}<span>{nameOf(item)}</span></span></td>
+                    <td><span className="cpo-item">{item && <span className="m-code">{item.code}</span>}<span>{nameOf(item)}{schedule.some(other => other !== line && other.itemId === line.itemId && other.roNo === line.roNo) && <small className="st-dim block">Delivery by {day(line.lastDelDate)}</small>}</span></span></td>
                     <td className="r num">{fmt(line.schedule)}</td><td className="r num">{fmt(row.delivered)}</td><td className="r num"><b>{fmt(left(row))}</b></td>
                     <td className={`r num ${stock.data && have < typed(line.key) ? 'st-neg' : ''}`}>{stock.data ? fmt(have) : '…'}</td>
                     <td><input className="st-in num" type="number" min={0} max={left(row)} step="any" placeholder="0" disabled={left(row) === 0} aria-label={`Dispatch qty, ${item?.code ?? 'item'}${line.roNo ? `, ${line.roNo}` : ''}`} aria-invalid={over || undefined}

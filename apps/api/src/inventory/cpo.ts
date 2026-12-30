@@ -17,9 +17,7 @@ async function check(req: Request, store: Store, body: CpoDto): Promise<void> {
   const { allowed } = companiesOf(req);
   const customer = await store.getMaster(body.customerId);
   if (!customer || customer.kind !== 'customer' || !masterInScope(customer, allowed)) throw new Refused('Choose the customer from the Customer master.');
-  const ids = body.lines.map(row => row.itemId);
-  if (new Set(ids).size !== ids.length) throw new Refused('Each item can be on the order once.');
-  for (const id of ids) {
+  for (const id of new Set(body.lines.map(row => row.itemId))) {
     const item = await store.getMaster(id);
     if (!item || (item.kind !== 'fg' && item.kind !== 'sfg') || !masterInScope(item, allowed)) throw new Refused('Every item must come from the FG or SFG master.');
   }

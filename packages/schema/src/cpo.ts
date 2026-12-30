@@ -18,7 +18,14 @@ const date = (message: string) => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, messag
 const amount = (message: string) => z.number({ invalid_type_error: message }).finite().min(0, message).max(1e13).transform(round);
 const files = z.array(z.object({ id: z.string().min(1), name: z.string(), size: z.number(), type: z.string() })).max(MASTER_FILE_MAX_COUNT).optional();
 
+/** Set when an item is on the order again: 2 for its second line, and so on. It never changes, as dispatches and plans point at the line. */
+const no = z.number().int().min(2).max(500).optional();
+/** Names one line of an order: its item, with the line number when the item is there more than once. */
+export const cpoItemKey = (row: { itemId: string; no?: number }) => (row.no ? `${row.itemId}#${row.no}` : row.itemId);
+const repeats = (rows: { itemId: string; no?: number }[]) => new Set(rows.map(cpoItemKey)).size !== rows.length;
+
 const line = z.object({
+  no,
   itemId: z.string().min(1, 'Choose the item on every row.'),
   rate: amount('Enter the rate per unit.'),
   salesCategory: z.enum(SALES_CATEGORIES),
@@ -32,6 +39,7 @@ const line = z.object({
 
 /** One item of a release order: the delivery schedule a rate contract leaves open. */
 const roLine = z.object({
+  no,
   itemId: z.string().min(1),
   rate: amount('Enter the rate per unit of every release order item.'),
   fiPerUnit: amount('Enter F&I per unit of every release order item.'),
@@ -65,6 +73,7 @@ export const cpoSchema = z.object({
     lines: z.array(roLine).min(1, 'Choose the items this release order covers.').max(500),
   })).max(500).optional(),
 }).superRefine((body, ctx) => {
+  if (repeats(body.lines)) ctx.addIssue({ code: 'custom', path: ['lines'], message: 'An item is on the order twice by mistake. Choose it again on the second row to confirm it.' });
   if (body.type === 'rc' && !body.rcValidity) ctx.addIssue({ code: 'custom', path: ['rcValidity'], message: 'Enter the RC validity.' });
   if (body.type !== 'rc') {
     body.lines.forEach((row, i) => {
@@ -73,13 +82,13 @@ export const cpoSchema = z.object({
       }
     });
   }
-  if (body.type === 'rc' && body.releases?.some(ro => ro.lines.some(item => !body.lines.some(row => row.itemId === item.itemId)))) {
+  if (body.type === 'rc' && body.releases?.some(ro => ro.lines.some(item => !body.lines.some(row => cpoItemKey(row) === cpoItemKey(item))))) {
     ctx.addIssue({ code: 'custom', path: ['releases'], message: 'A release order can only cover items of this rate contract.' });
   }
   const roNos = (body.releases ?? []).map(ro => ro.roNo.toLowerCase());
   if (new Set(roNos).size !== roNos.length) ctx.addIssue({ code: 'custom', path: ['releases'], message: 'Each RO No. can be entered once.' });
-  if (body.releases?.some(ro => new Set(ro.lines.map(item => item.itemId)).size !== ro.lines.length)) {
-    ctx.addIssue({ code: 'custom', path: ['releases'], message: 'An item can be on a release order once.' });
+  if (body.releases?.some(ro => repeats(ro.lines))) {
+    ctx.addIssue({ code: 'custom', path: ['releases'], message: 'A contract line can be on a release order once.' });
   }
 });
 export type CpoDto = z.infer<typeof cpoSchema>;
@@ -94,7 +103,7 @@ export interface CpoDoc { id: string; code: string; data: CpoData; createdAt: st
 
 /** Which part of an order a production plan is made for: the order, and the item (with its release order for a rate contract). */
 export interface CpoLink { id: string; key: string }
-export const cpoLineKey = (roNo: string | null, itemId: string) => `${roNo ?? ''}|${itemId}`;
+export const cpoLineKey = (roNo: string | null, row: { itemId: string; no?: number }) => `${roNo ?? ''}|${cpoItemKey(row)}`;
 
 /** Allocate from Stock: finished stock set aside for one order line. */
 export const cpoAllocateSchema = z.object({
@@ -140,8 +149,8 @@ export interface DispatchDoc { id: string; code: string; data: DispatchData; cre
 export interface ScheduleLine { key: string; roNo: string | null; itemId: string; rate: number; schedule: number; lastDelDate: string | null; batchQty: number | null }
 /** What an order asks to be delivered: its items, or for a rate contract the items of each release order. */
 export function cpoSchedule(data: Pick<CpoData, 'type' | 'lines' | 'releases'>): ScheduleLine[] {
-  const line = (roNo: string | null, row: { itemId: string; rate: number; schQty?: number | null; lastDelDate?: string | null; batchQtyTotal?: number | null }): ScheduleLine => ({
-    key: cpoLineKey(roNo, row.itemId), roNo, itemId: row.itemId, rate: row.rate, schedule: row.schQty ?? 0, lastDelDate: row.lastDelDate ?? null, batchQty: row.batchQtyTotal ?? null,
+  const line = (roNo: string | null, row: { itemId: string; no?: number; rate: number; schQty?: number | null; lastDelDate?: string | null; batchQtyTotal?: number | null }): ScheduleLine => ({
+    key: cpoLineKey(roNo, row), roNo, itemId: row.itemId, rate: row.rate, schedule: row.schQty ?? 0, lastDelDate: row.lastDelDate ?? null, batchQty: row.batchQtyTotal ?? null,
   });
   return data.type === 'rc' ? (data.releases ?? []).flatMap(ro => (ro.lines ?? []).map(row => line(ro.roNo, row))) : data.lines.map(row => line(null, row));
 }

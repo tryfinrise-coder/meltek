@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { HiCheck, HiChevronDown, HiX } from 'react-icons/hi';
 
-/** `code`, `name` and `tag` are for the wide list (see `note`); the label is what is searched and what shows once chosen. */
-export interface Choice { value: string; label: string; code?: string; name?: string; tag?: string }
+/** `code`, `name`, `mark` and `tag` are for the wide list (see `note`); the label is what is searched and what shows once chosen. */
+export interface Choice { value: string; label: string; code?: string; name?: string; tag?: string; mark?: string }
 
 const SHOWN = 80;
 /** Five 30px rows plus the list's padding: longer lists scroll. */
@@ -94,6 +94,7 @@ export function SearchSelect({ id, label, value, options, onChange, className = 
               {note === undefined ? <span>{option.label}</span> : <>
                 <span className="m-code"><Found text={option.code ?? ''} words={words} /></span>
                 <span className="m-combo-name" title={option.name}><Found text={option.name ?? option.label} words={words} /></span>
+                {option.mark && <span className="m-combo-mark">{option.mark}</span>}
                 {option.tag && <span className="m-chip" data-tag={option.tag}>{option.tag}</span>}
               </>}{option.value === value && <HiCheck aria-hidden="true" />}
             </li>

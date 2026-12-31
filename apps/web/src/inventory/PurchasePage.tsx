@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
-  HiOutlineBan, HiOutlineCalculator, HiOutlineCheckCircle, HiOutlineChartBar, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate,
-  HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTrash,
+  HiOutlineAdjustments, HiOutlineBan, HiOutlineCalculator, HiOutlineCash, HiOutlineCheckCircle, HiOutlineChartBar, HiOutlineClipboardCheck, HiOutlineClock, HiOutlineCube, HiOutlineCurrencyRupee,
+  HiOutlineDocumentDuplicate, HiOutlineExclamation, HiOutlinePencil, HiOutlinePlus, HiOutlinePrinter, HiOutlineShoppingCart, HiOutlineTrash, HiOutlineUserGroup, HiOutlineUserRemove,
 } from 'react-icons/hi';
 import {
   PO_STATUS_LABEL, masterRefLabel, planLines, poReceived, poStatus, round, suggestedQty,
@@ -13,10 +14,12 @@ import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
-import { Button, Callout, Skeleton } from '../shared/primitives';
+import { Button, Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
+import { Excel, ListCard, PrintCell, Search, has, inner, pin, row as rowAt, usePages } from './List';
+import { PoSheet } from './Sheets';
 import {
-  CancelDoc, DocDialog, HeadTools, InvHero, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
+  CancelDoc, DocDialog, HeadTools, InvHero, Kpi, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, mTh, money, nameOf, num, stampLines, text, today, uomOf, useItems, useVendors, when,
 } from './common';
 
 const STATUS_TONE: Record<PoStatus, string> = { pending: 'pending', approved: 'approved', partial: 'partial', rejected: 'rejected', delivered: 'completed', closed: 'scrap', cancelled: 'cancelled' };
@@ -35,7 +38,7 @@ function usePos() {
     const received = poReceived(po.id, (grns.data ?? []) as { data: GrnData }[]);
     return { po, received, status: poStatus(po.data, received) };
   }), [pos.data, grns.data]);
-  return { list, loading: pos.isLoading, canView };
+  return { list, loading: pos.isLoading, error: pos.error, canView };
 }
 type PoRow = ReturnType<typeof usePos>['list'][number];
 
@@ -108,10 +111,13 @@ export function CompilationPage() {
     ...picks[row.item.id],
   });
   const set = (id: string, patch: Partial<Pick>) => setPicks({ ...picks, [id]: { ...picks[id], ...patch } });
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = rows.filter(row => words.every(word => `${row.item.code} ${nameOf(row.item)} ${text(row.item.data.description)}`.toLowerCase().includes(word)));
+  const found = rows.filter(row => has(search, row.item.code, nameOf(row.item), row.item.data.description));
+  const { sorted, th } = useSort(found, { code: row => row.item.code ?? '', item: row => nameOf(row.item), short: row => row.available, mip: row => row.onOrder, alloc: row => row.allocated, physical: row => row.physical, qty: row => row.qty, total: row => row.qty * row.rate });
+  const { shown, first, foot } = usePages(sorted);
+  const vendorOptions = useMemo(() => vendors.list.map(vendor => ({ value: vendor.id, label: `${vendor.code ?? ''} — ${text(vendor.data.name)}` })), [vendors.list]);
   const chosen = rows.filter(row => pickOf(row).on);
-  const ready = chosen.length > 0 && chosen.every(row => { const pick = pickOf(row); return pick.vendorId && Number(pick.qty) > 0; });
+  const unready = chosen.filter(row => { const pick = pickOf(row); return !pick.vendorId || !(Number(pick.qty) > 0); });
+  const ready = chosen.length > 0 && !unready.length;
   const value = chosen.reduce((sum, row) => { const pick = pickOf(row); return sum + (Number(pick.qty) || 0) * (Number(pick.rate) || 0); }, 0);
 
   const raise = useMutation({
@@ -134,160 +140,142 @@ export function CompilationPage() {
     columns: [{ header: 'SKU', width: 12 }, { header: 'Item', width: 36 }, { header: 'Physical', kind: 'number', width: 11 }, { header: 'On order (MIP)', kind: 'number', width: 12 },
       { header: 'Allocated', kind: 'number', width: 11 }, { header: 'Short stock', kind: 'number', width: 11 }, { header: 'Stock UOM', width: 9 }, { header: 'Sugg. qty', kind: 'number', width: 11 },
       { header: 'Pur. UOM', width: 9 }, { header: 'MOQ', kind: 'number', width: 8 }, { header: 'Vendors', width: 40 }, { header: 'Rate', kind: 'money', width: 11 }, { header: 'Total', kind: 'money', width: 12 }],
-    rows: shown.map(row => [row.item.code ?? '', nameOf(row.item), row.physical, row.onOrder, row.allocated, row.available, uomOf(row.item), row.qty, purUom(row.item),
+    rows: sorted.map(row => [row.item.code ?? '', nameOf(row.item), row.physical, row.onOrder, row.allocated, row.available, uomOf(row.item), row.qty, purUom(row.item),
       Number(row.item.data.moq) || 0, row.offers.map(offer => text(offer.vendor.data.name)).join(', '), row.rate, row.qty * row.rate]),
   }]);
 
+  const lead = canCreate ? 36 : 0;
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineCalculator} title="Material compilation" />
-      <section className="ux-card">
-        <dl className="st-cards">
-          <div className="warn"><dt>Short stock items</dt><dd className="num">{rows.length}</dd></div>
-          <div className="ok"><dt>With vendor</dt><dd className="num">{rows.filter(row => row.offers.length).length}</dd></div>
-          <div className="hold"><dt>Without vendor</dt><dd className="num">{rows.filter(row => !row.offers.length).length}</dd></div>
-          <div><dt>Ticked</dt><dd className="num">{chosen.length}</dd></div>
-          <div><dt>Est. PO value</dt><dd className="num">{money(value)}</dd></div>
-        </dl>
-        <HeadTools>
-          <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Search SKU, item or description" value={search} aria-label="Search items" onChange={event => setSearch(event.target.value)} /></label>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-          {canCreate && <Button variant="primary" disabled={!ready || raise.isPending} onClick={() => raise.mutate()}><HiOutlineShoppingCart className="mr-1.5 h-4 w-4" aria-hidden="true" />{raise.isPending ? 'Raising…' : `Raise PO${chosen.length ? ` (${chosen.length})` : ''}`}</Button>}
-        </HeadTools>
-        {done.length > 0 && <div className="px-4 pb-3"><Callout tone="ok" title={`Raised ${done.join(', ')}`}>They are waiting for approval under Draft PO.</Callout></div>}
-        {raise.error && <div className="px-4 pb-3"><Callout tone="warn" title="That did not save">{errorText(raise.error)}</Callout></div>}
-        {loading || pos.loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table st-lines">
-              <thead><tr>{canCreate && <th aria-label="Tick" />}<th>Item</th><th className="r">Physical</th><th className="r">On order</th><th className="r">Allocated</th><th className="r">Short</th><th className="r">MOQ</th><th className="r">Sugg. qty</th><th>Vendor</th><th className="r">Rate (₹)</th><th>Delivery by</th><th className="r">Total</th></tr></thead>
-              <tbody>
-                {shown.map(row => {
-                  const pick = pickOf(row);
-                  return (
-                    <tr key={row.item.id} className={pick.on ? 'st-picked' : ''}>
-                      {canCreate && <td><input type="checkbox" className="st-check" aria-label={`Tick ${row.item.code}`} checked={pick.on} onChange={event => set(row.item.id, { on: event.target.checked })} /></td>}
-                      <td><span className="st-item"><b>{nameOf(row.item)}</b><small>{row.item.code} · stock {uomOf(row.item)} · buy {purUom(row.item)}{row.factor !== 1 ? ` (1 = ${row.factor})` : ''}</small></span></td>
-                      <td className="r num">{fmt(row.physical)}</td>
-                      <td className="r num">{row.onOrder ? fmt(row.onOrder) : '—'}</td>
-                      <td className="r num">{row.allocated ? fmt(row.allocated) : '—'}</td>
-                      <td className="r num st-neg">{fmt(row.available)}</td>
-                      <td className="r num st-dim">{fmt(Number(row.item.data.moq) || 0)}</td>
-                      <td className="r"><QtyInput label="Suggested quantity" value={pick.qty} onChange={value => set(row.item.id, { qty: value, on: true })} /><small className="st-dim block">{purUom(row.item)}</small></td>
-                      <td className="min-w-[200px]">
-                        {row.offers.length ? (
-                          <select className="st-in" value={pick.vendorId} aria-label="Vendor" onChange={event => {
-                            const offer = row.offers.find(o => o.vendor.id === event.target.value);
-                            set(row.item.id, { vendorId: event.target.value, ...(offer?.rate ? { rate: String(offer.rate) } : {}) });
-                          }}>
-                            {row.offers.map(offer => <option key={offer.vendor.id} value={offer.vendor.id}>{text(offer.vendor.data.name)}{offer.rate ? ` · ₹${offer.rate}` : ''}</option>)}
-                          </select>
-                        ) : <span className="st-dim">No vendor in the master</span>}
-                      </td>
-                      <td className="r"><QtyInput label="Rate" value={pick.rate} onChange={value => set(row.item.id, { rate: value })} />{row.lastRate !== null && <small className="st-dim block">Last ₹{row.lastRate}</small>}</td>
-                      <td><DateInput label="Delivery by" value={pick.due} min={today()} onChange={next => set(row.item.id, { due: next })} /></td>
-                      <td className="r num">{money((Number(pick.qty) || 0) * (Number(pick.rate) || 0))}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {shown.length === 0 && <p className="st-empty">{rows.length ? 'No items match.' : 'Nothing is short. Every raw material covers its open plans.'}</p>}
-          </div>
-        )}
-      </section>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineCalculator} title="Material Compilation Sheet" count={rows.length}>
+        {canCreate && <button type="button" className="m-btn primary" disabled={!ready || raise.isPending} title={chosen.length ? undefined : 'Tick at least one item first'} onClick={() => raise.mutate()}><HiOutlineShoppingCart aria-hidden="true" />{raise.isPending ? 'Raising…' : `Raise Enquiry / PO${chosen.length ? ` (${chosen.length})` : ''}`}</button>}
+      </InvHero>
+      <HeadTools>
+        <Search value={search} onChange={setSearch} hint="Search by SKU Code, Item Name, or Description" />
+        <Excel onClick={exportExcel} disabled={!sorted.length} />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Short stock items" tone="warn" value={rows.length} foot="Requiring purchase" icon={HiOutlineExclamation} />
+        <Kpi label="With vendor" tone="ok" value={rows.filter(row => row.offers.length).length} foot="From the master" icon={HiOutlineUserGroup} />
+        <Kpi label="Without vendor" tone="hold" value={rows.filter(row => !row.offers.length).length} foot="Not in the master" icon={HiOutlineUserRemove} />
+        <Kpi label="Ticked" value={chosen.length} foot={`${new Set(chosen.map(row => pickOf(row).vendorId).filter(Boolean)).size} vendors`} icon={HiOutlineCheckCircle} />
+        <Kpi label="Est. PO value" tone="ok" value={value} format={money} foot="Before GST" icon={HiOutlineCurrencyRupee} />
+      </dl>
+      {done.length > 0 && <Callout tone="ok" title={`Raised ${done.join(', ')}`}>They are waiting for approval under <Link to="/purchase/draft" className="underline">Draft PO</Link>.</Callout>}
+      {raise.error && <Callout tone="warn" title="That did not save">{errorText(raise.error)}</Callout>}
+      {unready.length > 0 && <Callout tone="info" title="Almost ready">Choose a vendor and a quantity for {unready.map(row => row.item.code).join(', ')}.</Callout>}
+      <ListCard loading={loading || pos.loading} error={pos.error} icon={HiOutlineCalculator} count={sorted.length} total={rows.length} empty="Nothing is short" hint="Every raw material covers its open plans." onClear={() => setSearch('')} foot={foot}>
+        <thead><tr>
+          {canCreate && <th {...pin(0, 0, 36)} aria-label="Tick" />}<th {...pin(1, lead, 44)} className="right"><span className="m-th">#</span></th>{th('code', 'SKU Code', undefined, pin(2, lead + 44, 90))}{th('item', 'Item Name', undefined, pin(3, lead + 134, 230, true))}{mTh('Description')}
+          {th('short', 'Short Stk.', 'right rg-red')}{mTh('Stk. UOM')}{th('physical', 'Phy. Qty', 'right rg-green')}{th('mip', 'MIP Stock', 'right rg-green')}{th('alloc', 'Alloc. Qty', 'right rg-indigo')}{mTh('Pur. UOM')}{mTh('Pack Qty', 'right')}{mTh('MOQ', 'right')}
+          {th('qty', 'Sugg. Qty (≥ MOQ)', 'rg-blue')}{mTh('Vendor')}{mTh('Last Pur. Rate', 'right')}{mTh('Rate (₹)')}{mTh('Last Del. Date')}{th('total', 'Total Price', 'right rg-green')}
+        </tr></thead>
+        <tbody>{shown.map((row, i) => {
+          const pick = pickOf(row); const id = row.item.id;
+          return (
+            <tr key={id} style={rowAt(i)} className={`${canCreate ? 'cursor-pointer ' : ''}${pick.on ? 'cpo-open' : ''}`} onClick={event => { if (canCreate && !inner(event)) set(id, { on: !pick.on }); }}>
+              {canCreate && <td {...pin(0, 0, 36)}><input type="checkbox" className="st-check" aria-label={`Tick ${row.item.code}`} checked={pick.on} onChange={event => set(id, { on: event.target.checked })} /></td>}
+              <td {...pin(1, lead, 44)} className="right num">{first + i + 1}</td><td {...pin(2, lead + 44, 90)} className="num"><b>{row.item.code}</b></td><td {...pin(3, lead + 134, 230, true)} className="wrap">{nameOf(row.item)}</td><td className="wrap rg-desc">{text(row.item.data.description) || '—'}</td>
+              <td className="right num rg-red"><b>{fmt(row.available)}</b></td><td>{uomOf(row.item)}</td><td className="right num rg-green">{fmt(row.physical)}</td><td className="right num rg-green">{fmt(row.onOrder)}</td><td className="right num rg-indigo">{fmt(row.allocated)}</td>
+              <td className="whitespace-nowrap">{purUom(row.item)}{row.factor !== 1 && <small className="st-dim block">1 = {fmt(row.factor)} {uomOf(row.item)}</small>}</td><td className="right num">{fmt(Number(row.item.data.pkgQty) || 0)}</td><td className="right num">{fmt(Number(row.item.data.moq) || 0)}</td>
+              <td><QtyInput label={`Quantity of ${row.item.code}`} value={pick.qty} disabled={!canCreate} onChange={value => set(id, { qty: value, on: true })} /></td>
+              <td className="cl-vendor">{row.offers.length ? (
+                <select className="st-in" value={pick.vendorId} disabled={!canCreate} aria-label={`Vendor of ${row.item.code}`} onChange={event => {
+                  const offer = row.offers.find(o => o.vendor.id === event.target.value);
+                  set(id, { vendorId: event.target.value, ...(offer?.rate ? { rate: String(offer.rate) } : {}) });
+                }}>
+                  {row.offers.map(offer => <option key={offer.vendor.id} value={offer.vendor.id}>{text(offer.vendor.data.name)}{offer.rate ? ` · ₹${offer.rate}` : ''}</option>)}
+                </select>
+              ) : canCreate ? <SearchSelect label={`Vendor of ${row.item.code}`} value={pick.vendorId} options={vendorOptions} onChange={vendorId => set(id, { vendorId })} /> : '—'}</td>
+              <td className="right num">{row.lastRate === null ? '—' : `₹${fmt(row.lastRate)}`}</td><td><QtyInput label={`Rate of ${row.item.code}`} value={pick.rate} disabled={!canCreate} onChange={value => set(id, { rate: value })} /></td>
+              <td className="cl-date"><DateInput label="Delivery by" value={pick.due} min={today()} onChange={next => set(id, { due: next })} /></td><td className="right num rg-green"><b>{money((Number(pick.qty) || 0) * (Number(pick.rate) || 0))}</b></td>
+            </tr>
+          );
+        })}</tbody>
+      </ListCard>
     </div>
   );
 }
 
 /* ─────────── PO list (Draft PO and PO management) ─────────── */
 
-function PoTable({ rows, filters, byStatus, onOpen }: { rows: PoRow[]; filters: (PoStatus | 'all')[]; byStatus?: boolean; onOpen: (row: PoRow) => void }) {
+function PoTable({ rows, filters, draft, loading, error, onOpen }: { rows: PoRow[]; filters: (PoStatus | 'all')[]; draft?: boolean; loading: boolean; error: unknown; onOpen: (row: PoRow) => void }) {
   const vendors = useVendors();
   const [status, setStatus] = useKept<PoStatus | 'all'>('status', 'all');
   const [search, setSearch] = useKept('search', '');
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = rows.filter(row => (status === 'all' || row.status === status)
-    && words.every(word => `${row.po.code} ${row.po.data.enquiryNo} ${vendors.name(row.po.data.vendorId)}`.toLowerCase().includes(word)));
+  const [printing, setPrinting] = useState<PoRow['po'] | null>(null);
+  const found = rows.filter(row => (status === 'all' || row.status === status) && has(search, row.po.code, row.po.data.enquiryNo, vendors.name(row.po.data.vendorId)));
   const count = (s: PoStatus) => rows.filter(row => row.status === s).length;
-  const { sorted, th } = useSort(shown, {
+  const late = (row: PoRow) => ['approved', 'partial'].includes(row.status) && !!row.po.data.dueDate && row.po.data.dueDate < today();
+  const { sorted, th } = useSort(found, {
     created: row => row.po.createdAt, enquiry: row => row.po.data.enquiryNo, po: row => row.po.code, vendor: row => vendors.name(row.po.data.vendorId),
     due: row => row.po.data.dueDate ?? '', items: row => row.po.data.lines.length, total: row => poValue(row.po.data), status: row => PO_STATUS_LABEL[row.status],
   });
+  const { shown, first, foot } = usePages(sorted);
   const exportExcel = () => saveWorkbook(`Meltek_purchase_orders_${today()}.xlsx`, [{
     name: 'Purchase orders',
     columns: [{ header: 'Created at', width: 20 }, { header: 'Enquiry', width: 11 }, { header: 'PO no.', width: 13 }, { header: 'Vendor', width: 32 }, { header: 'Delivery by', width: 13 },
       { header: 'Items', kind: 'number', width: 7 }, { header: 'Total (₹)', kind: 'money', width: 14 }, { header: 'Status', width: 18 }],
-    rows: shown.map(row => [when(row.po.createdAt), row.po.data.enquiryNo, row.po.code, vendors.name(row.po.data.vendorId), row.po.data.dueDate ?? '', row.po.data.lines.length, poValue(row.po.data), PO_STATUS_LABEL[row.status]]),
+    rows: sorted.map(row => [when(row.po.createdAt), row.po.data.enquiryNo, row.po.code, vendors.name(row.po.data.vendorId), day(row.po.data.dueDate), row.po.data.lines.length, poValue(row.po.data), PO_STATUS_LABEL[row.status]]),
   }]);
-  return (
-    <section className="ux-card">
-      {byStatus && (
-        <dl className="st-cards">
-          <div><dt>Total POs</dt><dd className="num">{rows.length}</dd></div>
-          <div className="hold"><dt>Pending</dt><dd className="num">{count('pending')}</dd></div>
-          <div className="ok"><dt>Approved</dt><dd className="num">{count('approved') + count('delivered')}</dd></div>
-          <div><dt>Partially approved</dt><dd className="num">{count('partial')}</dd></div>
-          <div className="warn"><dt>Rejected</dt><dd className="num">{count('rejected')}</dd></div>
-        </dl>
-      )}
-      <HeadTools>
-        <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Search PO, enquiry or vendor" value={search} aria-label="Search POs" onChange={event => setSearch(event.target.value)} /></label>
-        <div className="ux-segments" role="group" aria-label="Status">
-          {filters.map(key => <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)}>{key === 'all' ? 'All' : PO_STATUS_LABEL[key]}</button>)}
-        </div>
-        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-      </HeadTools>
-      <div className="overflow-x-auto">
-        <table className="ux-table st-table">
-          <thead><tr>{th('created', 'Created')}{th('enquiry', 'Enquiry')}{th('po', 'PO no.')}{th('vendor', 'Vendor')}{th('due', 'Delivery by')}{th('items', 'Items', 'r')}{th('total', 'Total', 'r')}{th('status', 'Status')}</tr></thead>
-          <tbody>
-            {sorted.map(row => (
-              <tr key={row.po.id} className="cursor-pointer" onClick={() => onOpen(row)}>
-                <td className="st-dim">{when(row.po.createdAt)}</td>
-                <td className="num">{row.po.data.enquiryNo}</td>
-                <td className="num"><b>{row.po.code}</b></td>
-                <td>{vendors.name(row.po.data.vendorId)}</td>
-                <td className="st-dim">{day(row.po.data.dueDate)}</td>
-                <td className="r num">{row.po.data.lines.length}</td>
-                <td className="r num">{money(poValue(row.po.data))}</td>
-                <td><Tag tone={STATUS_TONE[row.status]}>{PO_STATUS_LABEL[row.status]}</Tag></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {shown.length === 0 && <p className="st-empty">{rows.length ? 'No POs match.' : 'No purchase orders yet. Raise them from Compilation or with New PO.'}</p>}
+  return <>
+    <HeadTools>
+      <Search value={search} onChange={setSearch} hint="Search by PO Number, Enquiry Number, or Vendor Name" />
+      <div className="ux-segments" role="group" aria-label="Status">
+        {filters.map(key => <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)}>{key === 'all' ? 'All' : PO_STATUS_LABEL[key]}</button>)}
       </div>
-    </section>
-  );
+      <Excel onClick={exportExcel} disabled={!sorted.length} />
+    </HeadTools>
+    {draft && (
+      <dl className="st-cards kpis">
+        <Kpi label="Total POs" value={rows.length} foot="Draft purchase orders" icon={HiOutlineDocumentDuplicate} />
+        <Kpi label="Pending" tone="hold" value={count('pending')} foot="Awaiting approval" icon={HiOutlineClock} />
+        <Kpi label="Approved" tone="ok" value={count('approved') + count('delivered')} foot="Fully approved" icon={HiOutlineCheckCircle} />
+        <Kpi label="Partial approved" value={count('partial')} foot="Some items approved" icon={HiOutlineAdjustments} />
+        <Kpi label="Rejected" tone="warn" value={count('rejected')} foot="Declined orders" icon={HiOutlineBan} />
+      </dl>
+    )}
+    <ListCard loading={loading} error={error} icon={HiOutlineShoppingCart} count={sorted.length} total={rows.length} empty="No purchase orders yet" hint="Raise them from Compilation, or with New PO in PO management." foot={foot} onClear={() => { setSearch(''); setStatus('all'); }}>
+      <thead><tr>{mTh('#', 'right m-fit')}{th('created', 'Created At')}{th('enquiry', 'Enquiry')}{th('po', 'Purchase Order No.')}{th('vendor', 'Vendor Name')}{th('due', 'Last Delivery Date')}{th('items', 'Items', 'right rg-blue')}{th('total', 'Total Amount', 'right rg-green')}{th('status', draft ? 'Enquiry Status' : 'Status')}{mTh('PDF', 'm-actions')}</tr></thead>
+      <tbody>{shown.map((row, i) => (
+        <tr key={row.po.id} style={rowAt(i)} className="cursor-pointer" data-tint={STATUS_TONE[row.status]} title={`Open ${row.po.code}`} onClick={event => { if (!inner(event)) onOpen(row); }}>
+          <td className="right num">{first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(row.po.createdAt)}</td><td className="num whitespace-nowrap">{row.po.data.enquiryNo}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => onOpen(row)}>{row.po.code}</button></td>
+          <td className="wrap">{vendors.name(row.po.data.vendorId)}</td><td className="whitespace-nowrap">{day(row.po.data.dueDate)}{late(row) && <small className="cpo-due late">Overdue</small>}</td><td className="right num rg-blue">{row.po.data.lines.length}</td><td className="right num rg-green"><b>{money(poValue(row.po.data))}</b></td>
+          <td className="whitespace-nowrap"><Tag tone={STATUS_TONE[row.status]}>{PO_STATUS_LABEL[row.status]}</Tag></td><PrintCell code={row.po.code} onClick={() => setPrinting(row.po)} />
+        </tr>
+      ))}</tbody>
+    </ListCard>
+    {printing && <PoSheet po={printing} onClose={() => setPrinting(null)} />}
+  </>;
 }
 
 export function DraftPoPage() {
-  const { list, loading, canView } = usePos();
+  const { list, loading, error, canView } = usePos();
   const [openId, setOpenId] = useState<string | null>(null);
   if (!canView) return <NoAccess page="Draft PO" />;
   const open = list.find(row => row.po.id === openId);
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineClipboardCheck} title="Draft PO" />
-      {loading ? <Skeleton className="h-24 w-full" /> : <PoTable rows={list} byStatus filters={['all', 'pending', 'partial', 'approved', 'rejected']} onOpen={row => setOpenId(row.po.id)} />}
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineClipboardCheck} title="Draft PO" count={list.length} />
+      <PoTable rows={list} loading={loading} error={error} draft filters={['all', 'pending', 'partial', 'approved', 'rejected']} onOpen={row => setOpenId(row.po.id)} />
       {open && <PoWindow key={open.po.id} row={open} onClose={() => setOpenId(null)} />}
     </div>
   );
 }
 
 export function PoPage() {
-  const { list, loading, canView } = usePos();
+  const { list, loading, error, canView } = usePos();
   const canCreate = usePermission('purchase.create');
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   if (!canView) return <NoAccess page="PO management" />;
   const open = list.find(row => row.po.id === openId);
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineDocumentDuplicate} title="PO management">
-        {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New PO</Button>}
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineDocumentDuplicate} title="PO Management" count={list.length}>
+        {canCreate && <button type="button" className="m-btn primary" onClick={() => setCreating(true)}><HiOutlinePlus aria-hidden="true" />New PO</button>}
       </InvHero>
-      {loading ? <Skeleton className="h-24 w-full" /> : <PoTable rows={list} filters={['all', 'pending', 'partial', 'approved', 'rejected', 'delivered', 'closed', 'cancelled']} onOpen={row => setOpenId(row.po.id)} />}
+      <PoTable rows={list} loading={loading} error={error} filters={['all', 'pending', 'partial', 'approved', 'rejected', 'delivered', 'closed', 'cancelled']} onOpen={row => setOpenId(row.po.id)} />
       {open && <PoWindow key={open.po.id} row={open} onClose={() => setOpenId(null)} />}
       {creating && <NewPoDialog onClose={() => setCreating(false)} onSaved={id => { setCreating(false); setOpenId(id); }} />}
     </div>
@@ -411,6 +399,7 @@ function PoDialog({ row, onClose, onEdit, onCancel }: { row: PoRow; onClose: () 
     onSuccess: done,
   });
   const close = useMutation({ mutationFn: () => api.closePo(po.id), onSuccess: done });
+  const [printing, setPrinting] = useState(false);
   const missingReason = entries.some(entry => !entry.approved && !entry.reason.trim()) && !reason.trim();
 
   return (
@@ -418,7 +407,7 @@ function PoDialog({ row, onClose, onEdit, onCancel }: { row: PoRow; onClose: () 
       {d.cancelled && <Callout tone="warn" title={`Cancelled on ${when(d.cancelled.at)} by ${d.cancelled.by}`}>{d.cancelled.reason}</Callout>}
       <dl className="st-facts">
         <div><dt>Status</dt><dd><Tag tone={STATUS_TONE[status]}>{PO_STATUS_LABEL[status]}</Tag></dd></div>
-        <div><dt>Company</dt><dd>{companies.find(c => c.value === d.companyId)?.label ?? '—'}</dd></div>
+        <div><dt>Company</dt><dd>{companies.find(c => c.value === d.companyId)?.label || (d as { company?: string | null }).company || '—'}</dd></div>
         <div><dt>Delivery by</dt><dd>{day(d.dueDate)}</dd></div>
         <div><dt>{d.approvedBy ? 'Approved / rejected' : 'Total'}</dt><dd>{d.approvedBy ? `${when(d.approvedAt!)} · ${d.approvedBy}` : money(poValue(d))}</dd></div>
       </dl>
@@ -458,6 +447,7 @@ function PoDialog({ row, onClose, onEdit, onCancel }: { row: PoRow; onClose: () 
       {(approve.error || close.error) && <Callout tone="warn" title="That did not save">{errorText(approve.error ?? close.error)}</Callout>}
       <div className="st-actions">
         <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Button variant="secondary" onClick={() => setPrinting(true)}><HiOutlinePrinter className="mr-1.5 h-4 w-4" aria-hidden="true" />Print / PDF</Button>
         {canEdit && !['closed', 'cancelled'].includes(d.status) && <>
           {received.size === 0 && <Button variant="ghost" onClick={onCancel}><HiOutlineBan className="mr-1.5 h-4 w-4" aria-hidden="true" />Cancel PO</Button>}
           <Button variant="secondary" onClick={onEdit}><HiOutlinePencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Edit</Button>
@@ -466,6 +456,7 @@ function PoDialog({ row, onClose, onEdit, onCancel }: { row: PoRow; onClose: () 
         {approving && <Button variant="primary" disabled={missingReason || approve.isPending} onClick={() => approve.mutate('save')}><HiOutlineCheckCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />{approve.isPending ? 'Saving…' : 'Submit approval'}</Button>}
         {canApprove && (status === 'approved' || status === 'partial') && <Button variant="secondary" disabled={close.isPending} onClick={() => close.mutate()}>Short close</Button>}
       </div>
+      {printing && <PoSheet po={po} onClose={() => setPrinting(false)} />}
     </DocDialog>
   );
 }
@@ -473,14 +464,14 @@ function PoDialog({ row, onClose, onEdit, onCancel }: { row: PoRow; onClose: () 
 /* ─────────── PO pendency ─────────── */
 
 export function PendencyPage() {
-  const { list, loading, canView } = usePos();
+  const { list, loading, error, canView } = usePos();
   const { byId } = useItems();
   const vendors = useVendors();
   const [search, setSearch] = useKept('search', '');
   const [timing, setTiming] = useKept<'all' | 'late' | 'ontime'>('timing', 'all');
   const [from, setFrom] = useKept('from', '');
   const [to, setTo] = useKept('to', '');
-  if (!canView) return <NoAccess page="PO pendency" />;
+  const [openId, setOpenId] = useState<string | null>(null);
   const lines = list.filter(row => row.status === 'approved' || row.status === 'partial').flatMap(row => row.po.data.lines
     .filter(line => line.status === 'approved')
     .map(line => {
@@ -489,75 +480,66 @@ export function PendencyPage() {
       return { row, line, inward, balance, late: !!row.po.data.dueDate && row.po.data.dueDate < today() && balance > 0 };
     }))
     .filter(entry => entry.balance > 0);
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = lines.filter(entry => {
+  const found = lines.filter(entry => {
     const due = entry.row.po.data.dueDate ?? '';
     if (timing === 'late' && !entry.late) return false;
     if (timing === 'ontime' && entry.late) return false;
     if (from && due < from) return false;
     if (to && due > to) return false;
     const item = byId.get(entry.line.itemId);
-    return words.every(word => `${entry.row.po.code} ${vendors.name(entry.row.po.data.vendorId)} ${item?.code ?? ''} ${nameOf(item)}`.toLowerCase().includes(word));
+    return has(search, entry.row.po.code, vendors.name(entry.row.po.data.vendorId), item?.code, nameOf(item));
   });
-  const sum = (pick: (entry: (typeof shown)[number]) => number) => shown.reduce((total, entry) => total + pick(entry), 0);
+  const { sorted, th } = useSort(found, {
+    po: entry => entry.row.po.code, vendor: entry => vendors.name(entry.row.po.data.vendorId), sku: entry => byId.get(entry.line.itemId)?.code ?? '', item: entry => nameOf(byId.get(entry.line.itemId)), qty: entry => entry.line.qty, inward: entry => entry.inward, balance: entry => entry.balance,
+    rate: entry => entry.line.rate, got: entry => entry.inward * entry.line.rate, left: entry => entry.balance * entry.line.rate, due: entry => entry.row.po.data.dueDate ?? '',
+  });
+  const { shown, first, foot } = usePages(sorted);
+  if (!canView) return <NoAccess page="PO pendency" />;
+  const open = list.find(row => row.po.id === openId);
+  const sum = (pick: (entry: (typeof found)[number]) => number) => found.reduce((total, entry) => total + pick(entry), 0);
   const exportExcel = () => saveWorkbook(`Meltek_PO_pendency_${today()}.xlsx`, [{
     name: 'PO pendency', freezeColumns: 1,
     columns: [{ header: 'PO no.', width: 13 }, { header: 'Supplier', width: 30 }, { header: 'SKU', width: 11 }, { header: 'Item', width: 36 }, { header: 'PO qty', kind: 'number', width: 10 },
       { header: 'Inward qty', kind: 'number', width: 10 }, { header: 'Bal qty', kind: 'number', width: 10 }, { header: 'Rate', kind: 'money', width: 10 }, { header: 'Received amt', kind: 'money', width: 13 },
       { header: 'Pending amt', kind: 'money', width: 13 }, { header: 'Delivery by', width: 12 }, { header: 'Delayed', width: 9 }],
-    rows: shown.map(entry => { const item = byId.get(entry.line.itemId); return [entry.row.po.code, vendors.name(entry.row.po.data.vendorId), item?.code ?? '', nameOf(item), entry.line.qty, entry.inward, entry.balance,
-      entry.line.rate, entry.inward * entry.line.rate, entry.balance * entry.line.rate, entry.row.po.data.dueDate ?? '', entry.late ? 'Yes' : 'No']; }),
+    rows: sorted.map(entry => { const item = byId.get(entry.line.itemId); return [entry.row.po.code, vendors.name(entry.row.po.data.vendorId), item?.code ?? '', nameOf(item), entry.line.qty, entry.inward, entry.balance,
+      entry.line.rate, entry.inward * entry.line.rate, entry.balance * entry.line.rate, day(entry.row.po.data.dueDate), entry.late ? 'Yes' : 'No']; }),
   }]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineChartBar} title="PO pendency" />
-      <section className="ux-card">
-        <dl className="st-cards">
-          <div><dt>Lines pending</dt><dd className="num">{shown.length}</dd></div>
-          <div><dt>Total PO qty</dt><dd className="num">{fmt(round(sum(entry => entry.line.qty)))}</dd></div>
-          <div className="hold"><dt>Balance qty</dt><dd className="num">{fmt(round(sum(entry => entry.balance)))}</dd></div>
-          <div className="ok"><dt>Received amount</dt><dd className="num">{money(sum(entry => entry.inward * entry.line.rate))}</dd></div>
-          <div className="warn"><dt>Pending amount</dt><dd className="num">{money(sum(entry => entry.balance * entry.line.rate))}</dd></div>
-        </dl>
-        <HeadTools>
-          <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Search PO, supplier, SKU or item" value={search} aria-label="Search pendency" onChange={event => setSearch(event.target.value)} /></label>
-          <DateInput style={{ width: 138 }} label="Delivery from" value={from} onChange={setFrom} />
-          <span className="st-dim">to</span>
-          <DateInput style={{ width: 138 }} label="Delivery to" value={to} onChange={setTo} />
-          <div className="ux-segments" role="group" aria-label="Timing">
-            {([['all', 'All'], ['late', 'Delayed'], ['ontime', 'On time']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={timing === key} onClick={() => setTiming(key)}>{label}</button>)}
-          </div>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-        </HeadTools>
-        {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table">
-              <thead><tr><th>PO no.</th><th>Supplier</th><th>Item</th><th className="r">PO qty</th><th className="r">Inward</th><th className="r">Balance</th><th className="r">Rate</th><th className="r">Received amt</th><th className="r">Pending amt</th><th>Delivery by</th></tr></thead>
-              <tbody>
-                {shown.map(entry => {
-                  const item = byId.get(entry.line.itemId);
-                  return (
-                    <tr key={`${entry.row.po.id}-${entry.line.itemId}`}>
-                      <td className="num"><b>{entry.row.po.code}</b></td>
-                      <td>{vendors.name(entry.row.po.data.vendorId)}</td>
-                      <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · {purUom(item)}</small></span></td>
-                      <td className="r num">{fmt(entry.line.qty)}</td>
-                      <td className="r num st-pos">{fmt(entry.inward)}</td>
-                      <td className="r num st-neg">{fmt(entry.balance)}</td>
-                      <td className="r num">{fmt(entry.line.rate)}</td>
-                      <td className="r num">{money(entry.inward * entry.line.rate)}</td>
-                      <td className="r num">{money(entry.balance * entry.line.rate)}</td>
-                      <td>{day(entry.row.po.data.dueDate)}{entry.late && <Tag tone="rejected">Delayed</Tag>}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {shown.length === 0 && <p className="st-empty">Nothing pending from approved POs.</p>}
-          </div>
-        )}
-      </section>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineChartBar} title="PO Pendency Report" count={lines.length} />
+      <HeadTools>
+        <Search value={search} onChange={setSearch} hint="Search by PO No., Supplier Name, SKU Code, or Item" />
+        <DateInput style={{ width: 138 }} label="Delivery from" title="Delivery from" value={from} onChange={setFrom} />
+        <DateInput style={{ width: 138 }} label="Delivery to" title="Delivery to" value={to} min={from || undefined} onChange={setTo} />
+        <div className="ux-segments" role="group" aria-label="Timing">
+          {([['all', 'All'], ['late', 'Delayed'], ['ontime', 'On time']] as const).map(([key, label]) => <button key={key} type="button" aria-pressed={timing === key} onClick={() => setTiming(key)}>{label}</button>)}
+        </div>
+        <Excel onClick={exportExcel} disabled={!sorted.length} />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Total results" value={found.length} foot="Matching items" icon={HiOutlineAdjustments} />
+        <Kpi label="Total PO qty" value={round(sum(entry => entry.line.qty))} format={fmt} foot="Ordered quantity" icon={HiOutlineShoppingCart} />
+        <Kpi label="Bal. qty" tone="hold" value={round(sum(entry => entry.balance))} format={fmt} foot="Pending receipt" icon={HiOutlineCube} />
+        <Kpi label="Delayed" tone="warn" value={found.filter(entry => entry.late).length} foot="Past the delivery date" icon={HiOutlineExclamation} />
+        <Kpi label="Received amt" tone="ok" value={sum(entry => entry.inward * entry.line.rate)} format={money} foot="Inwarded value" icon={HiOutlineCash} />
+        <Kpi label="Pending amt" tone="warn" value={sum(entry => entry.balance * entry.line.rate)} format={money} foot="Awaiting value" icon={HiOutlineCurrencyRupee} />
+      </dl>
+      <ListCard loading={loading} error={error} icon={HiOutlineChartBar} count={sorted.length} total={lines.length} empty="Nothing pending" hint="Every approved PO has been received in full." foot={foot} onClear={() => { setSearch(''); setFrom(''); setTo(''); setTiming('all'); }}>
+        <thead><tr>{mTh('#', 'right m-fit')}{th('po', 'PO No.')}{th('vendor', 'Supplier Name')}{th('sku', 'SKU Code')}{th('item', 'Item')}{th('qty', 'PO Qty', 'right rg-blue')}{th('inward', 'Inward Qty', 'right rg-green')}{th('balance', 'Bal. Qty', 'right rg-red')}{th('rate', 'Rate', 'right')}{th('got', 'Received Amount', 'right rg-green')}{th('left', 'Pending Amount', 'right rg-red')}{th('due', 'Ex. Delivery Date')}</tr></thead>
+        <tbody>{shown.map((entry, i) => {
+          const item = byId.get(entry.line.itemId); const po = entry.row.po;
+          return (
+            <tr key={`${po.id}-${entry.line.itemId}`} style={rowAt(i)} className="cursor-pointer" title={`Open ${po.code}`} onClick={event => { if (!inner(event)) setOpenId(po.id); }}>
+              <td className="right num">{first + i + 1}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => setOpenId(po.id)}>{po.code}</button></td><td className="wrap">{vendors.name(po.data.vendorId)}</td><td className="num whitespace-nowrap"><b>{item?.code ?? '—'}</b></td><td className="wrap">{nameOf(item)}</td>
+              <td className="right num rg-blue">{fmt(entry.line.qty)} <small className="st-dim">{purUom(item)}</small></td><td className="right num rg-green">{fmt(entry.inward)}</td><td className="right num rg-red"><b>{fmt(entry.balance)}</b></td><td className="right num">₹{fmt(entry.line.rate)}</td>
+              <td className="right num rg-green">{money(entry.inward * entry.line.rate)}</td><td className="right num rg-red"><b>{money(entry.balance * entry.line.rate)}</b></td><td className="whitespace-nowrap">{day(po.data.dueDate)}{entry.late && <small className="cpo-due late">Delayed</small>}</td>
+            </tr>
+          );
+        })}</tbody>
+      </ListCard>
+      {open && <PoWindow key={open.po.id} row={open} onClose={() => setOpenId(null)} />}
     </div>
   );
 }

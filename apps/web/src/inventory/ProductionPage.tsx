@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import {
-  HiOutlineChip, HiOutlineDocumentText, HiOutlineDownload, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineUserGroup,
+  HiOutlineCheckCircle, HiOutlineChip, HiOutlineClipboardList, HiOutlineClock, HiOutlineCog, HiOutlineDocumentText, HiOutlineExclamation, HiOutlineLockClosed, HiOutlineLogout, HiOutlinePause, HiOutlinePencil, HiOutlinePlus, HiOutlinePrinter, HiOutlineUserGroup,
 } from 'react-icons/hi';
 import {
   JOB_ORDER_TYPES, JOB_ORDER_TYPE_LABEL, MANUAL_PLAN_STATUSES, PLAN_STATUS_LABEL, masterRefLabel, planLines, round,
@@ -12,10 +13,13 @@ import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
-import { Button, Callout, Skeleton } from '../shared/primitives';
+import { Button, Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
+import { Excel, ListCard, PrintCell, Search, has, inner, row as rowAt, usePages } from './List';
 import { ProduceDialog } from './ProductionBatches';
-import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, ReasonField, Tag, day, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
+import { useProduction } from './ProductionListPage';
+import { IssueSlip } from './Sheets';
+import { DocDialog, HeadTools, InvHero, Kpi, NoAccess, OrderLink, QtyInput, ReasonField, Tag, day, errorText, fmt, mTh, nameOf, stampLines, text, today, uomOf, useSort, useItems, useVendors, when } from './common';
 
 type Plan = InventoryDoc<PlanData>;
 const STATUS_TONE: Record<PlanStatus, string> = { pending: 'pending', progress: 'partial', hold: 'scrap', cancelled: 'cancelled', completed: 'completed' };
@@ -35,104 +39,91 @@ function usePhysical() {
   return useMemo(() => new Map((stock.data?.rows ?? []).map(row => [row.itemId, row.qty.physical])), [stock.data]);
 }
 
-function PlanCards({ plans }: { plans: Plan[] }) {
-  const count = (status: PlanStatus) => plans.filter(plan => plan.data.status === status).length;
-  return (
-    <dl className="st-cards">
-      <div><dt>Total plans</dt><dd className="num">{plans.length}</dd></div>
-      <div className="hold"><dt>Pending</dt><dd className="num">{count('pending')}</dd></div>
-      <div className="ok"><dt>In progress</dt><dd className="num">{count('progress')}</dd></div>
-      <div><dt>On hold</dt><dd className="num">{count('hold')}</dd></div>
-      <div className="ok"><dt>Completed</dt><dd className="num">{count('completed')}</dd></div>
-    </dl>
-  );
-}
-
-/** The plan list, shared by Production plans and Material issue. */
-function PlanTable({ plans, loading, byId, customerName, onOpen, action }: {
-  plans: Plan[]; loading: boolean; byId: Map<string, MasterRecord>; customerName: (id: string | null) => string; onOpen: (plan: Plan) => void; action?: string;
-}) {
+/** The plan list, shared by Production plans and Material Issue. */
+function PlanTable({ from, issuing, onOpen }: { from: ReturnType<typeof useProduction>; issuing?: boolean; onOpen: (plan: Plan) => void }) {
+  const { plans, byId, loading, customer, por, jobWork } = from;
   const [search, setSearch] = useKept('search', '');
   const [status, setStatus] = useKept<PlanStatus | 'all'>('status', 'all');
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = plans.filter(plan => {
-    if (status !== 'all' && plan.data.status !== status) return false;
+  const [printing, setPrinting] = useState<Plan | null>(null);
+  const all = plans.data ?? [];
+  const found = all.filter(plan => {
     const item = byId.get(plan.data.itemId);
-    const hay = `${plan.code} ${plan.data.issueCode} ${plan.data.jobOrder?.code ?? ''} ${plan.data.customerPo ?? ''} ${item?.code ?? ''} ${nameOf(item)} ${customerName(plan.data.customerId)}`.toLowerCase();
-    return words.every(word => hay.includes(word));
+    return (status === 'all' || plan.data.status === status) && has(search, plan.code, plan.data.issueCode, plan.data.jobOrder?.code, por(plan), plan.data.customerPo, item?.code, nameOf(item), customer(plan));
   });
+  const { sorted, th } = useSort(found, {
+    at: plan => plan.createdAt, code: plan => plan.code, issue: plan => plan.data.issueCode, por, job: plan => plan.data.jobOrder?.code ?? '', sku: plan => byId.get(plan.data.itemId)?.code ?? '', item: plan => nameOf(byId.get(plan.data.itemId)), customer, qty: plan => plan.data.qty,
+    start: plan => plan.data.startDate ?? '', due: plan => plan.data.dueDate ?? '', done: plan => plan.data.completedAt ?? '', status: plan => PLAN_STATUS_LABEL[plan.data.status],
+  });
+  const { shown, first, foot } = usePages(sorted);
+  const count = (key: PlanStatus) => all.filter(plan => plan.data.status === key).length;
+  const late = (plan: Plan) => !['cancelled', 'completed'].includes(plan.data.status) && !!plan.data.dueDate && plan.data.dueDate < today();
   const exportExcel = () => saveWorkbook(`Meltek_production_${today()}.xlsx`, [{
     name: 'Production', freezeColumns: 1,
     columns: [{ header: 'Prod. no.', width: 12 }, { header: 'Issue ID', width: 14 }, { header: 'Job order', width: 14 }, { header: 'Customer', width: 26 }, { header: 'Customer PO', width: 14 },
       { header: 'SKU', width: 12 }, { header: 'Item', width: 36 }, { header: 'Type', width: 6 }, { header: 'Prod. qty', kind: 'number', width: 10 },
       { header: 'Start', width: 12 }, { header: 'Expected delivery', width: 14 }, { header: 'Completed', width: 14 }, { header: 'Status', width: 12 }],
-    rows: shown.map(plan => { const item = byId.get(plan.data.itemId); return [plan.code, plan.data.issueCode, plan.data.jobOrder?.code ?? 'Not created', customerName(plan.data.customerId), plan.data.customerPo ?? '',
-      item?.code ?? '', nameOf(item), plan.data.itemKind.toUpperCase(), plan.data.qty, plan.data.startDate ?? '', plan.data.dueDate ?? '', plan.data.completedAt ? day(plan.data.completedAt) : '', PLAN_STATUS_LABEL[plan.data.status]]; }),
+    rows: sorted.map(plan => { const item = byId.get(plan.data.itemId); return [plan.code, plan.data.issueCode, plan.data.jobOrder?.code ?? 'Not created', customer(plan), plan.data.customerPo ?? '',
+      item?.code ?? '', nameOf(item), plan.data.itemKind.toUpperCase(), plan.data.qty, day(plan.data.startDate), day(plan.data.dueDate), day(plan.data.completedAt), PLAN_STATUS_LABEL[plan.data.status]]; }),
   }]);
 
-  return (
-    <section className="ux-card">
-      <PlanCards plans={plans} />
-      <HeadTools>
-        <label className="ux-search">
-          <HiOutlineSearch aria-hidden="true" />
-          <input type="search" placeholder="Search plan, job order, customer or item" value={search} aria-label="Search plans" onChange={event => setSearch(event.target.value)} />
-        </label>
-        <div className="ux-segments" role="group" aria-label="Status">
-          {(['all', 'pending', 'progress', 'hold', 'completed'] as const).map(key => (
-            <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)}>{key === 'all' ? 'All' : PLAN_STATUS_LABEL[key]}</button>
-          ))}
-        </div>
-        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-      </HeadTools>
-      {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-        <div className="overflow-x-auto">
-          <table className="ux-table st-table">
-            <thead><tr><th>Prod. no.</th><th>Job order</th><th>Item</th><th className="r">Qty</th><th>Customer</th><th>Start</th><th>Expected delivery</th><th>Status</th>{action && <th aria-label="Actions" />}</tr></thead>
-            <tbody>
-              {shown.map(plan => {
-                const item = byId.get(plan.data.itemId);
-                return (
-                  <tr key={plan.id} className="cursor-pointer" onClick={() => onOpen(plan)}>
-                    <td className="num"><b>{plan.code}</b><small className="st-dim block">{plan.data.issueCode}</small></td>
-                    <td>{plan.data.jobOrder ? <><b className="num">{plan.data.jobOrder.code}</b><small className="st-dim block">{JOB_ORDER_TYPE_LABEL[plan.data.jobOrder.type]}</small></> : <Tag tone="scrap">Not created</Tag>}</td>
-                    <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · {plan.data.itemKind.toUpperCase()}</small></span></td>
-                    <td className="r num">{fmt(plan.data.qty)}</td>
-                    <td><span className="st-item"><b>{customerName(plan.data.customerId)}</b><small>{plan.data.customerPo ?? ''}</small></span></td>
-                    <td className="st-dim">{day(plan.data.startDate)}</td>
-                    <td className="st-dim">{day(plan.data.dueDate)}</td>
-                    <td><Tag tone={STATUS_TONE[plan.data.status]}>{PLAN_STATUS_LABEL[plan.data.status]}</Tag></td>
-                    {action && <td><button type="button" className="st-count"><HiOutlineLogout aria-hidden="true" />{action}</button></td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {shown.length === 0 && <p className="st-empty">{plans.length ? 'No plans match.' : 'No production plans yet.'}</p>}
-        </div>
-      )}
-    </section>
-  );
+  return <>
+    <HeadTools>
+      <Search value={search} onChange={setSearch} hint="Search by Prod. No., Issue ID, Job Order, PO, Customer or Item" />
+      <div className="ux-segments" role="group" aria-label="Status">
+        {(['all', 'pending', 'progress', 'hold', 'completed', 'cancelled'] as const).map(key => (
+          <button key={key} type="button" aria-pressed={status === key} onClick={() => setStatus(key)}>{key === 'all' ? 'All' : PLAN_STATUS_LABEL[key]}</button>
+        ))}
+      </div>
+      <Excel onClick={exportExcel} disabled={!sorted.length} />
+    </HeadTools>
+    <dl className="st-cards kpis">
+      <Kpi label={issuing ? 'Total issues' : 'Total plans'} value={all.length} foot="All production plans" icon={HiOutlineClipboardList} />
+      <Kpi label="Pending" tone="hold" value={count('pending')} foot="Awaiting start" icon={HiOutlineClock} />
+      <Kpi label="In progress" value={count('progress')} foot="Being made" icon={HiOutlineCog} />
+      <Kpi label="Completed" tone="ok" value={count('completed')} foot="Finished" icon={HiOutlineCheckCircle} />
+      <Kpi label="On hold" tone="hold" value={count('hold')} foot="Paused" icon={HiOutlinePause} />
+      <Kpi label="Overdue" tone="warn" value={all.filter(late).length} foot="Past expected delivery" icon={HiOutlineExclamation} />
+    </dl>
+    <ListCard loading={loading} error={plans.error} icon={issuing ? HiOutlineLogout : HiOutlineChip} count={sorted.length} total={all.length} empty="No production plans yet" hint="Plan an order line in CPO Pendency, or add a plan under Production plans." foot={foot} onClear={() => { setSearch(''); setStatus('all'); }}>
+      <thead><tr>
+        {mTh('#', 'right m-fit')}{th('at', 'Created At')}{th('code', 'Prod. No.')}{issuing && th('issue', 'Issue ID')}{th('por', 'PO No.')}{th('job', 'Job Order')}{th('sku', 'SKU Code')}{th('item', 'Item Name')}{mTh('Type')}{!issuing && th('customer', 'Customer')}{th('qty', 'Prod. Qty', 'right rg-blue')}{th('start', 'Start Date')}{th('due', 'Expected Delivery')}{th('done', 'Completion Date')}{th('status', 'Status')}{mTh(issuing ? 'Actions' : 'PDF', 'm-actions')}
+      </tr></thead>
+      <tbody>{shown.map((plan, i) => {
+        const item = byId.get(plan.data.itemId);
+        const canIssue = plan.data.jobOrder && !['cancelled', 'completed', 'hold'].includes(plan.data.status);
+        return (
+          <tr key={plan.id} style={rowAt(i)} className="cursor-pointer" title={`Open ${plan.code}`} onClick={event => { if (!inner(event)) onOpen(plan); }}>
+            <td className="right num">{first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(plan.createdAt)}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => onOpen(plan)}>{plan.code}</button></td>{issuing && <td className="num whitespace-nowrap">{plan.data.issueCode}</td>}
+            <td className="whitespace-nowrap">{plan.data.cpo ? <OrderLink id={plan.data.cpo.id} code={por(plan)} /> : '—'}</td><td className="whitespace-nowrap">{plan.data.jobOrder ? <><b className="num">{plan.data.jobOrder.code}</b><small className="st-dim block">{jobWork(plan)}</small></> : <Tag tone="scrap">Not created</Tag>}</td>
+            <td className="num whitespace-nowrap"><b>{item?.code ?? '—'}</b></td><td className="wrap">{nameOf(item)}</td><td><span className="m-chip">{plan.data.itemKind.toUpperCase()}</span></td>{!issuing && <td className="wrap">{customer(plan)}</td>}<td className="right num rg-blue"><b>{fmt(plan.data.qty)}</b></td>
+            <td className="whitespace-nowrap">{day(plan.data.startDate)}</td><td className="whitespace-nowrap">{day(plan.data.dueDate)}{late(plan) && <small className="cpo-due late">Overdue</small>}</td><td className="whitespace-nowrap">{day(plan.data.completedAt)}</td><td className="whitespace-nowrap"><Tag tone={STATUS_TONE[plan.data.status]}>{PLAN_STATUS_LABEL[plan.data.status]}</Tag></td>
+            {issuing ? <td className="m-actions"><button type="button" className="ux-tool cpo-plan" aria-label={`${canIssue ? 'Issue' : 'View'} ${plan.data.issueCode}`} onClick={() => onOpen(plan)}><HiOutlineLogout aria-hidden="true" />{canIssue ? 'Issue' : 'View'}</button></td> : <PrintCell code={plan.data.issueCode} onClick={() => setPrinting(plan)} />}
+          </tr>
+        );
+      })}</tbody>
+    </ListCard>
+    {printing && <IssueSlip plan={printing} onClose={() => setPrinting(null)} />}
+  </>;
 }
+
+const PlanLink = ({ plan }: { plan: Plan }) => <Link to="/customer-order/production-details" search={{ id: plan.id }} className="m-code">{plan.code}</Link>;
 
 /* ─────────── Production plans ─────────── */
 
 export function PlansPage() {
   const canView = usePermission('production.view');
   const canCreate = usePermission('production.create');
-  const plans = usePlans(canView);
-  const customers = useCustomers();
-  const { byId } = useItems();
+  const from = useProduction(canView);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   if (!canView) return <NoAccess page="Production plans" />;
-  const open = plans.data?.find(plan => plan.id === openId);
+  const open = from.plans.data?.find(plan => plan.id === openId);
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineChip} title="Production plans">
-        {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New plan</Button>}
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineChip} title="Production Plans" count={from.plans.data?.length}>
+        {canCreate && <button type="button" className="m-btn primary" onClick={() => setCreating(true)}><HiOutlinePlus aria-hidden="true" />New plan</button>}
       </InvHero>
-      <PlanTable plans={plans.data ?? []} loading={plans.isLoading} byId={byId} customerName={customers.name} onOpen={plan => setOpenId(plan.id)} />
+      <PlanTable from={from} onOpen={plan => setOpenId(plan.id)} />
       {creating && <NewPlanDialog onClose={() => setCreating(false)} onSaved={id => { setCreating(false); setOpenId(id); }} />}
       {open && <PlanDialog plan={open} mode="plan" onClose={() => setOpenId(null)} />}
     </div>
@@ -229,6 +220,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
   const canIssueNow = mode === 'issue' && canIssue && !!d.jobOrder && !closed && d.status !== 'hold';
 
   const [completing, setCompleting] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const error = jobOrder.error ?? status.error ?? issue.error;
 
   const section = (title: string, list: PlanLine[]) => list.length > 0 && (
@@ -313,6 +305,8 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
           {d.jobOrder && <Button variant="primary" onClick={() => setCompleting(true)}>Record production…</Button>}
         </div>
       )}
+      {mode === 'issue' && <div className="st-actions"><Button variant="ghost" onClick={onClose}>Close</Button><Button variant="secondary" onClick={() => setPrinting(true)}><HiOutlinePrinter className="mr-1.5 h-4 w-4" aria-hidden="true" />Print / PDF issue slip</Button></div>}
+      {printing && <IssueSlip plan={plan} onClose={() => setPrinting(false)} />}
       {completing && <ProduceDialog plan={plan} byId={byId} onClose={() => setCompleting(false)} />}
     </DocDialog>
   );
@@ -321,6 +315,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
 /** What was issued to a plan, issue by issue, each open to correction while its material is still on the floor. */
 function IssuesMade({ plan, byId, canFix, onSaved }: { plan: Plan; byId: Map<string, MasterRecord>; canFix: boolean; onSaved: () => void }) {
   const [fixing, setFixing] = useState<string | null>(null);
+  const [printAt, setPrintAt] = useState<string | null>(null);
   const [qty, setQty] = useState<Record<string, string>>({});
   const [reason, setReason] = useState('');
   const fix = useMutation({
@@ -335,7 +330,7 @@ function IssuesMade({ plan, byId, canFix, onSaved }: { plan: Plan; byId: Map<str
     <div className="ux-card overflow-x-auto">
       <div className="st-sec-title">Issued so far</div>
       <table className="ux-table st-table st-lines">
-        <thead><tr><th>Issued at</th><th>Issued by</th><th>Items</th><th>Remarks</th>{canFix && <th aria-label="Actions" />}</tr></thead>
+        <thead><tr><th>Issued at</th><th>Issued by</th><th>Items</th><th>Remarks</th><th aria-label="Actions" /></tr></thead>
         <tbody>{[...plan.data.issues].reverse().map(issue => {
           const open = fixing === issue.at;
           const changed = issue.lines.some(line => (Number(qty[line.itemId]) || 0) !== line.qty);
@@ -364,11 +359,15 @@ function IssuesMade({ plan, byId, canFix, onSaved }: { plan: Plan; byId: Map<str
                 {issue.fixes?.map(entry => <small key={entry.at} className="st-dim block">Corrected {when(entry.at)} by {entry.by}: {entry.reason} (was {listed(entry.was)})</small>)}
               </td>
               <td className="st-dim">{issue.note ?? '—'}</td>
-              {canFix && <td>{!open && issue.lines.length > 0 && <button type="button" className="st-count" onClick={() => start(issue)}><HiOutlinePencil aria-hidden="true" />Correct</button>}</td>}
+              <td><span className="flex justify-end gap-1.5">{!open && issue.lines.length > 0 && <>
+                <button type="button" className="st-count" onClick={() => setPrintAt(issue.at)}><HiOutlinePrinter aria-hidden="true" />Slip</button>
+                {canFix && <button type="button" className="st-count" onClick={() => start(issue)}><HiOutlinePencil aria-hidden="true" />Correct</button>}
+              </>}</span></td>
             </tr>
           );
         })}</tbody>
       </table>
+      {printAt && <IssueSlip plan={plan} at={printAt} onClose={() => setPrintAt(null)} />}
     </div>
   );
 }
@@ -377,16 +376,14 @@ function IssuesMade({ plan, byId, canFix, onSaved }: { plan: Plan; byId: Map<str
 
 export function IssuePage() {
   const canView = usePermission('production.view');
-  const plans = usePlans(canView);
-  const customers = useCustomers();
-  const { byId } = useItems();
+  const from = useProduction(canView);
   const [openId, setOpenId] = useState<string | null>(null);
   if (!canView) return <NoAccess page="Material issue" />;
-  const open = plans.data?.find(plan => plan.id === openId);
+  const open = from.plans.data?.find(plan => plan.id === openId);
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineLogout} title="Material issue" />
-      <PlanTable plans={plans.data ?? []} loading={plans.isLoading} byId={byId} customerName={customers.name} onOpen={plan => setOpenId(plan.id)} action="Issue" />
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineLogout} title="Material Issue" count={from.plans.data?.length} />
+      <PlanTable from={from} issuing onOpen={plan => setOpenId(plan.id)} />
       {open && <PlanDialog plan={open} mode="issue" onClose={() => setOpenId(null)} />}
     </div>
   );
@@ -400,15 +397,24 @@ export function IssuedPage() {
   const { byId } = useItems();
   const [view, setView] = useKept<'plan' | 'item'>('view', 'plan');
   const [search, setSearch] = useKept('search', '');
-  if (!canView) return <NoAccess page="Issued history" />;
+  const [printing, setPrinting] = useState<{ plan: Plan; at?: string } | null>(null);
   // An issue taken back in full no longer counts; it stays listed under Material issue.
   const issued = (plans.data ?? []).map(plan => ({ ...plan, data: { ...plan.data, issues: plan.data.issues.filter(issue => issue.lines.length > 0) } })).filter(plan => plan.data.issues.length > 0);
   const items = issued.flatMap(plan => plan.data.issues.flatMap(issue => issue.lines.map(line => ({ plan, issue, line }))))
     .sort((a, b) => b.issue.at.localeCompare(a.issue.at));
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (plan: Plan, itemId: string) => words.every(word => `${plan.code} ${plan.data.issueCode} ${plan.data.jobOrder?.code ?? ''} ${byId.get(itemId)?.code ?? ''} ${nameOf(byId.get(itemId))}`.toLowerCase().includes(word));
-  const plansShown = issued.filter(plan => matches(plan, plan.data.itemId));
-  const itemsShown = items.filter(row => matches(row.plan, row.line.itemId));
+  const matches = (plan: Plan, itemId: string) => has(search, plan.code, plan.data.issueCode, plan.data.jobOrder?.code, byId.get(itemId)?.code, nameOf(byId.get(itemId)));
+  const last = (plan: Plan) => plan.data.issues.at(-1)!.at;
+  const byPlan = useSort(issued.filter(plan => matches(plan, plan.data.itemId)).sort((a, b) => last(b).localeCompare(last(a))), {
+    at: last, issue: plan => plan.data.issueCode, job: plan => plan.data.jobOrder?.code ?? '', code: plan => plan.code, sku: plan => byId.get(plan.data.itemId)?.code ?? '', item: plan => nameOf(byId.get(plan.data.itemId)), qty: plan => plan.data.qty,
+  });
+  const byItem = useSort(items.filter(row => matches(row.plan, row.line.itemId)), {
+    at: row => row.issue.at, issue: row => row.plan.data.issueCode, code: row => row.plan.code, sku: row => byId.get(row.line.itemId)?.code ?? '', item: row => nameOf(byId.get(row.line.itemId)), qty: row => row.line.qty,
+  });
+  const plansShown = byPlan.sorted; const itemsShown = byItem.sorted;
+  const planPages = usePages(plansShown); const itemPages = usePages(itemsShown);
+  if (!canView) return <NoAccess page="Issued history" />;
+  // The whole plan as saved, as the slip counts its issues from the first.
+  const saved = (plan: Plan) => plans.data!.find(entry => entry.id === plan.id)!;
   const exportExcel = () => saveWorkbook(`Meltek_issued_${view === 'plan' ? 'consolidated' : 'item_wise'}_${today()}.xlsx`, [view === 'plan' ? {
     name: 'Consolidated',
     columns: [{ header: 'Last issued', width: 20 }, { header: 'Issue ID', width: 14 }, { header: 'Job order', width: 14 }, { header: 'Prod. no.', width: 12 }, { header: 'SKU', width: 12 },
@@ -422,62 +428,45 @@ export function IssuedPage() {
     rows: itemsShown.map(({ plan, issue, line }) => { const component = byId.get(line.itemId); return [when(issue.at), plan.data.issueCode, plan.code, component?.code ?? '', nameOf(component), line.qty, component ? uomOf(component) : '', issue.by, issue.note ?? '']; }),
   }]);
 
+  const kpis = { slips: issued.reduce((sum, plan) => sum + plan.data.issues.length, 0), month: items.filter(row => new Date(row.issue.at).toLocaleDateString('en-CA').slice(0, 7) === today().slice(0, 7)).length };
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineDocumentText} title="Issued history">
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineDocumentText} title="Material Issued History" count={view === 'plan' ? issued.length : items.length} />
+      <HeadTools>
         <div className="uz-section" role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === 'plan'} onClick={() => setView('plan')}>Consolidated <span className="num">{issued.length}</span></button>
-          <button type="button" role="tab" aria-selected={view === 'item'} onClick={() => setView('item')}>Item wise <span className="num">{items.length}</span></button>
+          <button type="button" role="tab" aria-selected={view === 'item'} onClick={() => setView('item')}>Item Wise <span className="num">{items.length}</span></button>
         </div>
-      </InvHero>
-      <section className="ux-card">
-        <HeadTools>
-          <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Search issue ID, plan, job order or item" value={search} aria-label="Search issues" onChange={event => setSearch(event.target.value)} /></label>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!(view === 'plan' ? plansShown : itemsShown).length}><HiOutlineDownload aria-hidden="true" /></button>
-        </HeadTools>
-        {plans.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            {view === 'plan' ? (
-              <table className="ux-table st-table">
-                <thead><tr><th>Last issued</th><th>Issue ID</th><th>Job order</th><th>Prod. no.</th><th>Item</th><th className="r">Prod. qty</th><th className="r">Issues</th><th>Expected delivery</th><th>Status</th></tr></thead>
-                <tbody>
-                  {plansShown.map(plan => { const item = byId.get(plan.data.itemId); return (
-                    <tr key={plan.id}>
-                      <td className="st-dim">{when(plan.data.issues.at(-1)!.at)}</td>
-                      <td className="num"><b>{plan.data.issueCode}</b></td>
-                      <td className="num">{plan.data.jobOrder?.code ?? '—'}</td>
-                      <td className="num">{plan.code}</td>
-                      <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · {plan.data.itemKind.toUpperCase()}</small></span></td>
-                      <td className="r num">{fmt(plan.data.qty)}</td>
-                      <td className="r num">{plan.data.issues.length}</td>
-                      <td className="st-dim">{day(plan.data.dueDate)}</td>
-                      <td><Tag tone={STATUS_TONE[plan.data.status]}>{PLAN_STATUS_LABEL[plan.data.status]}</Tag></td>
-                    </tr>
-                  ); })}
-                </tbody>
-              </table>
-            ) : (
-              <table className="ux-table st-table">
-                <thead><tr><th>Issued at</th><th>Issue ID</th><th>Prod. no.</th><th>Item</th><th className="r">Qty</th><th>Issued by</th><th>Remarks</th></tr></thead>
-                <tbody>
-                  {itemsShown.map(({ plan, issue, line }, index) => { const component = byId.get(line.itemId); return (
-                    <tr key={`${plan.id}-${index}`}>
-                      <td className="st-dim">{when(issue.at)}</td>
-                      <td className="num"><b>{plan.data.issueCode}</b></td>
-                      <td className="num">{plan.code}</td>
-                      <td><span className="st-item"><b>{nameOf(component)}</b><small>{component?.code}</small></span></td>
-                      <td className="r num">{fmt(line.qty)} <small className="st-dim">{component ? uomOf(component) : ''}</small></td>
-                      <td className="st-dim">{issue.by}</td>
-                      <td className="st-dim">{issue.note ?? '—'}</td>
-                    </tr>
-                  ); })}
-                </tbody>
-              </table>
-            )}
-            {(view === 'plan' ? plansShown : itemsShown).length === 0 && <p className="st-empty">No material issued yet.</p>}
-          </div>
-        )}
-      </section>
+        <Search value={search} onChange={setSearch} hint="Search by Issue ID, Prod. No., Job Order or Item" />
+        <Excel onClick={exportExcel} disabled={!(view === 'plan' ? plansShown : itemsShown).length} />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Issue orders" value={issued.length} foot="Plans with material issued" icon={HiOutlineClipboardList} />
+        <Kpi label="Times issued" value={kpis.slips} foot="Issue slips" icon={HiOutlineLogout} />
+        <Kpi label="Item lines" tone="ok" value={items.length} foot="Items given out" icon={HiOutlineDocumentText} />
+        <Kpi label="Lines this month" tone="ok" value={kpis.month} foot="Since the 1st" icon={HiOutlineClock} />
+      </dl>
+      <ListCard loading={plans.isLoading} error={plans.error} icon={HiOutlineDocumentText} count={(view === 'plan' ? plansShown : itemsShown).length} total={issued.length} empty="No material issued yet" hint="What the store gives under Material Issue is listed here." foot={view === 'plan' ? planPages.foot : itemPages.foot} onClear={() => setSearch('')}>
+        {view === 'plan' ? <>
+          <thead><tr>{mTh('#', 'right m-fit')}{byPlan.th('at', 'Last Issued At')}{byPlan.th('issue', 'Issue ID')}{byPlan.th('job', 'Job Order')}{byPlan.th('code', 'Prod. No.')}{byPlan.th('sku', 'SKU Code')}{byPlan.th('item', 'Item Name')}{mTh('Type')}{byPlan.th('qty', 'Prod. Qty', 'right rg-blue')}{mTh('Issues', 'right rg-green')}{mTh('Start Date')}{mTh('Exp. Delivery')}{mTh('Completion Date')}{mTh('Status')}{mTh('PDF', 'm-actions')}</tr></thead>
+          <tbody>{planPages.shown.map((plan, i) => { const item = byId.get(plan.data.itemId); return (
+            <tr key={plan.id} style={rowAt(i)}>
+              <td className="right num">{planPages.first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(last(plan))}</td><td className="num whitespace-nowrap"><b>{plan.data.issueCode}</b></td><td className="num whitespace-nowrap">{plan.data.jobOrder?.code ?? '—'}</td><td className="whitespace-nowrap"><PlanLink plan={plan} /></td><td className="num whitespace-nowrap">{item?.code ?? '—'}</td><td className="wrap">{nameOf(item)}</td><td><span className="m-chip">{plan.data.itemKind.toUpperCase()}</span></td>
+              <td className="right num rg-blue"><b>{fmt(plan.data.qty)}</b></td><td className="right num rg-green">{plan.data.issues.length}</td><td className="whitespace-nowrap">{day(plan.data.startDate)}</td><td className="whitespace-nowrap">{day(plan.data.dueDate)}</td><td className="whitespace-nowrap">{day(plan.data.completedAt)}</td><td className="whitespace-nowrap"><Tag tone={STATUS_TONE[plan.data.status]}>{PLAN_STATUS_LABEL[plan.data.status]}</Tag></td>
+              <PrintCell code={plan.data.issueCode} onClick={() => setPrinting({ plan: saved(plan) })} />
+            </tr>
+          ); })}</tbody>
+        </> : <>
+          <thead><tr>{mTh('#', 'right m-fit')}{byItem.th('at', 'Issued At')}{byItem.th('issue', 'Issue ID')}{byItem.th('code', 'Prod. No.')}{byItem.th('sku', 'SKU Code')}{byItem.th('item', 'Item Name')}{byItem.th('qty', 'Issued Qty', 'right rg-green')}{mTh('UOM')}{mTh('Issued By')}{mTh('Remarks')}{mTh('PDF', 'm-actions')}</tr></thead>
+          <tbody>{itemPages.shown.map(({ plan, issue, line }, i) => { const part = byId.get(line.itemId); return (
+            <tr key={`${plan.id}-${issue.at}-${line.itemId}`} style={rowAt(i)}>
+              <td className="right num">{itemPages.first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(issue.at)}</td><td className="num whitespace-nowrap"><b>{plan.data.issueCode}</b></td><td className="whitespace-nowrap"><PlanLink plan={plan} /></td><td className="num whitespace-nowrap">{part?.code ?? '—'}</td><td className="wrap">{nameOf(part)}</td><td className="right num rg-green"><b>{fmt(line.qty)}</b></td><td>{part ? uomOf(part) : ''}</td><td className="st-dim wrap">{issue.by}</td><td className="wrap">{issue.note ?? '—'}</td>
+              <PrintCell code={plan.data.issueCode} onClick={() => setPrinting({ plan: saved(plan), at: issue.at })} />
+            </tr>
+          ); })}</tbody>
+        </>}
+      </ListCard>
+      {printing && <IssueSlip {...printing} onClose={() => setPrinting(null)} />}
     </div>
   );
 }
@@ -490,54 +479,49 @@ export function JobWorkPage() {
   const vendors = useVendors();
   const { byId } = useItems();
   const [vendorId, setVendorId] = useKept('vendorId', '');
+  const [search, setSearch] = useKept('search', '');
+  const all = (plans.data ?? []).filter(plan => plan.data.jobOrder?.type === 'jobwork').flatMap(plan => planLines(plan.data).map(line => ({ plan, line })));
+  const rows = all.filter(({ plan, line }) => (!vendorId || plan.data.jobOrder!.vendorId === vendorId) && has(search, plan.data.jobOrder!.code, plan.code, plan.data.customerPo, vendors.name(plan.data.jobOrder!.vendorId), byId.get(line.itemId)?.code, nameOf(byId.get(line.itemId))));
+  const { sorted, th } = useSort(rows, {
+    job: row => row.plan.data.jobOrder!.code, code: row => row.plan.code, vendor: row => vendors.name(row.plan.data.jobOrder!.vendorId), sku: row => byId.get(row.line.itemId)?.code ?? '', item: row => nameOf(byId.get(row.line.itemId)),
+    required: row => row.line.required, issued: row => row.line.issued, excess: row => row.line.excess, consumed: row => row.line.consumed, returned: row => row.line.returned, balance: row => row.line.balance, last: row => row.line.lastIssued ?? '',
+  });
+  const { shown, first, foot } = usePages(sorted);
   if (!canView) return <NoAccess page="Job work stock" />;
-  const rows = (plans.data ?? []).filter(plan => plan.data.jobOrder?.type === 'jobwork' && (!vendorId || plan.data.jobOrder.vendorId === vendorId))
-    .flatMap(plan => planLines(plan.data).map(line => ({ plan, line })));
+  const vendorCount = new Set(all.filter(row => row.line.balance > 0).map(row => row.plan.data.jobOrder!.vendorId)).size;
   const vendorOptions = [...new Set((plans.data ?? []).flatMap(plan => (plan.data.jobOrder?.type === 'jobwork' && plan.data.jobOrder.vendorId ? [plan.data.jobOrder.vendorId] : [])))]
     .map(id => ({ value: id, label: vendors.name(id) }));
   const exportExcel = () => saveWorkbook(`Meltek_job_work_stock_${today()}.xlsx`, [{
     name: 'Job work stock', freezeColumns: 1,
     columns: [{ header: 'J.O. no.', width: 14 }, { header: 'Prod. no.', width: 12 }, { header: 'Customer PO', width: 14 }, { header: 'Job worker', width: 28 }, { header: 'Item code', width: 12 },
       { header: 'Item', width: 36 }, ...['Allocated', 'Issued', 'Excess', 'Consumed', 'Returned', 'Balance'].map(header => ({ header, kind: 'number' as const, width: 11 })), { header: 'Last updated', width: 20 }],
-    rows: rows.map(({ plan, line }) => { const item = byId.get(line.itemId); return [plan.data.jobOrder!.code, plan.code, plan.data.customerPo ?? '', vendors.name(plan.data.jobOrder!.vendorId), item?.code ?? '', nameOf(item),
+    rows: sorted.map(({ plan, line }) => { const item = byId.get(line.itemId); return [plan.data.jobOrder!.code, plan.code, plan.data.customerPo ?? '', vendors.name(plan.data.jobOrder!.vendorId), item?.code ?? '', nameOf(item),
       line.required, line.issued, line.excess, line.consumed, line.returned, line.balance, line.lastIssued ? when(line.lastIssued) : '']; }),
   }]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineUserGroup} title="Job work stock" />
-      <section className="ux-card">
-        <HeadTools>
-          <div className="min-w-[260px]"><SearchSelect label="Job worker" value={vendorId} options={vendorOptions} onChange={setVendorId} /></div>
-          {vendorId && <Button size="sm" variant="ghost" onClick={() => setVendorId('')}>All job workers</Button>}
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!rows.length}><HiOutlineDownload aria-hidden="true" /></button>
-        </HeadTools>
-        {plans.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table">
-              <thead><tr><th>J.O. no.</th><th>Prod. no.</th><th>Job worker</th><th>Item</th><th className="r">Allocated</th><th className="r">Issued</th><th className="r">Excess</th><th className="r">Consumed</th><th className="r">Returned</th><th className="r">Balance (J.W. stock)</th><th>Last updated</th></tr></thead>
-              <tbody>
-                {rows.map(({ plan, line }) => { const item = byId.get(line.itemId); return (
-                  <tr key={`${plan.id}-${line.itemId}`}>
-                    <td className="num"><b>{plan.data.jobOrder!.code}</b></td>
-                    <td className="num">{plan.code}</td>
-                    <td>{vendors.name(plan.data.jobOrder!.vendorId)}</td>
-                    <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code} · {item ? uomOf(item) : ''}</small></span></td>
-                    <td className="r num">{fmt(line.required)}</td>
-                    <td className="r num">{fmt(line.issued)}</td>
-                    <td className={`r num ${line.excess ? 'st-held' : 'st-zero'}`}>{line.excess ? fmt(line.excess) : '—'}</td>
-                    <td className="r num">{fmt(line.consumed)}</td>
-                    <td className="r num">{fmt(line.returned)}</td>
-                    <td className={`r num ${line.balance > 0 ? 'st-pos' : 'st-zero'}`}><b>{fmt(line.balance)}</b></td>
-                    <td className="st-dim">{line.lastIssued ? when(line.lastIssued) : '—'}</td>
-                  </tr>
-                ); })}
-              </tbody>
-            </table>
-            {rows.length === 0 && <p className="st-empty">No job work orders yet. Create a plan's job order as Job work to see its material here.</p>}
-          </div>
-        )}
-      </section>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineUserGroup} title="Job Worker Stock Register" count={all.length} />
+      <HeadTools>
+        <Search value={search} onChange={setSearch} hint="Search by J.O. No., Prod. No., Job Worker or Item" />
+        <select className="st-in" style={{ width: 'auto', maxWidth: 260 }} aria-label="Job worker" value={vendorId} onChange={event => setVendorId(event.target.value)}><option value="">All Job Workers</option>{vendorOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+        <Excel onClick={exportExcel} disabled={!sorted.length} />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Job orders outside" value={new Set(all.map(row => row.plan.id)).size} foot="Given to job workers" icon={HiOutlineClipboardList} />
+        <Kpi label="Job workers holding stock" tone="hold" value={vendorCount} foot="With our material now" icon={HiOutlineUserGroup} />
+        <Kpi label="Items with them" tone="ok" value={all.filter(row => row.line.balance > 0).length} foot="Lines with a balance" icon={HiOutlineCog} />
+        <Kpi label="Still to issue" tone="warn" value={all.filter(row => row.line.pending > 0 && !['cancelled', 'completed'].includes(row.plan.data.status)).length} foot="Lines waiting for material" icon={HiOutlineClock} />
+      </dl>
+      <ListCard loading={plans.isLoading} error={plans.error} icon={HiOutlineUserGroup} count={sorted.length} total={all.length} empty="No material with job workers" hint="Raise a job order as Job work and its material shows here." foot={foot} onClear={() => { setSearch(''); setVendorId(''); }}>
+        <thead><tr>{mTh('#', 'right m-fit')}{th('job', 'J.O. No.')}{th('code', 'Prod. ID')}{mTh('Customer PO')}{th('vendor', 'Vendor')}{th('sku', 'Item Code')}{th('item', 'Item Name')}{mTh('UOM')}{th('required', 'Allocated', 'right rg-indigo')}{th('issued', 'Issued', 'right rg-green')}{th('excess', 'Excess', 'right rg-amber')}{th('consumed', 'Consumed Till Date', 'right rg-orange')}{th('returned', 'Returned', 'right rg-blue')}{th('balance', 'J.W. Stock', 'right rg-green')}{th('last', 'Last Updated')}</tr></thead>
+        <tbody>{shown.map(({ plan, line }, i) => { const item = byId.get(line.itemId); return (
+          <tr key={`${plan.id}-${line.itemId}`} style={rowAt(i)}>
+            <td className="right num">{first + i + 1}</td><td className="num whitespace-nowrap"><b>{plan.data.jobOrder!.code}</b></td><td className="whitespace-nowrap"><PlanLink plan={plan} /></td><td>{plan.data.customerPo ?? '—'}</td><td className="wrap">{vendors.name(plan.data.jobOrder!.vendorId)}</td><td className="num whitespace-nowrap">{item?.code ?? '—'}</td><td className="wrap">{nameOf(item)}</td><td>{item ? uomOf(item) : ''}</td>
+            <td className="right num rg-indigo">{fmt(line.required)}</td><td className="right num rg-green">{fmt(line.issued)}</td><td className="right num rg-amber">{fmt(line.excess)}</td><td className="right num rg-orange">{fmt(line.consumed)}</td><td className="right num rg-blue">{fmt(line.returned)}</td><td className="right num rg-green"><b>{fmt(line.balance)}</b></td><td className="st-dim whitespace-nowrap">{line.lastIssued ? stampLines(line.lastIssued) : '—'}</td>
+          </tr>
+        ); })}</tbody>
+      </ListCard>
     </div>
   );
 }

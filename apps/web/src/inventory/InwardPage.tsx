@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  HiOutlineBadgeCheck, HiOutlineBan, HiOutlineDownload, HiOutlinePencil, HiOutlinePlus, HiOutlineSearch, HiOutlineTrash, HiOutlineTrendingUp, HiOutlineTruck,
+  HiOutlineAdjustments, HiOutlineBadgeCheck, HiOutlineBan, HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineClock, HiOutlineCurrencyRupee, HiOutlinePencil, HiOutlinePlus, HiOutlinePrinter, HiOutlineTrash, HiOutlineTrendingUp, HiOutlineTruck,
 } from 'react-icons/hi';
 import {
   GRN_TYPES, GRN_TYPE_LABEL, IQC_STATUS_LABEL, excessOf, masterRefLabel, poReceived, poStatus, round,
@@ -12,14 +12,18 @@ import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
-import { Button, Callout, Skeleton } from '../shared/primitives';
+import { Button, Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
+import { Excel, ListCard, PrintCell, Search, has, inner, row as rowAt, usePages } from './List';
+import { GrnSheet } from './Sheets';
 import {
-  CancelDoc, DocDialog, HeadTools, InvHero, ReasonField, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, money, nameOf, num, text, today, uomOf, useItems, useVendors, when,
+  CancelDoc, DocDialog, HeadTools, InvHero, Kpi, ReasonField, NoAccess, useSort, QtyInput, Tag, day, errorText, factorOf, fmt, mTh, money, nameOf, num, stampLines, text, today, uomOf, useItems, useVendors, when,
 } from './common';
 
 type Grn = InventoryDoc<GrnData>;
 const lineValue = (line: GrnData['lines'][number]) => line.receivedQty * (line.rate ?? 0) * (1 + (line.gstPercent ?? 0) / 100);
+/** The day of a moment on this computer's calendar, to compare with a chosen date. */
+const localDay = (at: string) => new Date(at).toLocaleDateString('en-CA');
 const iqcLabel = (grn: Grn) => (grn.data.cancelled ? 'Cancelled' : IQC_STATUS_LABEL[grn.data.iqc]);
 const grnValue = (grn: Grn) => grn.data.lines.reduce((sum, line) => sum + lineValue(line), 0);
 
@@ -38,15 +42,17 @@ export function InwardPage() {
   const [search, setSearch] = useKept('search', '');
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState<Grn | null>(null);
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = (grns.data ?? []).filter(grn => {
-    const hay = `${grn.code} ${vendors.name(grn.data.vendorId)} ${grn.data.invoiceNo ?? ''} ${grn.data.poNo ?? ''}`.toLowerCase();
-    return words.every(word => hay.includes(word));
-  });
-  const { sorted, th } = useSort(shown, {
+  const [type, setType] = useKept<GrnType | ''>('type', '');
+  const [from, setFrom] = useKept('from', '');
+  const [to, setTo] = useKept('to', '');
+  const [printing, setPrinting] = useState<Grn | null>(null);
+  const all = grns.data ?? [];
+  const found = all.filter(grn => { const on = localDay(grn.createdAt); return (!type || grn.data.type === type) && (!from || on >= from) && (!to || on <= to) && has(search, grn.code, vendors.name(grn.data.vendorId), grn.data.invoiceNo, grn.data.poNo, grn.data.transport); });
+  const { sorted, th } = useSort(found, {
     at: grn => grn.createdAt, code: grn => grn.code, type: grn => GRN_TYPE_LABEL[grn.data.type], vendor: grn => vendors.name(grn.data.vendorId),
-    invoice: grn => grn.data.invoiceNo ?? '', po: grn => grn.data.poNo ?? '', items: grn => grn.data.lines.length, value: grn => grnValue(grn), iqc: iqcLabel,
+    invoice: grn => grn.data.invoiceNo ?? '', po: grn => grn.data.poNo ?? '', items: grn => grn.data.lines.length, value: grn => grnValue(grn), iqc: iqcLabel, date: grn => grn.data.invoiceDate ?? '',
   });
+  const { shown, first, foot } = usePages(sorted);
   if (!canView) return <NoAccess page="Material inward" />;
   const exportExcel = () => saveWorkbook(`Meltek_GRN_${today()}.xlsx`, [{
     name: 'GRN', freezeColumns: 2,
@@ -54,47 +60,42 @@ export function InwardPage() {
       { header: 'Invoice no.', width: 14 }, { header: 'Invoice date', width: 14 }, { header: 'PO no.', width: 14 }, { header: 'Item code', width: 12 },
       { header: 'Item', width: 36 }, { header: 'Received (purchase UOM)', kind: 'number', width: 14 }, { header: 'Stock qty', kind: 'number', width: 12 },
       { header: 'Rate', kind: 'money', width: 12 }, { header: 'GST %', kind: 'number', width: 8 }, { header: 'IQC', width: 16 }],
-    rows: shown.flatMap(grn => grn.data.lines.map(line => [when(grn.createdAt), grn.code, GRN_TYPE_LABEL[grn.data.type], vendors.name(grn.data.vendorId),
-      grn.data.invoiceNo ?? '', grn.data.invoiceDate ?? '', grn.data.poNo ?? '', byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)),
+    rows: sorted.flatMap(grn => grn.data.lines.map(line => [when(grn.createdAt), grn.code, GRN_TYPE_LABEL[grn.data.type], vendors.name(grn.data.vendorId),
+      grn.data.invoiceNo ?? '', grn.data.invoiceDate ? day(grn.data.invoiceDate) : '', grn.data.poNo ?? '', byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)),
       line.receivedQty, line.stockQty, line.rate ?? '', line.gstPercent ?? '', iqcLabel(grn)])),
   }]);
 
+  const counted = found.filter(grn => !grn.data.cancelled);
+  const month = counted.filter(grn => localDay(grn.createdAt).slice(0, 7) === today().slice(0, 7));
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineTruck} title="Material inward" />
-      <section className="ux-card">
-        <HeadTools>
-          <label className="ux-search">
-            <HiOutlineSearch aria-hidden="true" />
-            <input type="search" placeholder="Search GRN, supplier, invoice or PO" value={search} aria-label="Search GRNs" onChange={event => setSearch(event.target.value)} />
-          </label>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-          {canCreate && <Button variant="primary" onClick={() => setCreating(true)}><HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />New GRN</Button>}
-        </HeadTools>
-        {grns.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table">
-              <thead><tr>{th('at', 'Received')}{th('code', 'GRN no.')}{th('type', 'Type')}{th('vendor', 'Supplier')}{th('invoice', 'Invoice')}{th('po', 'PO no.')}{th('items', 'Items', 'r')}{th('value', 'Value', 'r')}{th('iqc', 'IQC')}</tr></thead>
-              <tbody>
-                {sorted.map(grn => (
-                  <tr key={grn.id} className="cursor-pointer" onClick={() => setOpen(grn)}>
-                    <td className="st-dim">{when(grn.createdAt)}</td>
-                    <td className="num"><b>{grn.code}</b></td>
-                    <td>{GRN_TYPE_LABEL[grn.data.type]}</td>
-                    <td>{vendors.name(grn.data.vendorId)}</td>
-                    <td className="st-dim">{grn.data.invoiceNo ?? '—'}{grn.data.invoiceDate ? ` · ${day(grn.data.invoiceDate)}` : ''}</td>
-                    <td className="st-dim">{grn.data.poNo ?? '—'}</td>
-                    <td className="r num">{grn.data.lines.length}</td>
-                    <td className="r num">{money(grnValue(grn))}</td>
-                    <td><Tag tone={grn.data.cancelled ? 'cancelled' : grn.data.iqc}>{iqcLabel(grn)}</Tag></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {shown.length === 0 && <p className="st-empty">{grns.data?.length ? 'No GRNs match.' : 'No goods received yet.'}</p>}
-          </div>
-        )}
-      </section>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineTruck} title="Material Inward" count={all.length}>
+        {canCreate && <button type="button" className="m-btn primary" onClick={() => setCreating(true)}><HiOutlinePlus aria-hidden="true" />New GRN</button>}
+      </InvHero>
+      <HeadTools>
+        <Search value={search} onChange={setSearch} hint="Search by GRN No., Supplier, Invoice, PO or Transport" />
+        <select className="st-in" style={{ width: 'auto' }} aria-label="GRN type" value={type} onChange={event => setType(event.target.value as GrnType | '')}><option value="">All Types</option>{GRN_TYPES.map(key => <option key={key} value={key}>{GRN_TYPE_LABEL[key]}</option>)}</select>
+        <DateInput style={{ width: 138 }} label="Received from" title="Received from" value={from} onChange={setFrom} />
+        <DateInput style={{ width: 138 }} label="Received to" title="Received to" value={to} min={from || undefined} onChange={setTo} />
+        <Excel onClick={exportExcel} disabled={!sorted.length} />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="GRNs" value={counted.length} foot="Goods receipts" icon={HiOutlineTruck} />
+        <Kpi label="Waiting for IQC" tone="hold" value={counted.filter(grn => grn.data.iqc === 'pending').length} foot="Not in stock yet" icon={HiOutlineBadgeCheck} />
+        <Kpi label="This month" tone="ok" value={month.length} foot="GRNs received" icon={HiOutlineCalendar} />
+        <Kpi label="Value this month" tone="ok" value={month.reduce((sum, grn) => sum + grnValue(grn), 0)} format={money} foot="With GST" icon={HiOutlineCurrencyRupee} />
+      </dl>
+      <ListCard loading={grns.isLoading} error={grns.error} icon={HiOutlineTruck} count={sorted.length} total={all.length} empty="No goods received yet" hint="Press New GRN when material comes in." foot={foot} onClear={() => { setSearch(''); setType(''); setFrom(''); setTo(''); }}>
+        <thead><tr>{mTh('#', 'right m-fit')}{th('at', 'Received At')}{th('code', 'GRN No.')}{th('type', 'GRN Type')}{th('invoice', 'Invoice No.')}{th('date', 'Invoice Date')}{th('vendor', 'Supplier')}{mTh('Transport')}{th('po', 'PO No.')}{th('items', 'Items', 'right rg-blue')}{th('value', 'Value', 'right rg-green')}{th('iqc', 'IQC')}{mTh('PDF', 'm-actions')}</tr></thead>
+        <tbody>{shown.map((grn, i) => (
+          <tr key={grn.id} style={rowAt(i)} className="cursor-pointer" title={`Open ${grn.code}`} onClick={event => { if (!inner(event)) setOpen(grn); }}>
+            <td className="right num">{first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(grn.createdAt)}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => setOpen(grn)}>{grn.code}</button></td><td>{GRN_TYPE_LABEL[grn.data.type]}</td>
+            <td>{grn.data.invoiceNo ?? '—'}</td><td className="whitespace-nowrap">{day(grn.data.invoiceDate)}</td><td className="wrap">{vendors.name(grn.data.vendorId)}</td><td>{grn.data.transport ?? '—'}</td><td className="num whitespace-nowrap">{grn.data.poNo ?? '—'}</td>
+            <td className="right num rg-blue">{grn.data.lines.length}</td><td className="right num rg-green"><b>{money(grnValue(grn))}</b></td><td className="whitespace-nowrap"><Tag tone={grn.data.cancelled ? 'cancelled' : grn.data.iqc}>{iqcLabel(grn)}</Tag></td><PrintCell code={grn.code} onClick={() => setPrinting(grn)} />
+          </tr>
+        ))}</tbody>
+      </ListCard>
+      {printing && <GrnSheet grn={printing} onClose={() => setPrinting(null)} />}
       {creating && <GrnDialog onClose={() => setCreating(false)} />}
       {open && <GrnWindow grn={open} vendor={vendors.name(open.data.vendorId)} byId={byId} onClose={() => setOpen(null)} />}
     </div>
@@ -264,6 +265,7 @@ function GrnDialog({ grn, onClose }: { grn?: Grn; onClose: () => void }) {
 
 function GrnView({ grn, vendor, byId, onClose, onEdit, onCancel }: { grn: Grn; vendor: string; byId: Map<string, MasterRecord>; onClose: () => void; onEdit?: () => void; onCancel?: () => void }) {
   const canEdit = usePermission('inward.edit');
+  const [printing, setPrinting] = useState(false);
   const d = grn.data;
   return (
     <DocDialog icon={HiOutlineTruck} title={grn.code} sub={`${GRN_TYPE_LABEL[d.type]} · ${vendor} · received ${when(grn.createdAt)} by ${grn.createdBy ?? '—'}`} onClose={onClose}>
@@ -298,13 +300,15 @@ function GrnView({ grn, vendor, byId, onClose, onEdit, onCancel }: { grn: Grn; v
         </table>
       </div>
       {d.note && <p className="st-dim">Remarks: {d.note}</p>}
-      {canEdit && onEdit && onCancel && !d.cancelled && (
-        <div className="st-actions">
-          <Button variant="ghost" onClick={onClose}>Close</Button>
+      <div className="st-actions">
+        <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Button variant="secondary" onClick={() => setPrinting(true)}><HiOutlinePrinter className="mr-1.5 h-4 w-4" aria-hidden="true" />Print / PDF</Button>
+        {canEdit && onEdit && onCancel && !d.cancelled && <>
           <Button variant="secondary" onClick={onCancel}><HiOutlineBan className="mr-1.5 h-4 w-4" aria-hidden="true" />Cancel GRN</Button>
           <Button variant="primary" onClick={onEdit}><HiOutlinePencil className="mr-1.5 h-4 w-4" aria-hidden="true" />Correct</Button>
-        </div>
-      )}
+        </>}
+      </div>
+      {printing && <GrnSheet grn={grn} onClose={() => setPrinting(false)} />}
     </DocDialog>
   );
 }
@@ -318,45 +322,49 @@ export function IqcPage() {
   const vendors = useVendors();
   const { byId } = useItems();
   const [tab, setTab] = useKept<'pending' | 'done'>('tab', 'pending');
+  const [printing, setPrinting] = useState<Grn | null>(null);
+  const [search, setSearch] = useKept('search', '');
   const [open, setOpen] = useState<Grn | null>(null);
-  if (!canView) return <NoAccess page="IQC" />;
   const needing = (grns.data ?? []).filter(grn => grn.data.iqc !== 'not-needed' && !grn.data.cancelled);
   const pending = needing.filter(grn => grn.data.iqc === 'pending');
-  const shown = tab === 'pending' ? pending : needing.filter(grn => grn.data.iqc !== 'pending');
+  const count = (status: GrnData['iqc']) => needing.filter(grn => grn.data.iqc === status).length;
+  const listed = tab === 'pending' ? pending : needing.filter(grn => grn.data.iqc !== 'pending');
+  const found = listed.filter(grn => has(search, grn.code, vendors.name(grn.data.vendorId), grn.data.invoiceNo, grn.data.poNo));
+  const { sorted, th } = useSort(found, {
+    at: grn => grn.createdAt, code: grn => grn.code, type: grn => GRN_TYPE_LABEL[grn.data.type], invoice: grn => grn.data.invoiceNo ?? '', vendor: grn => vendors.name(grn.data.vendorId), po: grn => grn.data.poNo ?? '',
+    items: grn => grn.data.lines.filter(line => line.inspect).length, status: iqcLabel, done: grn => grn.data.iqcAt ?? '',
+  });
+  const { shown, first, foot } = usePages(sorted);
+  if (!canView) return <NoAccess page="IQC" />;
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineBadgeCheck} title="IQC">
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineBadgeCheck} title="Incoming Quality Check" count={needing.length} />
+      <HeadTools>
         <div className="uz-section" role="tablist" aria-label="Section">
           <button type="button" role="tab" aria-selected={tab === 'pending'} onClick={() => setTab('pending')}>Pending <span className="num">{pending.length}</span></button>
-          <button type="button" role="tab" aria-selected={tab === 'done'} onClick={() => setTab('done')}>Inspected</button>
+          <button type="button" role="tab" aria-selected={tab === 'done'} onClick={() => setTab('done')}>Inspected <span className="num">{needing.length - pending.length}</span></button>
         </div>
-      </InvHero>
-      <section className="ux-card">
-        {grns.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table">
-              <thead><tr><th>Received</th><th>GRN no.</th><th>Type</th><th>Supplier</th><th>Invoice</th><th className="r">Items to inspect</th><th>Status</th><th>Inspected</th><th aria-label="Actions" /></tr></thead>
-              <tbody>
-                {shown.map(grn => (
-                  <tr key={grn.id} className="cursor-pointer" onClick={() => setOpen(grn)}>
-                    <td className="st-dim">{when(grn.createdAt)}</td>
-                    <td className="num"><b>{grn.code}</b></td>
-                    <td>{GRN_TYPE_LABEL[grn.data.type]}</td>
-                    <td>{vendors.name(grn.data.vendorId)}</td>
-                    <td className="st-dim">{grn.data.invoiceNo ?? '—'}</td>
-                    <td className="r num">{grn.data.lines.filter(line => line.inspect).length}</td>
-                    <td><Tag tone={grn.data.iqc}>{IQC_STATUS_LABEL[grn.data.iqc]}</Tag></td>
-                    <td className="st-dim">{grn.data.iqcAt ? `${when(grn.data.iqcAt)} · ${grn.data.iqcBy}` : '—'}</td>
-                    <td>{grn.data.iqc === 'pending' && canInspect && <button type="button" className="st-count"><HiOutlineBadgeCheck aria-hidden="true" />Inspect</button>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {shown.length === 0 && <p className="st-empty">{tab === 'pending' ? 'Nothing waiting for inspection.' : 'No inspections yet.'}</p>}
-          </div>
-        )}
-      </section>
+        <Search value={search} onChange={setSearch} hint="Search by GRN No., Supplier, Invoice or PO" />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Pending" tone="hold" value={pending.length} foot="Awaiting inspection" icon={HiOutlineClock} />
+        <Kpi label="Approved" tone="ok" value={count('approved')} foot="Everything passed" icon={HiOutlineCheckCircle} />
+        <Kpi label="Partially approved" value={count('partial')} foot="Some rejected" icon={HiOutlineAdjustments} />
+        <Kpi label="Rejected" tone="warn" value={count('rejected')} foot="Nothing passed" icon={HiOutlineBan} />
+      </dl>
+      <ListCard loading={grns.isLoading} error={grns.error} icon={HiOutlineBadgeCheck} count={sorted.length} total={listed.length} empty={tab === 'pending' ? 'Nothing waiting for inspection' : 'No inspections yet'} hint="Goods come here from Material Inward when the item needs a quality check." foot={foot} onClear={() => setSearch('')}>
+        <thead><tr>{mTh('#', 'right m-fit')}{th('at', 'Received At')}{th('code', 'GRN No.')}{th('type', 'GRN Type')}{th('invoice', 'Invoice')}{th('vendor', 'Supplier')}{th('po', 'PO No.')}{th('items', 'Items to Inspect', 'right rg-blue')}{th('status', 'Status')}{tab === 'done' && th('done', 'Inspected')}<th className="m-actions"><span className="m-th">{tab === 'pending' ? 'Action' : 'PDF'}</span></th></tr></thead>
+        <tbody>{shown.map((grn, i) => (
+          <tr key={grn.id} style={rowAt(i)} className="cursor-pointer" onClick={event => { if (!inner(event)) setOpen(grn); }}>
+            <td className="right num">{first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(grn.createdAt)}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => setOpen(grn)}>{grn.code}</button></td><td>{GRN_TYPE_LABEL[grn.data.type]}</td><td>{grn.data.invoiceNo ?? '—'}</td><td className="wrap">{vendors.name(grn.data.vendorId)}</td><td className="num whitespace-nowrap">{grn.data.poNo ?? '—'}</td>
+            <td className="right num rg-blue">{grn.data.lines.filter(line => line.inspect).length}</td><td className="whitespace-nowrap"><Tag tone={grn.data.iqc}>{IQC_STATUS_LABEL[grn.data.iqc]}</Tag></td>
+            {tab === 'done' ? <><td className="st-dim whitespace-nowrap">{grn.data.iqcAt ? stampLines(grn.data.iqcAt) : '—'}</td><PrintCell code={grn.code} onClick={() => setPrinting(grn)} /></>
+              : <td className="m-actions"><button type="button" className="ux-tool cpo-plan" aria-label={`Inspect ${grn.code}`} onClick={() => setOpen(grn)}><HiOutlineBadgeCheck aria-hidden="true" />{canInspect ? 'Inspect' : 'View'}</button></td>}
+          </tr>
+        ))}</tbody>
+      </ListCard>
+      {printing && <GrnSheet grn={printing} onClose={() => setPrinting(null)} />}
       {open && (open.data.iqc === 'pending' && canInspect
         ? <InspectDialog grn={open} vendor={vendors.name(open.data.vendorId)} byId={byId} onClose={() => setOpen(null)} />
         : <GrnView grn={open} vendor={vendors.name(open.data.vendorId)} byId={byId} onClose={() => setOpen(null)} />)}
@@ -440,47 +448,37 @@ export function ExcessPage() {
     }
     return [...sums.values()].sort((a, b) => b.last.localeCompare(a.last));
   }, [grns.data]);
+  const [search, setSearch] = useKept('search', '');
+  const found = rows.filter(row => (!vendorId || row.vendorId === vendorId) && has(search, vendors.name(row.vendorId), byId.get(row.itemId)?.code, nameOf(byId.get(row.itemId)), row.refs.join(' ')));
+  const { sorted, th } = useSort(found, { vendor: row => vendors.name(row.vendorId), code: row => byId.get(row.itemId)?.code ?? '', item: row => nameOf(byId.get(row.itemId)), qty: row => row.qty, last: row => row.last });
+  const { shown, first, foot } = usePages(sorted);
   if (!canView) return <NoAccess page="Vendor excess" />;
-  const shown = rows.filter(row => !vendorId || row.vendorId === vendorId);
   const vendorOptions = [...new Set(rows.map(row => row.vendorId))].map(id => ({ value: id, label: vendors.name(id) }));
   const exportExcel = () => saveWorkbook(`Meltek_vendor_excess_${today()}.xlsx`, [{
     name: 'Vendor excess',
     columns: [{ header: 'Vendor', width: 30 }, { header: 'Item code', width: 12 }, { header: 'Item', width: 36 }, { header: 'Excess qty', kind: 'number', width: 12 }, { header: 'UOM', width: 8 }, { header: 'GRNs', width: 30 }, { header: 'Last updated', width: 20 }],
-    rows: shown.map(row => { const item = byId.get(row.itemId); return [vendors.name(row.vendorId), item?.code ?? '', nameOf(item), row.qty, item ? uomOf(item) : '', row.refs.join(', '), when(row.last)]; }),
+    rows: sorted.map(row => { const item = byId.get(row.itemId); return [vendors.name(row.vendorId), item?.code ?? '', nameOf(item), row.qty, item ? uomOf(item) : '', row.refs.join(', '), when(row.last)]; }),
   }]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineTrendingUp} title="Vendor excess" />
-      <section className="ux-card">
-        <HeadTools>
-          <div className="min-w-[260px]"><SearchSelect label="Vendor" value={vendorId} options={vendorOptions} onChange={setVendorId} /></div>
-          {vendorId && <Button size="sm" variant="ghost" onClick={() => setVendorId('')}>All vendors</Button>}
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
-        </HeadTools>
-        {grns.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table">
-              <thead><tr><th>Vendor</th><th>Item</th><th className="r">Total excess</th><th>GRNs</th><th>Last updated</th></tr></thead>
-              <tbody>
-                {shown.map(row => {
-                  const item = byId.get(row.itemId);
-                  return (
-                    <tr key={`${row.vendorId}|${row.itemId}`}>
-                      <td>{vendors.name(row.vendorId)}</td>
-                      <td><span className="st-item"><b>{nameOf(item)}</b><small>{item?.code}</small></span></td>
-                      <td className="r num st-held">{fmt(row.qty)} <small className="st-dim">{item ? uomOf(item) : ''}</small></td>
-                      <td className="st-dim">{row.refs.join(', ')}</td>
-                      <td className="st-dim">{when(row.last)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {shown.length === 0 && <p className="st-empty">No excess received. Enter the ordered quantity on a GRN to track it.</p>}
-          </div>
-        )}
-      </section>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineTrendingUp} title="Vendor Excess" count={rows.length} />
+      <HeadTools>
+        <Search value={search} onChange={setSearch} hint="Search by Vendor, Item Code, Item Name or GRN" />
+        <select className="st-in" style={{ width: 'auto', maxWidth: 260 }} aria-label="Vendor" value={vendorId} onChange={event => setVendorId(event.target.value)}><option value="">All Vendors</option>{vendorOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+        <Excel onClick={exportExcel} disabled={!sorted.length} />
+      </HeadTools>
+      <ListCard loading={grns.isLoading} error={grns.error} icon={HiOutlineTrendingUp} count={sorted.length} total={rows.length} empty="No excess received" hint="When a vendor sends more than was ordered, the extra shows here." foot={foot} onClear={() => { setSearch(''); setVendorId(''); }}>
+        <thead><tr>{mTh('#', 'right m-fit')}{th('vendor', 'Vendor')}{th('code', 'Item Code')}{th('item', 'Item Name')}{th('qty', 'Total Excess Qty', 'right rg-amber')}{mTh('UOM')}{mTh('GRNs')}{th('last', 'Last Updated')}</tr></thead>
+        <tbody>{shown.map((row, i) => {
+          const item = byId.get(row.itemId);
+          return (
+            <tr key={`${row.vendorId}|${row.itemId}`} style={rowAt(i)}>
+              <td className="right num">{first + i + 1}</td><td className="wrap">{vendors.name(row.vendorId)}</td><td className="num whitespace-nowrap"><b>{item?.code ?? '—'}</b></td><td className="wrap">{nameOf(item)}</td><td className="right num rg-amber"><b>{fmt(row.qty)}</b></td><td>{item ? uomOf(item) : ''}</td><td className="wrap num">{row.refs.join(', ')}</td><td className="st-dim whitespace-nowrap">{stampLines(row.last)}</td>
+            </tr>
+          );
+        })}</tbody>
+      </ListCard>
     </div>
   );
 }

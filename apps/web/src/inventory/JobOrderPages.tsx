@@ -1,21 +1,24 @@
-import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  HiOutlineBan, HiOutlineCheckCircle, HiOutlineClipboardCheck, HiOutlineClipboardList, HiOutlineClock, HiOutlineCog, HiOutlineDocumentAdd, HiOutlineDocumentText, HiOutlineDownload,
-  HiOutlineExclamation, HiOutlinePause, HiOutlinePlus, HiOutlineSearch, HiOutlineTruck, HiOutlineUserGroup,
+  HiCheckCircle, HiOutlineBan, HiOutlineCheckCircle, HiOutlineClipboardCheck, HiOutlineClipboardList, HiOutlineClock, HiOutlineCog, HiOutlineDocumentAdd,
+  HiOutlineExclamation, HiOutlineOfficeBuilding, HiOutlinePause, HiOutlinePlus, HiOutlineTruck, HiOutlineUserGroup, HiX,
 } from 'react-icons/hi';
 import type { IconType } from 'react-icons';
-import { JOB_ORDER_TYPES, JOB_ORDER_TYPE_LABEL, PLAN_STATUSES, PLAN_STATUS_LABEL, batchFigures, planOutput, round, type InventoryDoc, type JobOrderType, type PlanData, type PlanStatus, type ProductionBatch } from '@meltek/schema';
+import { JOB_ORDER_TYPES, PLAN_STATUSES, PLAN_STATUS_LABEL, batchFigures, planOutput, round, type InventoryDoc, type JobOrderType, type MasterRecord, type PlanData, type PlanStatus, type ProductionBatch } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
 import { DateInput } from '../shared/DateInput';
-import { Pager } from '../shared/Pager';
-import { Button, Callout, Skeleton } from '../shared/primitives';
+import { addDays } from '../shared/dates';
+import { duration, ease } from '../shared/motion';
+import { Button, Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { JobOrderSheet } from './JobOrderSheet';
+import { Excel, ListCard, PrintCell, Search, has, inner, row, usePages } from './List';
 import { ProduceDialog } from './ProductionBatches';
 import { useProduction } from './ProductionListPage';
 import { DocDialog, HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, fmt, mTh, nameOf, stamp, stampLines, text, today, uomOf, useSort, useVendors } from './common';
@@ -27,53 +30,6 @@ const startOf = ({ data }: Plan) => data.jobOrder?.startDate ?? data.startDate;
 const dueOf = ({ data }: Plan) => data.jobOrder?.dueDate ?? data.dueDate;
 /** The day of a moment on this computer's calendar, to compare with a chosen date. */
 const localDay = (at: string) => new Date(at).toLocaleDateString('en-CA');
-const has = (needle: string, ...parts: unknown[]) => { const all = parts.map(text).join(' ').toLowerCase(); return needle.toLowerCase().split(/\s+/).filter(Boolean).every(word => all.includes(word)); };
-const row = (i: number) => ({ '--i': Math.min(i, 14) }) as CSSProperties;
-/** True when a click on a row was meant for something inside it, or was selecting text. */
-const inner = (event: MouseEvent) => !!(event.target as Element).closest('a, button, input') || !!window.getSelection()?.toString();
-
-function usePages<T>(rows: T[]) {
-  const [size, setSize] = useKept('rows', 50);
-  const [page, setPage] = useState(0);
-  const pages = Math.max(1, Math.ceil(rows.length / size));
-  const current = Math.min(page, pages - 1);
-  const first = current * size;
-  const foot = rows.length > 0 && (
-    <div className="master-foot"><span>Showing <strong className="num">{first + 1}–{Math.min(first + size, rows.length)}</strong> of <strong className="num">{rows.length}</strong></span>
-      <Pager current={current} pages={pages} size={size} onPage={setPage} onSize={next => { setSize(next); setPage(0); }} /></div>
-  );
-  return { shown: rows.slice(first, first + size), first, foot };
-}
-
-const Search = ({ value, hint, onChange }: { value: string; hint: string; onChange: (value: string) => void }) => (
-  <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder={hint} aria-label={hint} value={value} onChange={event => onChange(event.target.value)} /></label>
-);
-const Excel = ({ onClick, disabled }: { onClick: () => void; disabled: boolean }) => (
-  <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={onClick} disabled={disabled}><HiOutlineDownload aria-hidden="true" /></button>
-);
-
-/** The table's card: loading, failed and empty states, then the table and its page numbers. */
-function ListCard({ loading, error, icon: Icon, count, total, empty, hint, onClear, foot, children }: {
-  loading: boolean; error: unknown; icon: IconType; count: number; total: number; empty: string; hint: string; onClear: () => void; foot: ReactNode; children: ReactNode;
-}) {
-  return (
-    <section className="master-card cpo-card">
-      {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : error ? <div className="p-5"><Callout tone="warn" title="The list did not load">{errorText(error)}</Callout></div> : <>
-        <div className="master-scroll m-grid">
-          {count > 0 ? <table className="m-table cpo-dense rg-table">{children}</table> : (
-            <div className="master-empty cpo-empty">
-              <span className="master-icon"><Icon aria-hidden="true" /></span>
-              <strong>{total ? 'Nothing matches these filters' : empty}</strong><span>{total ? 'Clear the search and filters to see everything.' : hint}</span>
-              {total > 0 && <button type="button" className="m-btn" onClick={onClear}>Clear filters</button>}
-            </div>
-          )}
-        </div>
-        {foot}
-      </>}
-    </section>
-  );
-}
-
 /* ─────────── Job Order: plans still waiting for one ─────────── */
 
 export function JobOrderPage() {
@@ -103,7 +59,7 @@ export function JobOrderPage() {
       {raised.length > 0 && <Callout tone="info" title={raised.length === 1 ? `${raised[0]} is raised` : `${raised[0]} to ${raised.at(-1)} are raised`}>The material can be issued now. See it in the <Link to="/production/job-register" className="underline">Job Work Register</Link>.</Callout>}
       <ListCard loading={loading} error={plans.error} icon={HiOutlineDocumentAdd} count={found.length} total={all.length} empty="Every plan has its job order" hint="Plan an order line in CPO Pendency and it waits here for its job order." onClear={() => setSearch('')} foot={foot}>
         <thead><tr>
-          {canRaise && <th><input type="checkbox" aria-label="Tick every line" checked={allOn} onChange={() => setTicked(allOn ? ticked.filter(id => !found.some(plan => plan.id === id)) : [...new Set([...ticked, ...found.map(plan => plan.id)])])} /></th>}
+          {canRaise && <th className="m-fit"><span className="m-th"><input type="checkbox" aria-label="Tick every line" checked={allOn} onChange={() => setTicked(allOn ? ticked.filter(id => !found.some(plan => plan.id === id)) : [...new Set([...ticked, ...found.map(plan => plan.id)])])} /></span></th>}
           {mTh('S. No.', 'right m-fit')}{th('code', 'Production ID')}{th('por', 'PO Number')}{th('sku', 'SKU Code')}{th('customer', 'Customer Name')}{th('item', 'Item Name')}{mTh('Description')}{mTh('HSN/SAC')}{mTh('Type')}{mTh('UOM')}{th('qty', 'Qty', 'right rg-blue')}{th('due', 'Exp. Del. Date')}
         </tr></thead>
         <tbody>{shown.map((plan, i) => {
@@ -120,15 +76,20 @@ export function JobOrderPage() {
           );
         })}</tbody>
       </ListCard>
-      {raising && <RaiseDialog plans={picked} label={plan => { const item = byId.get(plan.data.itemId); return `${item?.code ?? ''} · ${nameOf(item)}`; }} unit={plan => { const item = byId.get(plan.data.itemId); return item ? uomOf(item) : ''; }}
-        onClose={() => setRaising(false)} onSaved={codes => { setRaising(false); setTicked([]); setRaised(codes); }} />}
+      {raising && <RaiseDialog plans={picked} itemOf={plan => byId.get(plan.data.itemId)} onRemove={toggle} onClose={() => setRaising(false)} onSaved={codes => { setRaising(false); setTicked([]); setRaised(codes); }} />}
     </div>
   );
 }
 
-function RaiseDialog({ plans, label, unit, onClose, onSaved }: { plans: Plan[]; label: (plan: Plan) => string; unit: (plan: Plan) => string; onClose: () => void; onSaved: (codes: string[]) => void }) {
+const MAKERS: Record<JobOrderType, { icon: IconType; title: string; hint: string }> = {
+  inhouse: { icon: HiOutlineOfficeBuilding, title: 'In-house', hint: 'Made in our own factory' },
+  jobwork: { icon: HiOutlineUserGroup, title: 'Job work', hint: 'Given outside to a vendor' },
+};
+
+function RaiseDialog({ plans, itemOf, onRemove, onClose, onSaved }: { plans: Plan[]; itemOf: (plan: Plan) => MasterRecord | undefined; onRemove: (id: string) => void; onClose: () => void; onSaved: (codes: string[]) => void }) {
   const qc = useQueryClient();
   const vendors = useVendors();
+  const reduce = !!useReducedMotion();
   const [type, setType] = useState<JobOrderType>('inhouse');
   const [vendorId, setVendorId] = useState('');
   const [startDate, setStartDate] = useState(today());
@@ -137,21 +98,62 @@ function RaiseDialog({ plans, label, unit, onClose, onSaved }: { plans: Plan[]; 
     mutationFn: () => api.raiseJobOrders({ planIds: plans.map(plan => plan.id), type, vendorId: type === 'jobwork' ? vendorId : null, startDate: startDate || null, dueDate: dueDate || null }),
     onSuccess: saved => { void qc.invalidateQueries({ queryKey: ['production'] }); void qc.invalidateQueries({ queryKey: ['stock'] }); onSaved(saved.map(plan => plan.data.jobOrder!.code)); },
   });
+  const from = startDate || today();
+  const days = dueDate ? Math.round((Date.parse(dueDate) - Date.parse(from)) / 86400000) : null;
+  const wrong = !!startDate && !!dueDate && dueDate < startDate;
+  const unitOf = (plan: Plan) => { const item = itemOf(plan); return item ? uomOf(item) : ''; };
+  const totals = [...new Set(plans.map(unitOf))].map(unit => `${fmt(round(plans.filter(plan => unitOf(plan) === unit).reduce((sum, plan) => sum + plan.data.qty, 0)))} ${unit}`).join(' + ');
+  const need = type === 'jobwork' && !vendorId ? 'Choose the vendor to continue.' : wrong ? 'The delivery date is before the start date.' : null;
   return (
-    <DocDialog icon={HiOutlineDocumentAdd} title="Raise Job Order" sub={plans.length === 1 ? 'The job order number is given when you save.' : `${plans.length} job orders, one for each line. Their numbers are given when you save.`} onClose={onClose}>
-      <div className="st-grid">
-        <div className="ux-field"><span>Manufacturing type</span><div className="uz-section" role="group" aria-label="Manufacturing type">{JOB_ORDER_TYPES.map(key => <button key={key} type="button" aria-pressed={type === key} aria-selected={type === key} onClick={() => setType(key)}>{JOB_ORDER_TYPE_LABEL[key]}</button>)}</div></div>
-        {type === 'jobwork' && <div className="ux-field"><span>Vendor (job worker)<em className="text-[var(--brand)]"> *</em></span><SearchSelect label="Job worker" value={vendorId} options={vendors.list.map(vendor => ({ value: vendor.id, label: `${vendor.code ?? ''} — ${text(vendor.data.name)}` }))} onChange={setVendorId} /></div>}
-        <div className="ux-field"><span>Start date</span><DateInput label="Start date" value={startDate} onChange={setStartDate} /></div>
-        <div className="ux-field"><span>Exp. del. date</span><DateInput label="Expected delivery date" value={dueDate} min={startDate || undefined} onChange={setDueDate} /><small className="st-dim">Left empty, each plan keeps its own date.</small></div>
+    <DocDialog icon={HiOutlineDocumentAdd} title="Raise Job Order" sub={plans.length === 1 ? 'The job order number is given when you save.' : 'One job order for each line. The numbers are given when you save.'} onClose={onClose}>
+      <div className="jo-form">
+        <section className="jo-step">
+          <h4><i>1</i>Who makes it?</h4>
+          <div className="jo-makers" role="radiogroup" aria-label="Manufacturing type">{JOB_ORDER_TYPES.map(key => {
+            const { icon: Icon, title, hint } = MAKERS[key];
+            return (
+              <label key={key} className="jo-maker" data-on={type === key || undefined}>
+                <input type="radio" name="jo-type" className="sr-only" checked={type === key} onChange={() => setType(key)} />
+                <span className="jo-maker-icon"><Icon aria-hidden="true" /></span><span><b>{title}</b><small>{hint}</small></span><HiCheckCircle className="jo-tick" aria-hidden="true" />
+              </label>
+            );
+          })}</div>
+          {type === 'jobwork' && <div className="ux-field jo-vendor"><span>Vendor (job worker)<em className="text-[var(--brand)]"> *</em></span><SearchSelect label="Job worker" value={vendorId} options={vendors.list.map(vendor => ({ value: vendor.id, label: `${vendor.code ?? ''} — ${text(vendor.data.name)}` }))} onChange={setVendorId} /></div>}
+        </section>
+        <section className="jo-step">
+          <h4><i>2</i>When?</h4>
+          <div className="jo-dates">
+            <div className="ux-field"><span>Start date</span><DateInput label="Start date" value={startDate} onChange={setStartDate} /></div>
+            <span className="jo-days num" data-wrong={wrong || undefined}>{days === null ? '→' : `${days} day${Math.abs(days) === 1 ? '' : 's'}`}</span>
+            <div className="ux-field"><span>Exp. del. date</span><DateInput label="Expected delivery date" value={dueDate} min={startDate || undefined} onChange={setDueDate} /></div>
+          </div>
+          <div className="jo-quick" role="group" aria-label="Quick delivery dates">
+            <button type="button" aria-pressed={!dueDate} onClick={() => setDueDate('')}>{plans.length === 1 ? "Plan's own date" : "Each plan's own date"}</button>
+            {[7, 15, 30].map(count => <button key={count} type="button" aria-pressed={days === count} onClick={() => setDueDate(addDays(from, count))}>{count} days</button>)}
+          </div>
+        </section>
+        <section className="jo-step jo-wide">
+          <h4><i>3</i>Check the lines<span className="m-count">{plans.length}</span></h4>
+          <ul className="jo-lines"><AnimatePresence initial={false}>{plans.map(plan => {
+            const item = itemOf(plan); const due = dueDate || plan.data.dueDate; const early = !!due && !!startDate && due < startDate;
+            return (
+              <motion.li key={plan.id} layout={!reduce} exit={reduce ? { opacity: 0 } : { opacity: 0, x: 24 }} transition={{ duration: duration.base, ease: ease.out }}>
+                <span className="m-code">{plan.code}</span>
+                <span className="jo-item"><b title={nameOf(item)}>{nameOf(item)}</b><small>{item?.code} · {plan.data.itemKind.toUpperCase()}</small></span>
+                <span className="jo-qty num"><b>{fmt(plan.data.qty)}</b> {unitOf(plan)}</span>
+                <span className="jo-due" data-wrong={early || undefined}><small>{early ? 'Before the start' : dueDate ? 'New delivery date' : 'Delivery date'}</small><span key={due} className="num">{day(due)}</span></span>
+                {plans.length > 1 && <button type="button" className="m-icon-btn danger" title="Leave this line out" aria-label={`Leave out ${plan.code}`} onClick={() => onRemove(plan.id)}><HiX aria-hidden="true" /></button>}
+              </motion.li>
+            );
+          })}</AnimatePresence></ul>
+        </section>
       </div>
-      <div className="ux-card overflow-x-auto"><table className="ux-table st-table st-lines">
-        <thead><tr><th>Production ID</th><th>Item</th><th className="r">Qty</th><th>Plan's exp. del. date</th></tr></thead>
-        <tbody>{plans.map(plan => <tr key={plan.id}><td className="num"><b>{plan.code}</b></td><td>{label(plan)}</td><td className="r num">{fmt(plan.data.qty)} {unit(plan)}</td><td>{day(plan.data.dueDate)}</td></tr>)}</tbody>
-      </table></div>
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}
-      <div className="st-actions"><Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={(type === 'jobwork' && !vendorId) || (!!startDate && !!dueDate && dueDate < startDate) || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : plans.length === 1 ? 'Raise job order' : `Raise ${plans.length} job orders`}</Button></div>
+      <footer className="jo-foot">
+        <p aria-live="polite" data-wrong={need ? true : undefined}>{need ?? <><b>{plans.length} job order{plans.length === 1 ? '' : 's'}</b> · {totals} · {type === 'jobwork' ? vendors.name(vendorId) : 'In-house'}</>}</p>
+        <Button variant="ghost" onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={!!need || save.isPending} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : plans.length === 1 ? 'Raise job order' : `Raise ${plans.length} job orders`}</Button>
+      </footer>
     </DocDialog>
   );
 }
@@ -234,7 +236,7 @@ export function JobRegisterPage() {
               <td className="whitespace-nowrap">{made(plan)}</td><td className="wrap">{maker(plan)}</td><td className="whitespace-nowrap">{day(startOf(plan))}</td>
               <td className="whitespace-nowrap">{day(dueOf(plan))}{late(plan) && <small className="cpo-due late">Overdue</small>}</td><td className="whitespace-nowrap">{day(plan.data.completedAt)}</td>
               <td className="whitespace-nowrap"><Tag tone={TONE[plan.data.status]}>{PLAN_STATUS_LABEL[plan.data.status]}</Tag></td><td className="st-dim wrap">{job.by}</td>
-              <td className="m-actions"><button type="button" className="m-icon-btn" title="Print or save the job order" aria-label={`Print ${job.code}`} onClick={() => setPrinting(plan)}><HiOutlineDocumentText aria-hidden="true" /></button></td>
+              <PrintCell code={job.code} onClick={() => setPrinting(plan)} />
             </tr>
           );
         })}</tbody>

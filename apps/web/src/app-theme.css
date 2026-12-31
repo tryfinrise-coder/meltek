@@ -877,15 +877,18 @@ button.ux-lvl:hover {transform:translateY(-1px);box-shadow:0 2px 6px #0000001a;}
 th.r .st-sort {flex-direction:row-reverse;}
 .inv-tools {flex:1;display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap;}
 .inv-tools:empty {display:none;}
-.inv-tools .ux-search {flex:1 1 260px;max-width:520px;}
+.inv-tools .ux-search {flex:1 1 200px;max-width:520px;}
 .inv-tools .ux-add {margin-left:auto;}
+.inv-tools > select.st-in {flex:none;max-width:170px;}
 .inv-tools .m-btn {min-height:34px;}
 .inv-head .inv-tools:not(:empty) + .spacer {display:none;}
 @media (max-width:640px) {
   .inv-tools:not(:empty) {flex:1 1 100%;}
-  .inv-tools .uz-section {max-width:100%;overflow-x:auto;}
+  .inv-tools .uz-section {max-width:100%;overflow:auto hidden;}
   .inv-tools .uz-section > * {flex:none;white-space:nowrap;}
 }
+/* .ux-card clips its content; a wide table in one still has to scroll sideways. */
+.ux-card.overflow-x-auto {overflow-x:auto;}
 /* Export buttons are green everywhere */
 .ux-export,.ux-tool.ux-export,.m-tool.ux-export {background:#16a34a;border-color:#16a34a;color:#fff;}
 .ux-export svg {color:#fff;}
@@ -1040,3 +1043,5 @@ th.r .st-sort {flex-direction:row-reverse;}
 .cal footer button:not(:disabled):hover {background:var(--brand-wash);color:var(--brand);}
 .cal footer .cal-clear {margin-left:auto;background:none;color:var(--text-2);}
 @media (prefers-reduced-motion:reduce) {.cal:popover-open,.cal .cal-grid {animation:none;}}
+/* A window's coloured header follows its rounded corners. */
+div:has(> .ux-dlg-head) { border-radius: 20px; overflow: clip; }

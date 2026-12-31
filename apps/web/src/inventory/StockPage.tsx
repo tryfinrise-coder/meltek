@@ -17,6 +17,7 @@ import { dayText, momentDay, todayIso } from '../shared/dates';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { usePermission } from '../auth/session';
 import { DocDialog, HeadTools, InvHero, Kpi, QtyInput, ReconTabs, useSort, day, errorText, fmt, mTh, money, nameOf, stampLines, text, uomOf, useItems, when } from './common';
+import { Excel, ListCard, Search, has, inner, row as rowAt, usePages } from './List';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
@@ -63,8 +64,9 @@ export function ReconPage() {
   const [ledgerFor, setLedgerFor] = useState<MasterRecord | null>(null);
   if (!canView) return noStock;
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineClipboardCheck} title="Stock Reconciliation"><ReconTabs current={section} onSection={setSection} /></InvHero>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineClipboardCheck} title="Stock Reconciliation" />
+      <HeadTools><ReconTabs current={section} onSection={setSection} /></HeadTools>
       {section === 'count' && (canAdjust
         ? <CountForm items={items} rows={rows} itemId={countFor} onItem={setCountFor} />
         : <Callout tone="info" title="Counting needs the Edit tick on Stock">Ask an administrator to tick Edit for Stock under Users.</Callout>)}
@@ -492,53 +494,46 @@ function History({ byId, onOpen }: { byId: Map<string, MasterRecord>; onOpen: (i
     return [...byRef.entries()].map(([ref, list]) => ({ ref, list, first: list[0]! })).filter(count => byId.has(count.first.itemId));
   }, [moves.data, byId]);
 
+  const [search, setSearch] = useKept('search', '');
+  const found = counts.filter(({ ref, first }) => { const item = byId.get(first.itemId); return has(search, ref, item?.code, nameOf(item), first.note, first.actor); });
+  const { sorted, th } = useSort(found, { ref: entry => entry.ref, code: entry => byId.get(entry.first.itemId)?.code ?? '', item: entry => nameOf(byId.get(entry.first.itemId)), type: entry => entry.first.type, at: entry => entry.first.at });
+  const { shown, first: start, foot } = usePages(sorted);
+
   const exportExcel = () => saveWorkbook(`Meltek_stock_counts_${new Date().toISOString().slice(0, 10)}.xlsx`, [{
     name: 'Counts', freezeColumns: 1,
     columns: [{ header: 'Count no.', width: 12 }, { header: 'Item code', width: 12 }, { header: 'Item', width: 40 }, { header: 'Type', width: 10 },
       ...COUNT_BUCKETS.map(bucket => ({ header: `${STOCK_BUCKET_LABEL[bucket]} change`, kind: 'number' as const, width: 14 })),
       { header: 'Remarks', width: 30 }, { header: 'Date', width: 20 }, { header: 'By', width: 26 }],
-    rows: counts.map(({ ref, list, first }) => {
+    rows: sorted.map(({ ref, list, first }) => {
       const item = byId.get(first.itemId)!;
       return [ref, item.code ?? '', nameOf(item), first.type === 'opening' ? 'Opening' : 'Count',
         ...COUNT_BUCKETS.map(bucket => list.find(move => move.bucket === bucket)?.qty ?? ''), first.note ?? '', when(first.at), first.actor];
     }),
   }]);
 
-  return (
-    <section className="ux-card">
-      <div className="ux-toolbar">
-        <b className="st-title">Stock counts <span className="num">{counts.length}</span></b>
-        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!counts.length}><HiOutlineDownload aria-hidden="true" /></button>
-      </div>
-      {moves.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-        <div className="overflow-x-auto">
-          <table className="ux-table st-table">
-            <thead><tr><th>Count no.</th><th>Item</th><th>Type</th>{COUNT_BUCKETS.map(bucket => <th key={bucket} className="r">{STOCK_BUCKET_LABEL[bucket]}</th>)}<th>Remarks</th><th>Date</th><th>By</th></tr></thead>
-            <tbody>
-              {counts.map(({ ref, list, first }) => {
-                const item = byId.get(first.itemId)!;
-                return (
-                  <tr key={ref} className="cursor-pointer" onClick={() => onOpen(item)}>
-                    <td className="num"><b>{ref}</b></td>
-                    <td><span className="st-item"><b>{nameOf(item)}</b><small>{item.code}</small></span></td>
-                    <td><span className={`st-tag ${first.type}`}>{first.type === 'opening' ? 'Opening' : 'Count'}</span></td>
-                    {COUNT_BUCKETS.map(bucket => {
-                      const qty = list.find(move => move.bucket === bucket)?.qty;
-                      return <td key={bucket} className={`r num ${qty ? (qty > 0 ? 'st-pos' : 'st-neg') : 'st-zero'}`}>{qty ? `${qty > 0 ? '+' : ''}${fmt(qty)}` : '—'}</td>;
-                    })}
-                    <td className="st-dim">{first.note || '—'}</td>
-                    <td className="st-dim">{when(first.at)}</td>
-                    <td className="st-dim">{first.actor}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {counts.length === 0 && <p className="st-empty">No stock counts yet. Use Count stock to enter opening stock.</p>}
-        </div>
-      )}
-    </section>
-  );
+  const tone: Record<CountBucket, string> = { physical: 'rg-green', damaged: 'rg-amber', lost: 'rg-orange', rejected: 'rg-red' };
+  return <>
+    <HeadTools>
+      <Search value={search} onChange={setSearch} hint="Search by Count No., SKU, Item, Remarks or Person" />
+      <Excel onClick={exportExcel} disabled={!sorted.length} />
+    </HeadTools>
+    <ListCard loading={moves.isLoading} error={moves.error} icon={HiOutlineClipboardCheck} count={sorted.length} total={counts.length} empty="No stock counts yet" hint="Count an item under New Reconciliation to enter its opening stock." foot={foot} onClear={() => setSearch('')}>
+      <thead><tr>{mTh('#', 'right m-fit')}{th('ref', 'Count No.')}{th('code', 'SKU Code')}{th('item', 'Item Name')}{th('type', 'Recon. Type')}{COUNT_BUCKETS.map(bucket => mTh(STOCK_BUCKET_LABEL[bucket], `right ${tone[bucket]}`))}{mTh('Remarks')}{th('at', 'Date')}{mTh('By')}</tr></thead>
+      <tbody>{shown.map(({ ref, list, first }, i) => {
+        const item = byId.get(first.itemId)!;
+        return (
+          <tr key={ref} style={rowAt(i)} className="cursor-pointer" title="Open this item's ledger" onClick={event => { if (!inner(event)) onOpen(item); }}>
+            <td className="right num">{start + i + 1}</td><td className="num whitespace-nowrap"><b>{ref}</b></td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => onOpen(item)}>{item.code}</button></td><td className="wrap">{nameOf(item)}</td><td><span className={`st-tag ${first.type}`}>{first.type === 'opening' ? 'Opening' : 'Count'}</span></td>
+            {COUNT_BUCKETS.map(bucket => {
+              const qty = list.find(move => move.bucket === bucket)?.qty;
+              return <td key={bucket} className={`right num ${qty ? (qty > 0 ? 'st-pos' : 'st-neg') : 'st-zero'}`}>{qty ? `${qty > 0 ? '+' : ''}${fmt(qty)}` : '—'}</td>;
+            })}
+            <td className="wrap">{first.note || '—'}</td><td className="st-dim whitespace-nowrap">{stampLines(first.at)}</td><td className="st-dim wrap">{first.actor}</td>
+          </tr>
+        );
+      })}</tbody>
+    </ListCard>
+  </>;
 }
 
 /* ─────────── one item's ledger (the date-wise stock report) ─────────── */

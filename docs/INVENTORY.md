@@ -108,6 +108,15 @@ Numbering seen: GRN-MEL-#### · SRC-MEL-#### (return challan) · MI-2026-### (is
 
 ---
 
+## 1.12 Purchase menu (read 31 Dec 2026)
+
+- **Compilation**: #, SKU, Item, Description, Short Stk, Stk UOM, Pur. Qty, Pur UOM, Pack Qty, MOQ, Sugg. Qty (≥ MOQ), MIP Stock, Last Pur. Rate, Vendor, Last Del. Date, Total Price. Cards: Short stock, Total items, With vendor, Without vendor, Est. PO value.
+- **Draft PO**: #, Created At, Enquiry, Date, Vendor, Last Delivery Date, Total, PDF, Enquiry Status, Action. Cards: Total, Pending, Approved, Partial, Rejected.
+- **PO Management**: the same plus Purchase Order No and Status, no cards. Filters: All, Pending, Partially Approved, Approved, Rejected, Delivered, Short Closed, Closed, Cancelled.
+- **PO Pendency**: #, PO No, Supplier, SKU, Item, PO Qty, Inward Qty, Bal Qty, Rate, Received Amount, Pending Amount, Ex Delivery Date. Cards: Total results, PO qty, Bal qty, Received, Pending amount.
+
+Ours differs: no separate Date column (Created At has it) and no Pur. Qty column; Compilation also shows Physical and Allocated, and any vendor can be chosen when none is mapped.
+
 ## 2. How stock moves (one picture)
 
 ```
@@ -155,7 +164,8 @@ Stock buckets: Physical · In IQC · WIP · Damaged · Lost · Rejected — all 
 Defaults chosen for the open questions: negative stock allowed (shown red) · no per-company or per-location split · GRN with or without a PO · opening stock entered as a count.
 **Purchase** menu: Compilation (short items = physical + on order − allocated to open plans; tick, pick vendor, Raise PO — one PO per vendor) · Draft PO (approve or reject each line, edit rate) · PO management (all POs, short close) · PO pendency (approved lines still to come, delayed / on time).
 A GRN can pick an approved PO of the same supplier; the PO shows Delivered once every approved line is received. RM purchase→stock UOM uses the item's Base Qty.
-Not done yet: PDFs (GRN, return challan, issue slip, PO), correcting return challans and consumable indents.
+**Printed papers** (`inventory/Sheets.tsx`; our own layout, the old papers were not opened): PO (says DRAFT, REJECTED or CANCELLED when it is; rejected lines left out), GRN (quantities only), return challan (one per vendor, no value), material issue slip (one issue or everything issued so far), consumable issue slip. Each prints under the company saved on the document.
+Not done yet: correcting return challans and consumable indents.
 **Customer Order** menu: CPO Registration · CPO Pendency · Production List · Dispatch Order (DO-MEL-####: sends goods against an order line, never more than is left; physical stock goes down on the dispatch date and may go negative; an order with dispatches cannot be deleted or cut below what was sent; cancelling a dispatch puts its stock back and keeps the record; each dispatch prints a delivery challan; right `cpo.dispatch`). The same item can be on an order more than once (the form asks first): the second line is stored with `no: 2` and its key ends in `#2`, so deliveries, plans and allocations stay with their own line.
 **Stock Register** follows the old page: tabs All Stock · SFG Stock · FG Stock · Excess Qty with its columns, cards and MIP pop-up. The figures that no bucket holds (MIP, Allocated, Excess, Job work, Made to Stock, Opening) come from `GET /stock/register` (`registerFigures` in `register.ts`), over every company's plans and POs since stock is shared. `POST /stock/excess/return` (right `production.issue`) moves floor excess from WIP to Physical, oldest plan first. Ours beyond the old one: In QC and Location (tick them under Columns), the filter list, and a row opens the item's movements. Goods sent by a vendor beyond the PO stay on Vendor Excess.
 **Partial production and final quality check** (our addition; the old system only has a planned Insp. Date): a plan is made in batches (PRD-0007-1, -2…). Each batch uses its BOM share of the material on the floor, never more than was issued. The last batch closes the plan: leftover material is returned or booked as used, and a quantity not made goes back to pending.

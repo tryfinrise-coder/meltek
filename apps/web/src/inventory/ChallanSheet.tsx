@@ -4,8 +4,8 @@ import type { Table, Unit } from '../master/BomSheet';
 import { PaperSheet, infoRow, letterhead } from './PaperSheet';
 import { day, fmt, nameOf, text, uomOf } from './common';
 
-const amount = (value: number) => value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const joined = (parts: unknown[], by = ', ') => parts.map(text).filter(Boolean).join(by);
+export const amount = (value: number) => value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const joined = (parts: unknown[], by = ', ') => parts.map(text).filter(Boolean).join(by);
 
 /** One of a customer's delivery locations, written out as it prints on the challan. */
 export const locationText = (place: Record<string, unknown>) => joined([
@@ -18,7 +18,7 @@ export const registeredText = (customer: MasterRecord | undefined) => (customer 
 ], '\n') : 'Customer no longer exists');
 
 /** Name in bold on the first line, the rest below. */
-function Address({ value }: { value: string }) {
+export function Address({ value }: { value: string }) {
   const [name, ...rest] = value.split('\n');
   return <><b>{name}</b>{rest.map((line, i) => <div key={i}>{line}</div>)}</>;
 }

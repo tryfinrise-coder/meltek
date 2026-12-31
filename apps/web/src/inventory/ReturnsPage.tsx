@@ -1,16 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HiOutlineDownload, HiOutlinePlus, HiOutlineReply } from 'react-icons/hi';
+import { HiOutlineAdjustments, HiOutlineCheckCircle, HiOutlineClock, HiOutlinePlus, HiOutlinePrinter, HiOutlineReply, HiOutlineTrash } from 'react-icons/hi';
 import {
   CHALLAN_BUCKET, CHALLAN_STATUS_LABEL, CHALLAN_TYPES, CHALLAN_TYPE_LABEL, STOCK_BUCKET_LABEL, challanStatus, round,
-  type ChallanData, type ChallanType, type InventoryDoc, type MasterRecord,
+  type ChallanData, type ChallanStatus, type ChallanType, type InventoryDoc, type MasterRecord,
 } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
-import { Button, Callout, Skeleton } from '../shared/primitives';
-import { DocDialog, HeadTools, InvHero, ReconTabs, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, text, today, uomOf, useItems, useVendors, when } from './common';
+import { Button, Callout } from '../shared/primitives';
+import { useKept } from '../shared/useKept';
+import { Excel, ListCard, PrintCell, Search, has, inner, row as rowAt, usePages } from './List';
+import { ReturnChallanSheet } from './Sheets';
+import { DocDialog, HeadTools, InvHero, Kpi, ReconTabs, NoAccess, QtyInput, Tag, errorText, fmt, mTh, nameOf, stampLines, text, today, uomOf, useItems, useSort, useVendors, when } from './common';
 
 type Challan = InventoryDoc<ChallanData>;
 
@@ -33,56 +36,58 @@ export function ReturnsPage() {
     }
     return sums;
   }, [grns.data]);
-  if (!canView) return <NoAccess page="Return challan" />;
+  const [search, setSearch] = useKept('search', '');
+  const [status, setStatus] = useKept<ChallanStatus | ''>('status', '');
+  const [printing, setPrinting] = useState<{ challan: Challan; vendorId: string | null } | null>(null);
   const list = challans.data ?? [];
   const vendorsOf = (challan: Challan) => [...new Set(challan.data.lines.map(line => vendors.name(line.vendorId)))].join(', ');
   const statusOf = (challan: Challan) => challanStatus(challan.data, replaced.get(challan.id) ?? 0);
+  const qtyOf = (challan: Challan) => round(challan.data.lines.reduce((sum, line) => sum + line.qty, 0));
+  const vendorIds = (challan: Challan) => [...new Set(challan.data.lines.map(line => line.vendorId))];
+  // With several vendors the challan opens first, to choose whose copy to print.
+  const print = (challan: Challan) => { const ids = vendorIds(challan); if (ids.length === 1) setPrinting({ challan, vendorId: ids[0]! }); else setOpen(challan); };
+  const found = list.filter(challan => (!status || statusOf(challan) === status) && has(search, challan.code, vendorsOf(challan), challan.data.lines.map(line => `${byId.get(line.itemId)?.code} ${nameOf(byId.get(line.itemId))}`).join(' ')));
+  const { sorted, th } = useSort(found, { at: challan => challan.createdAt, code: challan => challan.code, type: challan => CHALLAN_TYPE_LABEL[challan.data.type], vendor: vendorsOf, items: challan => challan.data.lines.length, qty: qtyOf, status: challan => CHALLAN_STATUS_LABEL[statusOf(challan)] });
+  const { shown, first, foot } = usePages(sorted);
+  if (!canView) return <NoAccess page="Return challan" />;
+  const count = (key: ChallanStatus) => list.filter(challan => statusOf(challan) === key).length;
   const exportExcel = () => saveWorkbook(`Meltek_return_challans_${today()}.xlsx`, [{
     name: 'Return challans',
     columns: [{ header: 'Created at', width: 20 }, { header: 'Challan no.', width: 14 }, { header: 'Type', width: 24 }, { header: 'Vendor', width: 30 },
       { header: 'Item code', width: 12 }, { header: 'Item', width: 36 }, { header: 'Qty', kind: 'number', width: 10 }, { header: 'Status', width: 18 }],
-    rows: list.flatMap(challan => challan.data.lines.map(line => [when(challan.createdAt), challan.code, CHALLAN_TYPE_LABEL[challan.data.type], vendors.name(line.vendorId),
+    rows: sorted.flatMap(challan => challan.data.lines.map(line => [when(challan.createdAt), challan.code, CHALLAN_TYPE_LABEL[challan.data.type], vendors.name(line.vendorId),
       byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)), line.qty, CHALLAN_STATUS_LABEL[statusOf(challan)]])),
   }]);
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineReply} title="Return Challan" count={list.length}><ReconTabs current="returns" /></InvHero>
-      <section className="ux-card">
-        <HeadTools>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" /></button>
-          {canCreate && CHALLAN_TYPES.map(type => (
-            <Button key={type} variant={type === 'rejected' ? 'primary' : 'secondary'} onClick={() => setCreating(type)}>
-              <HiOutlinePlus className="mr-1.5 h-4 w-4" aria-hidden="true" />{type === 'rejected' ? 'Return rejected' : 'Scrap damaged'}
-            </Button>
-          ))}
-        </HeadTools>
-        {challans.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-          <div className="overflow-x-auto">
-            <table className="ux-table st-table">
-              <thead><tr><th>Created</th><th>Challan no.</th><th>Type</th><th>Vendor</th><th className="r">Items</th><th className="r">Qty</th><th>Status</th><th>By</th></tr></thead>
-              <tbody>
-                {list.map(challan => {
-                  const status = statusOf(challan);
-                  return (
-                    <tr key={challan.id} className="cursor-pointer" onClick={() => setOpen(challan)}>
-                      <td className="st-dim">{when(challan.createdAt)}</td>
-                      <td className="num"><b>{challan.code}</b></td>
-                      <td>{CHALLAN_TYPE_LABEL[challan.data.type]}</td>
-                      <td>{vendorsOf(challan)}</td>
-                      <td className="r num">{challan.data.lines.length}</td>
-                      <td className="r num">{fmt(round(challan.data.lines.reduce((sum, line) => sum + line.qty, 0)))}</td>
-                      <td><Tag tone={status}>{CHALLAN_STATUS_LABEL[status]}</Tag></td>
-                      <td className="st-dim">{challan.createdBy}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {list.length === 0 && <p className="st-empty">No return challans yet.</p>}
-          </div>
-        )}
-      </section>
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineReply} title="Return Challan" count={list.length}>
+        {canCreate && [...CHALLAN_TYPES].reverse().map(type => (
+          <button key={type} type="button" className={`m-btn ${type === 'rejected' ? 'primary' : ''}`} onClick={() => setCreating(type)}><HiOutlinePlus aria-hidden="true" />{type === 'rejected' ? 'Return rejected' : 'Scrap damaged'}</button>
+        ))}
+      </InvHero>
+      <HeadTools>
+        <ReconTabs current="returns" />
+        <Search value={search} onChange={setSearch} hint="Search by Challan No., Vendor or Item" />
+        <select className="st-in" style={{ width: 'auto' }} aria-label="Status" value={status} onChange={event => setStatus(event.target.value as ChallanStatus | '')}><option value="">All Statuses</option>{(Object.keys(CHALLAN_STATUS_LABEL) as ChallanStatus[]).map(key => <option key={key} value={key}>{CHALLAN_STATUS_LABEL[key]}</option>)}</select>
+        <Excel onClick={exportExcel} disabled={!sorted.length} />
+      </HeadTools>
+      <dl className="st-cards kpis">
+        <Kpi label="Pending" tone="hold" value={count('pending')} foot="Replacement not received" icon={HiOutlineClock} />
+        <Kpi label="Partially replaced" value={count('partial')} foot="Some goods came back" icon={HiOutlineAdjustments} />
+        <Kpi label="Replaced" tone="ok" value={count('replaced')} foot="Everything came back" icon={HiOutlineCheckCircle} />
+        <Kpi label="Scrap" tone="warn" value={count('scrap')} foot="Sent to a scrap dealer" icon={HiOutlineTrash} />
+      </dl>
+      <ListCard loading={challans.isLoading} error={challans.error} icon={HiOutlineReply} count={sorted.length} total={list.length} empty="No return challans yet" hint="Goods rejected in IQC or counted as damaged can be sent out here." foot={foot} onClear={() => { setSearch(''); setStatus(''); }}>
+        <thead><tr>{mTh('#', 'right m-fit')}{th('at', 'Created At')}{th('code', 'Challan No.')}{th('type', 'Type')}{th('vendor', 'Vendor')}{th('items', 'Items', 'right rg-blue')}{th('qty', 'Qty', 'right rg-red')}{th('status', 'Status')}{mTh('Created By')}{mTh('PDF', 'm-actions')}</tr></thead>
+        <tbody>{shown.map((challan, i) => (
+          <tr key={challan.id} style={rowAt(i)} className="cursor-pointer" title={`Open ${challan.code}`} onClick={event => { if (!inner(event)) setOpen(challan); }}>
+            <td className="right num">{first + i + 1}</td><td className="st-dim whitespace-nowrap">{stampLines(challan.createdAt)}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => setOpen(challan)}>{challan.code}</button></td><td>{CHALLAN_TYPE_LABEL[challan.data.type]}</td><td className="wrap">{vendorsOf(challan)}</td>
+            <td className="right num rg-blue">{challan.data.lines.length}</td><td className="right num rg-red"><b>{fmt(qtyOf(challan))}</b></td><td className="whitespace-nowrap"><Tag tone={statusOf(challan)}>{CHALLAN_STATUS_LABEL[statusOf(challan)]}</Tag></td><td className="st-dim wrap">{challan.createdBy}</td><PrintCell code={challan.code} onClick={() => print(challan)} />
+          </tr>
+        ))}</tbody>
+      </ListCard>
+      {printing && <ReturnChallanSheet {...printing} onClose={() => setPrinting(null)} />}
       {creating && <ChallanDialog type={creating} onClose={() => setCreating(null)} />}
       {open && (
         <DocDialog icon={HiOutlineReply} title={open.code} sub={`${CHALLAN_TYPE_LABEL[open.data.type]} · ${when(open.createdAt)} · ${open.createdBy ?? ''}`} onClose={() => setOpen(null)}>
@@ -98,6 +103,10 @@ export function ReturnsPage() {
             </table>
           </div>
           {open.data.note && <p className="st-dim">Remarks: {open.data.note}</p>}
+          <div className="st-actions">
+            <Button variant="ghost" onClick={() => setOpen(null)}>Close</Button>
+            {vendorIds(open).map((id, _, ids) => <Button key={id ?? ''} variant="secondary" onClick={() => setPrinting({ challan: open, vendorId: id })}><HiOutlinePrinter className="mr-1.5 h-4 w-4" aria-hidden="true" />Print / PDF{ids.length > 1 && ` for ${vendors.name(id)}`}</Button>)}
+          </div>
         </DocDialog>
       )}
     </div>

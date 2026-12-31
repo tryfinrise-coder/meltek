@@ -1,17 +1,19 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { HiOutlineClipboardList, HiOutlineDocumentText, HiOutlineDownload, HiOutlinePlusCircle, HiOutlineTrash } from 'react-icons/hi';
+import { HiOutlineClipboardList, HiOutlineDocumentText, HiOutlinePlusCircle, HiOutlinePrinter, HiOutlineTrash } from 'react-icons/hi';
 import {
   INDENT_STATUS_LABEL, indentStatus, masterRefLabel, round,
-  type IndentData, type InventoryDoc, type MasterRecord,
+  type IndentData, type IndentStatus, type InventoryDoc, type MasterRecord,
 } from '@meltek/schema';
 import { api } from '../shared/api';
 import { usePermission } from '../auth/session';
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
-import { Button, Callout, Skeleton } from '../shared/primitives';
+import { Button, Callout } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
-import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, nameOf, today, uomOf, useItems, when } from './common';
+import { Excel, ListCard, PrintCell, Search, has, inner, row as rowAt, usePages } from './List';
+import { IndentSheet } from './Sheets';
+import { DocDialog, HeadTools, InvHero, NoAccess, QtyInput, Tag, errorText, fmt, mTh, nameOf, stampLines, today, uomOf, useItems, useSort, when } from './common';
 
 type Indent = InventoryDoc<IndentData>;
 type Section = 'new' | 'history' | 'issue';
@@ -35,17 +37,18 @@ export function IndentPage() {
   for (const indent of open_) for (const line of indent.data.lines) indented.set(line.itemId, round((indented.get(line.itemId) ?? 0) + line.qty - line.issued));
 
   return (
-    <div className="flex flex-col gap-2">
-      <InvHero icon={HiOutlineClipboardList} title="Consumable indent">
+    <div className="cpo-page flex flex-col gap-2">
+      <InvHero icon={HiOutlineClipboardList} title="Consumable Indent" count={list.length} />
+      <HeadTools>
         <div className="uz-section" role="tablist" aria-label="Section">
           {canCreate && <button type="button" role="tab" aria-selected={section === 'new'} onClick={() => setSection('new')}><HiOutlinePlusCircle aria-hidden="true" />New indent</button>}
           <button type="button" role="tab" aria-selected={section === 'history'} onClick={() => setSection('history')}><HiOutlineClipboardList aria-hidden="true" />Indent history</button>
           <button type="button" role="tab" aria-selected={section === 'issue'} onClick={() => setSection('issue')}><HiOutlineDocumentText aria-hidden="true" />Issue slip <span className="num">{open_.length}</span></button>
         </div>
-      </InvHero>
+      </HeadTools>
       {section === 'new' && canCreate && <NewIndent physical={physical} indented={indented} onSaved={() => setSection('history')} />}
       {section !== 'new' && (
-        <IndentList list={section === 'issue' ? open_ : list} loading={indents.isLoading} byId={byId} issueMode={section === 'issue'} onOpen={setOpen} />
+        <IndentList key={section} list={section === 'issue' ? open_ : list} loading={indents.isLoading} error={indents.error} byId={byId} issueMode={section === 'issue'} onOpen={setOpen} />
       )}
       {open && <IndentDialog indent={open} byId={byId} physical={physical} canIssue={canIssue} onClose={() => setOpen(null)} />}
     </div>
@@ -113,48 +116,43 @@ function NewIndent({ physical, indented, onSaved }: { physical: Map<string, numb
   );
 }
 
-function IndentList({ list, loading, byId, issueMode, onOpen }: { list: Indent[]; loading: boolean; byId: Map<string, MasterRecord>; issueMode: boolean; onOpen: (indent: Indent) => void }) {
+function IndentList({ list, loading, error, byId, issueMode, onOpen }: { list: Indent[]; loading: boolean; error: unknown; byId: Map<string, MasterRecord>; issueMode: boolean; onOpen: (indent: Indent) => void }) {
+  const [search, setSearch] = useKept('search', '');
+  const [status, setStatus] = useKept<IndentStatus | ''>('status', '');
+  const [printing, setPrinting] = useState<Indent | null>(null);
+  const found = list.filter(indent => (issueMode || !status || indentStatus(indent.data) === status)
+    && has(search, indent.code, indent.data.purpose, indent.data.department, indent.createdBy, indent.data.lines.map(line => `${byId.get(line.itemId)?.code} ${nameOf(byId.get(line.itemId))}`).join(' ')));
+  const { sorted, th } = useSort(found, { code: indent => indent.code, at: indent => indent.createdAt, purpose: indent => indent.data.purpose, department: indent => indent.data.department, items: indent => indent.data.lines.length, status: indent => INDENT_STATUS_LABEL[indentStatus(indent.data)] });
+  const { shown, first, foot } = usePages(sorted);
   const exportExcel = () => saveWorkbook(`Meltek_indents_${today()}.xlsx`, [{
     name: 'Indents',
     columns: [{ header: 'Indent no.', width: 14 }, { header: 'Date', width: 20 }, { header: 'Purpose', width: 30 }, { header: 'Department', width: 18 },
       { header: 'Item code', width: 12 }, { header: 'Item', width: 36 }, { header: 'Indent qty', kind: 'number', width: 12 }, { header: 'Issued', kind: 'number', width: 12 },
       { header: 'Status', width: 16 }, { header: 'Created by', width: 26 }],
-    rows: list.flatMap(indent => indent.data.lines.map(line => [indent.code, when(indent.createdAt), indent.data.purpose, indent.data.department,
+    rows: sorted.flatMap(indent => indent.data.lines.map(line => [indent.code, when(indent.createdAt), indent.data.purpose, indent.data.department,
       byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)), line.qty, line.issued, INDENT_STATUS_LABEL[indentStatus(indent.data)], indent.createdBy ?? ''])),
   }]);
-  return (
-    <section className="ux-card">
-      <HeadTools>
-        <span className="m-count" title="Total">{list.length}</span>
-        <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!list.length}><HiOutlineDownload aria-hidden="true" /></button>
-      </HeadTools>
-      {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : (
-        <div className="overflow-x-auto">
-          <table className="ux-table st-table">
-            <thead><tr><th>Indent no.</th><th>Date</th><th>Purpose</th><th>Department</th><th className="r">Items</th><th>Status</th><th>Created by</th>{issueMode && <th aria-label="Actions" />}</tr></thead>
-            <tbody>
-              {list.map(indent => {
-                const status = indentStatus(indent.data);
-                return (
-                  <tr key={indent.id} className="cursor-pointer" onClick={() => onOpen(indent)}>
-                    <td className="num"><b>{indent.code}</b></td>
-                    <td className="st-dim">{when(indent.createdAt)}</td>
-                    <td>{indent.data.purpose}</td>
-                    <td>{indent.data.department}</td>
-                    <td className="r num">{indent.data.lines.length}</td>
-                    <td><Tag tone={status}>{INDENT_STATUS_LABEL[status]}</Tag></td>
-                    <td className="st-dim">{indent.createdBy}</td>
-                    {issueMode && <td><button type="button" className="st-count"><HiOutlineDocumentText aria-hidden="true" />Issue</button></td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {list.length === 0 && <p className="st-empty">{issueMode ? 'Nothing waiting to be issued.' : 'No indents yet.'}</p>}
-        </div>
-      )}
-    </section>
-  );
+  return <>
+    <HeadTools>
+      <Search value={search} onChange={setSearch} hint="Search by Indent No., Purpose, Department or Item" />
+      {!issueMode && <select className="st-in" style={{ width: 'auto' }} aria-label="Status" value={status} onChange={event => setStatus(event.target.value as IndentStatus | '')}><option value="">All Statuses</option>{(Object.keys(INDENT_STATUS_LABEL) as IndentStatus[]).map(key => <option key={key} value={key}>{INDENT_STATUS_LABEL[key]}</option>)}</select>}
+      <Excel onClick={exportExcel} disabled={!sorted.length} />
+    </HeadTools>
+    <ListCard loading={loading} error={error} icon={HiOutlineClipboardList} count={sorted.length} total={list.length} empty={issueMode ? 'Nothing waiting to be issued' : 'No indents yet'} hint={issueMode ? 'New indents show here until the store has issued them.' : 'Ask for shop consumables under New indent.'} foot={foot} onClear={() => { setSearch(''); setStatus(''); }}>
+      <thead><tr>{mTh('#', 'right m-fit')}{th('code', 'Indent No.')}{th('at', 'Date')}{th('purpose', 'Purpose')}{th('department', 'Department')}{th('items', 'Items', 'right rg-blue')}{th('status', 'Status')}{mTh('Created By')}{mTh(issueMode ? 'Action' : 'PDF', 'm-actions')}</tr></thead>
+      <tbody>{shown.map((indent, i) => {
+        const state = indentStatus(indent.data);
+        return (
+          <tr key={indent.id} style={rowAt(i)} className="cursor-pointer" title={`Open ${indent.code}`} onClick={event => { if (!inner(event)) onOpen(indent); }}>
+            <td className="right num">{first + i + 1}</td><td className="whitespace-nowrap"><button type="button" className="m-code" onClick={() => onOpen(indent)}>{indent.code}</button></td><td className="st-dim whitespace-nowrap">{stampLines(indent.createdAt)}</td><td className="wrap">{indent.data.purpose}</td><td>{indent.data.department}</td>
+            <td className="right num rg-blue">{indent.data.lines.length}</td><td className="whitespace-nowrap"><Tag tone={state}>{INDENT_STATUS_LABEL[state]}</Tag></td><td className="st-dim wrap">{indent.createdBy}</td>
+            {issueMode ? <td className="m-actions"><button type="button" className="ux-tool cpo-plan" aria-label={`Issue ${indent.code}`} onClick={() => onOpen(indent)}><HiOutlineDocumentText aria-hidden="true" />Issue</button></td> : <PrintCell code={indent.code} onClick={() => setPrinting(indent)} />}
+          </tr>
+        );
+      })}</tbody>
+    </ListCard>
+    {printing && <IndentSheet indent={printing} onClose={() => setPrinting(null)} />}
+  </>;
 }
 
 function IndentDialog({ indent, byId, physical, canIssue, onClose }: { indent: Indent; byId: Map<string, MasterRecord>; physical: Map<string, number>; canIssue: boolean; onClose: () => void }) {
@@ -168,6 +166,7 @@ function IndentDialog({ indent, byId, physical, canIssue, onClose }: { indent: I
   const cancel = useMutation({ mutationFn: () => api.cancelIndent(indent.id), onSuccess: done });
   const over = indent.data.lines.some((line, index) => (Number(qty[index]) || 0) > round(line.qty - line.issued));
   const any = qty.some(value => Number(value) > 0);
+  const [printing, setPrinting] = useState(false);
 
   return (
     <DocDialog icon={HiOutlineClipboardList} title={indent.code} sub={`${indent.data.department} · ${indent.data.purpose} · ${when(indent.createdAt)} · ${indent.createdBy ?? ''}`} onClose={onClose}>
@@ -200,9 +199,11 @@ function IndentDialog({ indent, byId, physical, canIssue, onClose }: { indent: I
       {(issue.error || cancel.error) && <Callout tone="warn" title="That did not save">{errorText(issue.error ?? cancel.error)}</Callout>}
       <div className="st-actions">
         <Button variant="ghost" onClick={onClose}>Close</Button>
+        <Button variant="secondary" onClick={() => setPrinting(true)}><HiOutlinePrinter className="mr-1.5 h-4 w-4" aria-hidden="true" />Print / PDF</Button>
         {issuing && <Button variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate()}>Cancel the rest of this indent</Button>}
         {issuing && <Button variant="primary" disabled={over || !any || issue.isPending} onClick={() => issue.mutate()}>{issue.isPending ? 'Issuing…' : 'Issue'}</Button>}
       </div>
+      {printing && <IndentSheet indent={indent} onClose={() => setPrinting(false)} />}
     </DocDialog>
   );
 }

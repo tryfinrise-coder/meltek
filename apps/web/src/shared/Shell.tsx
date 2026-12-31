@@ -96,7 +96,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     { to: '/production/plans', label: 'Production plans', icon: HiOutlineChip, match: p => p === '/production/plans', permission: 'production.view' },
   ] },
   { title: 'Designs', icon: HiOutlineCollection, items: [
-    { to: '/', label: 'Dashboard', icon: HiOutlineHome, match: p => p === '/', permission: 'designs.view' },
+    { to: '/design', label: 'Design home', icon: HiOutlineHome, match: p => p === '/design', permission: 'designs.view' },
     { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new', permission: 'designs.create' },
     { to: '/register', label: 'Designs', icon: HiOutlineCollection, match: p => p.startsWith('/register') || p.startsWith('/designs'), permission: 'designs.view' },
     { to: '/admin', label: 'Reference data', icon: HiOutlineDatabase, match: p => p.startsWith('/admin'), permission: 'reference.view' },
@@ -391,7 +391,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
 function BreadcrumbForPath({ path }: { path: string }) {
   const crumbs: { label: string; to?: string }[] = [];
-  if (path === '/') crumbs.push({ label: 'Dashboard' });
+  if (path === '/design') crumbs.push({ label: 'Design home' });
   else if (path === '/design/new') { crumbs.push({ label: 'Designs', to: '/register' }); crumbs.push({ label: 'New design' }); }
   else if (path === '/calculator') crumbs.push({ label: 'Calculator' });
   else if (path.startsWith('/designs/')) { crumbs.push({ label: 'Designs', to: '/register' }); crumbs.push({ label: 'Design detail' }); }
@@ -478,7 +478,7 @@ function Header({ onOpenDrawer, isDrawer, calculatorStatus }: { onOpenDrawer: ()
           </button>
         )}
         <BreadcrumbForPath path={path} />
-        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/' ? 'Dashboard' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path === '/users' ? 'Users' : PAGE_TITLE[path] ? PAGE_TITLE[path][1] : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
+        {!isDesignRoute && <span className="workspace-mobile-title">{path === '/design' ? 'Design home' : path === '/register' ? 'Design register' : path.startsWith('/admin') ? 'Reference data' : path === '/users' ? 'Users' : PAGE_TITLE[path] ? PAGE_TITLE[path][1] : path.startsWith('/master') ? 'Master' : 'Design details'}</span>}
         {isDesignRoute && (
           <div className="workspace-ct-tabs hidden h-full sm:flex">
             <button type="button" className="font-semibold">LT CT</button>

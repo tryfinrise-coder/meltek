@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'flowbite-react';
 import { meltekTheme } from './shared/flowbite-theme';
 import {
-  createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useMatches,
+  createRootRoute, createRoute, createRouter, redirect, Outlet, RouterProvider, useMatches,
 } from '@tanstack/react-router';
 import { Shell } from './shared/Shell';
 import { CurrencyProvider } from './shared/currency';
@@ -82,7 +82,9 @@ const rootRoute = createRootRoute({
 });
 
 const routes = [
-  createRoute({ getParentRoute: () => rootRoute, path: '/', component: Dashboard }),
+  // The site opens on the MMS dashboard; the design workspace's home has its own address.
+  createRoute({ getParentRoute: () => rootRoute, path: '/', beforeLoad: () => { throw redirect({ to: '/dashboard', replace: true }); } }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/design', component: Dashboard }),
   createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: MmsDashboard }),
   createRoute({ getParentRoute: () => rootRoute, path: '/calculator', component: NewDesign }),
   createRoute({ getParentRoute: () => rootRoute, path: '/design/new', validateSearch: (search: Record<string, unknown>): { edit?: string } => (typeof search.edit === 'string' ? { edit: search.edit } : {}), component: NewDesign }),

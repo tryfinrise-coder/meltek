@@ -1,5 +1,5 @@
 import '../master/master.css';
-import { useId, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useState, type ReactNode, type ThHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -25,14 +25,14 @@ export const day = (iso: string | null) => (iso ? momentDay(iso) : '—');
 export const stamp = momentText;
 export const when = momentText;
 export const today = todayIso;
+/** The date with the time on its own line, for narrow columns. */
+export const stampLines = (iso: string) => { const [date, time] = stamp(iso).split(', '); return <>{date}<small className="block">{time}</small></>; };
 /** A POR No. that opens the order's own page. */
 export const OrderLink = ({ id, code }: { id: string; code: string }) => <Link to="/customer-order/order" search={{ id }} className="m-code" title={`Open ${code}`}>{code}</Link>;
 export const uomOf = (item: MasterRecord) => text(item.data.stockUom ?? item.data.uom);
 export const nameOf = (item: MasterRecord | undefined) => (item ? text(item.data.itemName) : 'Item no longer exists');
 export const errorText = (error: unknown) => (error instanceof ApiError ? error.message : 'Try again.');
-/** Stock units in one purchase unit: 1 when both UOMs match, else the RM master's Base Qty (as the old system converts). */
-export const factorOf = (item: MasterRecord) =>
-  item.kind !== 'rm' || !item.data.purchaseUom || item.data.purchaseUom === item.data.stockUom ? 1 : Number(item.data.baseQty) || 1;
+export { factorOf } from '@meltek/schema';
 
 /** Items of every stock kind, by id, limited to the company chosen in the top bar. */
 export function useItems() {
@@ -134,11 +134,11 @@ export function useSort<T>(rows: T[], keys: Record<string, (row: T) => string | 
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, sort]);
-  const th = (key: string, label: ReactNode, className?: string) => {
+  const th = (key: string, label: ReactNode, className?: string, props?: ThHTMLAttributes<HTMLTableCellElement>) => {
     const on = sort?.key === key;
     const Arrow = !on ? HiSelector : sort.dir === 1 ? HiArrowUp : HiArrowDown;
     return (
-      <th key={key} className={className} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+      <th key={key} {...props} className={className} aria-sort={on ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
         <button type="button" className="st-sort" data-on={on || undefined}
           onClick={() => setSort(!on ? { key, dir: 1 } : sort.dir === 1 ? { key, dir: -1 } : null)}>{label}<Arrow aria-hidden="true" /></button>
       </th>

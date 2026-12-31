@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
-  jobOrderSchema, nextCode, batchFigures, batchUse, planCheckSchema, fixIssue, planIssueFixSchema, planIssueSchema, planLines, planProduceSchema, planSchema, planStatusSchema, round,
+  excessReturnSchema, returnExcess, jobOrderSchema, nextCode, batchFigures, batchUse, planCheckSchema, fixIssue, planIssueFixSchema, planIssueSchema, planLines, planProduceSchema, planSchema, planStatusSchema, round,
   type MasterKind, type MasterRecord, type PlanData, type ProductionBatch, type StockKind, type StockMove, docInScope, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
@@ -161,6 +161,23 @@ export function buildProductionRouter(): Router {
     await store.addStockMoves(moves);
     await audit(store, 'plan', record.id, 'correct issue', actorOf(req), record.data.issues, result.plan.issues);
     return res.json(toDoc(record, result.plan));
+  }));
+
+  /** Stock Register, Excess Qty: material on the floor beyond what its plans need goes back to the store, oldest plan first. */
+  r.post('/stock/excess/return', requirePermission('production.issue'), refusing(async (req, res) => {
+    const store = store_(req);
+    const { itemId, qty } = excessReturnSchema.parse(req.body);
+    const item = await stockItem(req, store, itemId);
+    const plans = (await store.listMaster(PLAN_KIND)).filter(record => docInScope(record, companiesOf(req).allowed))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt)) as unknown as (MasterRecord & { data: PlanData })[];
+    const back = returnExcess(plans, itemId, qty);
+    if (typeof back === 'string') throw new Refused(back);
+    const note = 'Excess returned to store';
+    for (const { plan, data } of back) await save(store, plan, data);
+    await store.addStockMoves(back.flatMap(entry => [
+      move(req, item, 'wip', -entry.qty, 'return', entry.data.issueCode, note), move(req, item, 'physical', entry.qty, 'return', entry.data.issueCode, note)]));
+    for (const entry of back) await audit(store, 'plan', entry.plan.id, 'return excess', actorOf(req), null, { itemId, qty: entry.qty });
+    return res.json({ returned: qty });
   }));
 
   /** Record a batch made. It waits in quality check unless the item's master says none is needed; "finish" also settles the material and closes the plan. */

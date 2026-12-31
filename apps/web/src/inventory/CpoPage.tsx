@@ -21,7 +21,7 @@ import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { Rise } from '../master/ImportDialog';
-import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, mTh, money, stamp, text, today } from './common';
+import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, mTh, money, stamp, text, today, stampLines } from './common';
 
 type Line = { itemId: string; no?: number; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
 type LineField = Exclude<keyof Line, 'no'>;
@@ -73,7 +73,6 @@ function dtoOf(form: Form): CpoDto {
 }
 
 /** The date with its time underneath, to keep the column narrow. */
-const stampLines = (iso: string) => { const [date, time] = stamp(iso).split(', '); return <>{date}<small className="block">{time}</small></>; };
 
 /** Who did it, as a circle with their letters; hovering shows the name and email. */
 const By = ({ email, name = email.split('@')[0]!.replace(/[._-]+/g, ' ') }: { email: string; name?: string }) => (

@@ -1,9 +1,10 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   HiOutlineArrowLeft, HiOutlineCalendar, HiOutlineChevronRight, HiOutlineChip, HiOutlineCollection, HiOutlineDocumentText,
-  HiOutlineExclamation, HiOutlineInformationCircle, HiOutlineSave, HiOutlineSearch, HiOutlineTemplate,
+  HiOutlineExclamation, HiOutlineInformationCircle, HiOutlineRefresh, HiOutlineSave, HiOutlineSearch, HiOutlineTemplate,
 } from 'react-icons/hi';
 import { CPO_TYPE_LABEL, round } from '@meltek/schema';
 import { api } from '../shared/api';
@@ -18,6 +19,78 @@ import { InvHero, NoAccess, OrderLink, QtyInput, Tag, day, errorText, fmt, mTh, 
 type Kind = 'fg' | 'sfg' | 'rm';
 const KINDS: Kind[] = ['fg', 'sfg', 'rm'];
 const TYPE_TONE = { single: 'approved', scatter: 'partial', rc: 'pending' } as const;
+
+type Step = 'direct' | 'all';
+/** Parts moving into the item: first what is assembled into it, then also what its SFGs are made of. */
+function LevelsScene({ step, code, sfgs, materialCount }: { step: Step; code: string; sfgs: string[]; materialCount: number }) {
+  const reduce = useReducedMotion();
+  const cols = [...sfgs.slice(0, 2).map(label => ({ label, made: true })), ...(sfgs.length > 2 ? [{ label: `+${sfgs.length - 2} SFG`, made: true }] : []), ...(materialCount > 0 ? [{ label: `${materialCount} RM`, made: false }] : [])];
+  const width = 348;
+  const x = (index: number) => (width * (index + 0.5)) / cols.length;
+  const all = step === 'all';
+  const chip = (cx: number, y: number, label: string, tone: string) => <g className={`lv-chip ${tone}`}><rect x={cx - 40} y={y} width={80} height={26} rx={8} /><text x={cx} y={y + 17} textAnchor="middle">{label}</text></g>;
+  const dot = (id: string, from: [number, number], to: [number, number], delay: number) => !reduce && (
+    <motion.circle key={`${step}-${id}`} className="lv-dot" r={4} initial={{ cx: from[0], cy: from[1], opacity: 0 }} animate={{ cx: [from[0], to[0]], cy: [from[1], to[1]], opacity: [0, 1, 1, 0] }}
+      transition={{ duration: 0.9, delay, repeat: 2, repeatDelay: all ? 1.5 : 0.6, ease: 'easeInOut' }} />
+  );
+  return (
+    <svg viewBox={`0 0 ${width} 176`} className="lv-scene" aria-hidden="true">
+      {cols.map((col, index) => <g key={col.label}>
+        <line x1={x(index)} y1={74} x2={width / 2} y2={32} />
+        {dot(`up-${index}`, [x(index), 74], [width / 2, 32], (all ? 1.3 : 0.5) + index * 0.12)}
+        <motion.g initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + index * 0.1, duration: 0.3 }}>{chip(x(index), 74, col.label, col.made ? 'sfg' : 'rm')}</motion.g>
+        {col.made && <motion.g initial={false} animate={{ opacity: all ? 1 : 0, y: all ? 0 : -22 }} transition={{ duration: reduce ? 0 : 0.45, delay: all && !reduce ? index * 0.12 : 0, ease: [0.2, 0.8, 0.2, 1] }}>
+          <line x1={x(index)} y1={142} x2={x(index)} y2={101} />
+          {all && dot(`in-${index}`, [x(index), 142], [x(index), 101], 0.5 + index * 0.12)}
+          {chip(x(index), 142, 'its material', 'rm')}
+        </motion.g>}
+      </g>)}
+      {chip(width / 2, 6, code, 'fg')}
+    </svg>
+  );
+}
+
+/** The i button beside the two component lists: what each one counts, played out with the item on screen. */
+function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]; count: number; total: number }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<Step>('direct');
+  // Every play starts the scene afresh; choosing a side by hand (play 0) stops it from moving on.
+  const [play, setPlay] = useState(1);
+  const reduce = useReducedMotion();
+  useEffect(() => {
+    if (!open || !play || reduce) return;
+    const timer = setTimeout(() => setStep('all'), 4500);
+    return () => clearTimeout(timer);
+  }, [open, play, reduce]);
+  const replay = () => { setStep('direct'); setPlay(play + 1); };
+  const parts = sfgs.length > 2 ? `${sfgs.slice(0, 2).join(', ')} and ${sfgs.length - 2} more` : sfgs.join(' and ');
+  // Under the button, kept inside the window.
+  const place = (box: HTMLElement) => {
+    const at = button.current!.getBoundingClientRect();
+    box.style.left = `${Math.max(12, Math.min(at.left, window.innerWidth - box.offsetWidth - 12))}px`;
+    box.style.top = `${Math.max(12, Math.min(at.bottom + 8, window.innerHeight - box.offsetHeight - 12))}px`;
+  };
+  const says: Record<Step, ReactNode> = {
+    direct: <><p>Only the parts that go straight into <b>{code}</b>.{parts && <> {parts} {sfgs.length > 1 ? 'are' : 'is'} counted as ready-made.</>}</p><p className="use">Use it when the SFGs are already in stock.</p></>,
+    all: parts ? <><p>The same parts, <b>plus the material to make {parts}</b>, down to the last raw material.</p><p className="use">Use it when the SFGs still have to be made.</p></>
+      : <p>{code} has no SFG inside it, so both lists are the same.</p>,
+  };
+  return <>
+    <button ref={button} type="button" className="m-icon-btn" popoverTarget="levels-help" aria-label="What do Final assembly and Full breakdown mean?" title="What do these mean?"><HiOutlineInformationCircle aria-hidden="true" /></button>
+    <div id="levels-help" popover="auto" className="plan-help" role="dialog" aria-label="Final assembly and Full breakdown"
+      onToggle={event => { const shown = event.newState === 'open'; if (shown) { place(event.currentTarget); replay(); } setOpen(shown); }}>
+      <div className="uz-section" role="group" aria-label="Explain">
+        {(['direct', 'all'] as const).map(entry => <button key={entry} type="button" aria-pressed={step === entry} onClick={() => { setPlay(0); setStep(entry); }}>{entry === 'direct' ? 'Final assembly' : 'Full breakdown'}<span>{entry === 'direct' ? count : total}</span></button>)}
+      </div>
+      <div className="lv-stage">{open && <LevelsScene key={play} step={step} code={code} sfgs={sfgs} materialCount={count - sfgs.length} />}</div>
+      {/* Both texts share one place, so the window keeps its size when they change. */}
+      <div className="lv-says">{(['direct', 'all'] as const).map(entry => <motion.div key={entry} aria-hidden={step !== entry} initial={false} animate={{ opacity: step === entry ? 1 : 0, y: step === entry ? 0 : 8 }} transition={{ duration: reduce ? 0 : 0.3 }}>{says[entry]}</motion.div>)}</div>
+      <footer><small>A material used in more than one place is added up on one line. SFGs already in stock are not taken off the full breakdown.</small>
+        {!reduce && <button type="button" className="m-btn quiet" onClick={replay}><HiOutlineRefresh aria-hidden="true" />Replay</button>}</footer>
+    </div>
+  </>;
+}
 
 /** Plan Prod. from CPO Pendency, as the old Production Planning page: make some, set some aside from stock, and the dates. */
 export function CpoPlanPage() {
@@ -159,9 +232,10 @@ export function CpoPlanPage() {
         <header className="plan-comp"><HiOutlineCollection aria-hidden="true" /><h4>Component Details</h4>
           {needed.length > 0 && <>
             <div className="uz-section" role="tablist" aria-label="BOM levels">
-              <button type="button" role="tab" aria-selected={view === 'direct'} title="What this item's own BOM uses" onClick={() => setView('direct')}>Direct<span>{direct.length}</span></button>
-              <button type="button" role="tab" aria-selected={view === 'all'} title="Also what goes into each SFG and FG, down to the raw material" onClick={() => setView('all')}>All levels<span>{needed.length}</span></button>
+              <button type="button" role="tab" aria-selected={view === 'direct'} title="Parts to assemble this item, with its SFGs ready-made" onClick={() => setView('direct')}>Final assembly<span>{direct.length}</span></button>
+              <button type="button" role="tab" aria-selected={view === 'all'} title="Also the material to make its SFGs, down to the last raw material" onClick={() => setView('all')}>Full breakdown<span>{needed.length}</span></button>
             </div>
+            {item && <LevelsHelp code={item.code ?? ''} sfgs={direct.filter(line => line.item?.kind !== 'rm').map(line => line.code)} count={direct.length} total={needed.length} />}
             <div className="uz-section" role="tablist" aria-label="Item type">
               <button type="button" role="tab" aria-selected={!kind} onClick={() => setKind('')}>All<span>{matching.length}</span></button>
               {KINDS.map(entry => <button key={entry} type="button" role="tab" aria-selected={kind === entry} onClick={() => setKind(entry)}>{entry.toUpperCase()}<span>{matching.filter(line => line.item?.kind === entry).length}</span></button>)}
@@ -212,9 +286,9 @@ export function CpoPlanPage() {
           </table>
         </div>}
         {needed.length > 0 && shown.length === 0 && <p className="st-empty">{view === 'direct' && kind && !matching.some(line => line.item?.kind === kind) && needed.some(line => line.item?.kind === kind)
-          ? <>No {kind.toUpperCase()} to show here. <button type="button" className="m-btn quiet" onClick={() => setView('all')}>See {kind.toUpperCase()} at all levels</button></> : 'No component matches.'}</p>}
+          ? <>No {kind.toUpperCase()} to show here. <button type="button" className="m-btn quiet" onClick={() => setView('all')}>See {kind.toUpperCase()} in the full breakdown</button></> : 'No component matches.'}</p>}
         {needed.length === 0 && <p className="st-empty">{item ? `${item.code} has no consumed components. Add its BOM in the ${item.kind.toUpperCase()} master before planning production.` : 'Loading items…'}</p>}
-        {needed.length > 0 && (known || view === 'all') && <p className="plan-note">{view === 'all' && 'All levels counts making every SFG and FG from the start; ready ones in stock are not taken off. '}{known && 'In Stock is the whole store. Material needed by other open plans is not taken off.'}</p>}
+        {needed.length > 0 && (known || view === 'all') && <p className="plan-note">{view === 'all' && 'Full breakdown counts making every SFG and FG from the start; ready ones in stock are not taken off. '}{known && 'In Stock is the whole store. Material needed by other open plans is not taken off.'}</p>}
       </section>
 
       <ConfirmDialog open={asking} onClose={() => setAsking(false)} tone="primary" confirmLabel="Save" busy={save.isPending} title={`Save the plan for ${row.code}?`} onConfirm={() => save.mutate()}>

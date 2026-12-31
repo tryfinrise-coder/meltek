@@ -15,12 +15,12 @@ Summary cards: Total RM items (1,627) · Positive stock (867) · Excess stock (1
 
 | Tab | Columns |
 |---|---|
-| All Stock (RM) | Item code, Name, Description, HSN/SAC, Type, Purchase UOM, Reorder level, MOQ, Pack qty, **Physical qty**, **MIP qty** (material in process), **Allocated qty**, Stock UOM, **Available stock**, **WIP qty**, **Excess qty**, **Rejected qty**, **Damaged qty**, **Lost qty**, Opening qty, Opening date, Job-work stock, Last updated |
+| All Stock (RM) | Item code, Name, Description, HSN/SAC, Type, Purchase UOM, Reorder level, MOQ, Pack qty, **Physical qty**, **MIP qty** (material in purchase: still to come on open POs; a click lists them), **Allocated qty**, Stock UOM, **Available stock**, **WIP qty**, **Excess qty**, **Rejected qty**, **Damaged qty**, **Lost qty**, Opening qty, Opening date, Job-work stock, Last updated |
 | SFG Stock (138) | SKU, Name, Description, HSN, Type, UOM, Price, SFG stock qty, Made-to-stock qty, Total stock, Stock value, Last updated |
 | FG Stock (40) | SKU, Name, Description, HSN, Type, UOM, FG stock qty, Made-to-stock qty, Last updated |
 | Excess Qty (58) | RM columns up to Excess qty, plus a **Return to Physical** action |
 
-Rule seen in the data: **Available = Physical + MIP − Allocated** (e.g. 517.29 + 0 − 588.69 = −70.70). Many items are negative, so the old system lets stock go below zero.
+Rule seen in the data (checked on five rows, 31 Dec 2026): **Available = Physical + MIP + Excess − Allocated** (e.g. 159.87 + 546.13 + 2 − 651 = 57). Excess is material left on the shop floor beyond what its plans need; **Return** moves it back to Physical. Many items are negative, so the old system lets stock go below zero.
 
 ### 1.2 Stock Reconciliation — fix the system figure to match a physical count
 Tabs: **New Reconciliation · History · Return Challan · Stock Report**.
@@ -146,13 +146,14 @@ Defaults chosen for the open questions: negative stock allowed (shown red) · no
 A GRN can pick an approved PO of the same supplier; the PO shows Delivered once every approved line is received. RM purchase→stock UOM uses the item's Base Qty.
 Not done yet: PDFs (GRN, return challan, issue slip, PO), correcting return challans and consumable indents.
 **Customer Order** menu: CPO Registration · CPO Pendency · Production List · Dispatch Order (DO-MEL-####: sends goods against an order line, never more than is left; physical stock goes down on the dispatch date and may go negative; an order with dispatches cannot be deleted or cut below what was sent; cancelling a dispatch puts its stock back and keeps the record; each dispatch prints a delivery challan; right `cpo.dispatch`). The same item can be on an order more than once (the form asks first): the second line is stored with `no: 2` and its key ends in `#2`, so deliveries, plans and allocations stay with their own line.
+**Stock Register** follows the old page: tabs All Stock · SFG Stock · FG Stock · Excess Qty with its columns, cards and MIP pop-up. The figures that no bucket holds (MIP, Allocated, Excess, Job work, Made to Stock, Opening) come from `GET /stock/register` (`registerFigures` in `register.ts`), over every company's plans and POs since stock is shared. `POST /stock/excess/return` (right `production.issue`) moves floor excess from WIP to Physical, oldest plan first. Ours beyond the old one: In QC and Location (tick them under Columns), the filter list, and a row opens the item's movements. Goods sent by a vendor beyond the PO stay on Vendor Excess.
 **Partial production and final quality check** (our addition; the old system only has a planned Insp. Date): a plan is made in batches (PRD-0007-1, -2…). Each batch uses its BOM share of the material on the floor, never more than was issued. The last batch closes the plan: leftover material is returned or booked as used, and a quantity not made goes back to pending.
 A batch waits in "In QC" stock until the check passes it (physical stock), rejects it (rejected stock, reason needed) or marks it for rework (stays waiting). Items whose master says Quality Inspection "Not-required" skip the check. CPO Pendency counts only passed goods as allocated. Plans completed before this keep their figures. The check has its own access tick: Production plans › Final QC.
 
 **One order page** (`/customer-order/order`): any POR No. opens it — items with their pendency, production plans, dispatches and a timeline.
 **Bell**: `GET /alerts` counts overdue and ready order lines, plans waiting for QC or late, GRNs waiting for IQC, POs to approve and raw materials at reorder level, each only for users who may open that page; an alert opens the page already filtered.
 **Ready to send** (Dispatch Order): stock first serves what is held for each order line, then the earliest delivery date (`readyToSend`).
-**Production Planning components**: Direct (the item's own BOM) or All levels, by type (FG / SFG / RM); a row opens to its description and where it is needed (`materials` in `BomSheet.tsx`, gross quantities).
+**Production Planning components**: Final assembly (the item's own BOM) or Full breakdown (every level), explained by the i button, by type (FG / SFG / RM); a row opens to its description and where it is needed (`materials` in `BomSheet.tsx`, gross quantities).
 **Dates** show as dd-mm-yyyy everywhere; date boxes use `shared/DateInput`.
 **Correcting saved documents** (the old system edits and deletes; ours keeps the record). Every change needs a reason and is in the audit log.
 - GRN (`inward.edit`): correct quantities until IQC, and invoice, rates and remarks after it; stock is booked by the difference (`ledgerFix`). Cancel takes its stock out again and its PO or challan waits for the goods again; refused when its rejected goods already went back to the vendor.

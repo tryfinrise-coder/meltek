@@ -1,7 +1,7 @@
 import { companyHeader } from './company';
 import type {
   ChallanData, ChallanDto, GrnData, PoApprovalDto, PoBatchDto, PoData, PoDto, JobOrderDto, PlanCheckDto, PlanProduceDto, WorkAlerts, PlanData, PlanDto, PlanIssueDto, PlanIssueFixDto, GrnDto, IndentData, IndentDto, InventoryDoc, IqcDto, IssueDto,
-  MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, StockRow,
+  MasterChange, MasterFile, MasterKind, MasterRecord, StockMove, StockReconDto, ItemFigures, MipLine, StockRow,
 } from '@meltek/schema';
 
 export interface MasterHistoryEntry { id: string; action: string; at: string; actor: string; actorName: string | null; changes: MasterChange[] }
@@ -240,6 +240,8 @@ export const api = {
   /* ── inventory ── */
 
   stock: () => request<{ rows: StockRow[] }>('/stock'),
+  stockRegister: () => request<{ figures: Record<string, ItemFigures>; mip: MipLine[] }>('/stock/register'),
+  returnExcess: (body: { itemId: string; qty: number }) => request<{ returned: number }>('/stock/excess/return', { method: 'POST', body: JSON.stringify(body) }),
   stockMoves: (filter: { itemId?: string; refPrefix?: string; from?: string; to?: string; limit?: number }) =>
     request<StockMove[]>(`/stock/moves?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),
   grns: () => request<InventoryDoc<GrnData>[]>('/inventory/grn'),

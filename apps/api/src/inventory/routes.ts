@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   STOCK_BUCKETS, isStockKind, reconMoves, round, stockReconSchema, stockRows,
-  type StockBucket, type StockKind, type StockMove, masterInScope,
+  factorOf, registerFigures, type GrnData, type MasterKind, type MasterRecord, type PlanData, type PoData, type StockBucket, type StockKind, type StockMove, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, store_, wrap } from '../http.js';
@@ -18,6 +18,25 @@ export function buildStockRouter(): Router {
     const { scope } = companiesOf(req);
     for (const kind of ['rm', 'sfg', 'fg'] as const) for (const item of await store.listMaster(kind)) if (masterInScope(item, scope)) kinds.set(item.id, kind);
     res.json({ rows: stockRows(await store.stockBalances(), (id) => kinds.get(id) ?? null) });
+  }));
+
+  /** What the Stock Register shows beside the balances. Stock is shared by every company, so plans and POs of all of them count. */
+  r.get('/stock/register', requirePermission('stock.view'), wrap(async (req, res) => {
+    const store = store_(req);
+    const { scope } = companiesOf(req);
+    const docs = <T>(kind: string) => store.listMaster(kind as unknown as MasterKind) as unknown as Promise<(Omit<MasterRecord, 'data'> & { data: T })[]>;
+    const [rm, sfg, fg, vendors, plans, pos, grns, opening] = await Promise.all([
+      store.listMaster('rm'), store.listMaster('sfg'), store.listMaster('fg'), store.listMaster('vendor'),
+      docs<PlanData>('plan'), docs<PoData>('po'), docs<GrnData>('grn'), store.listStockMoves({ refPrefix: 'SR-' }),
+    ]);
+    const items = new Map([...rm, ...sfg, ...fg].map(item => [item.id, item]));
+    const names = new Map(vendors.map(vendor => [vendor.id, String(vendor.data.name ?? '')]));
+    const { figures, mip } = registerFigures({
+      plans: plans.map(plan => plan.data), pos, grns, opening,
+      factor: id => { const item = items.get(id); return item ? factorOf(item) : 1; }, vendor: id => names.get(id) ?? '',
+    });
+    const visible = (id: string) => { const item = items.get(id); return Boolean(item && masterInScope(item, scope)); };
+    res.json({ figures: Object.fromEntries([...figures].filter(([id]) => visible(id))), mip: mip.filter(line => visible(line.itemId)) });
   }));
 
   /** The ledger, newest first: one item's movements, or the recent ones across all items. */

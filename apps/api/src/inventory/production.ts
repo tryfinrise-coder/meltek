@@ -91,19 +91,32 @@ export function buildProductionRouter(): Router {
     return res.status(201).json(toDoc(record));
   }));
 
-  r.post('/production/plans/:id/job-order', requirePermission('production.create'), refusing(async (req, res) => {
+  /** One job order per plan, for all the plans ticked together or for none of them. */
+  r.post('/production/job-orders', requirePermission('production.create'), refusing(async (req, res) => {
     const store = store_(req);
-    const record = await getPlan(req, store, param(req, 'id'));
     const body = jobOrderSchema.parse(req.body);
-    if (record.data.jobOrder) throw new Refused('This plan already has a job order.');
-    if (['cancelled', 'completed'].includes(record.data.status)) throw new Refused('This plan is closed.');
-    if (body.type === 'jobwork' && (await store.getMaster(body.vendorId!))?.kind !== 'vendor') throw new Refused('Choose the job worker from the Vendor master.');
-    const plans = await store.listMaster(PLAN_KIND);
-    const code = nextCode('JOB-MEL-', plans.map(plan => (plan.data as unknown as PlanData).jobOrder?.code ?? null));
-    const data: PlanData = { ...record.data, jobOrder: { code, type: body.type, vendorId: body.type === 'jobwork' ? body.vendorId! : null, at: new Date().toISOString(), by: actorOf(req) } };
-    await save(store, record, data);
-    await audit(store, 'plan', record.id, 'job order', actorOf(req), record.data.jobOrder, data.jobOrder);
-    return res.json(toDoc(record, data));
+    if (body.type === 'jobwork') {
+      const vendor = await store.getMaster(body.vendorId!);
+      if (vendor?.kind !== 'vendor' || !masterInScope(vendor, companiesOf(req).allowed)) throw new Refused('Choose the job worker from the Vendor master.');
+    }
+    const records = [];
+    for (const id of body.planIds) {
+      const record = await getPlan(req, store, id);
+      if (record.data.jobOrder) throw new Refused(`${record.code} already has a job order.`);
+      if (['cancelled', 'completed'].includes(record.data.status)) throw new Refused(`${record.code} is ${record.data.status}.`);
+      records.push(record);
+    }
+    const codes = (await store.listMaster(PLAN_KIND)).map(plan => (plan.data as unknown as PlanData).jobOrder?.code ?? null);
+    const at = new Date().toISOString();
+    const saved = records.map(record => {
+      const code = nextCode('JOB-MEL-', codes);
+      codes.push(code);
+      const jobOrder: PlanData['jobOrder'] = { code, type: body.type, vendorId: body.type === 'jobwork' ? body.vendorId! : null, at, by: actorOf(req), startDate: body.startDate || null, dueDate: body.dueDate || null };
+      return { ...record, updatedAt: at, data: { ...record.data, jobOrder } };
+    });
+    await store.saveMaster(saved as unknown as MasterRecord[]);
+    for (const record of saved) await audit(store, 'plan', record.id, 'job order', actorOf(req), null, record.data.jobOrder);
+    return res.status(201).json(saved.map(record => toDoc(record)));
   }));
 
   r.post('/production/plans/:id/status', requirePermission('production.create'), refusing(async (req, res) => {
@@ -208,7 +221,8 @@ export function buildProductionRouter(): Router {
     const batches = [...(plan.batches ?? [])];
     if (body.qty > 0) {
       const inspect = (await store.getMaster(plan.itemId))?.data.qualityInspection !== 'Not-required';
-      const batch: ProductionBatch = { code: `${record.code}-${batches.length + 1}`, at: now, by: actorOf(req), qty: body.qty, note: body.note || null, inspect, checks: [] };
+      const codes = (await store.listMaster(PLAN_KIND)).flatMap(entry => (entry.data as unknown as PlanData).batches?.map(made => made.code) ?? []);
+      const batch: ProductionBatch = { code: nextCode('PIN-MEL-', codes), at: now, by: actorOf(req), date: body.date || null, qty: body.qty, note: body.note || null, inspect, checks: [] };
       batches.push(batch);
       moves.push(move(req, await stockItem(req, store, plan.itemId), inspect ? 'inspection' : 'physical', body.qty, 'production', batch.code, body.note || 'Produced'));
     }

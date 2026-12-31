@@ -43,11 +43,17 @@ export const planSchema = z.object({
 });
 export type PlanDto = z.infer<typeof planSchema>;
 
+/** Raise Job Order: one job order for each ticked plan, all with the same maker and dates. */
 export const jobOrderSchema = z.object({
+  planIds: z.array(z.string().min(1)).min(1, 'Choose at least one plan.').max(200).refine(ids => new Set(ids).size === ids.length, 'Each plan once.'),
   type: z.enum(JOB_ORDER_TYPES),
   /** The job worker, for job work. */
   vendorId: z.string().nullable().optional(),
-}).refine(body => body.type !== 'jobwork' || !!body.vendorId, { message: 'Choose the job worker.', path: ['vendorId'] });
+  /** Left empty, the plan's own dates apply. */
+  startDate: isoDate,
+  dueDate: isoDate,
+}).refine(body => body.type !== 'jobwork' || !!body.vendorId, { message: 'Choose the job worker.', path: ['vendorId'] })
+  .refine(body => !body.startDate || !body.dueDate || body.dueDate >= body.startDate, { message: 'The expected delivery is before the start date.', path: ['dueDate'] });
 export type JobOrderDto = z.infer<typeof jobOrderSchema>;
 
 export const planStatusSchema = z.object({ status: z.enum(MANUAL_PLAN_STATUSES) });
@@ -73,6 +79,8 @@ export const planProduceSchema = z.object({
   qty: zeroOrMore,
   finish: z.boolean(),
   returns: z.array(z.object({ itemId: z.string().min(1), qty: zeroOrMore })).max(500),
+  /** The day the goods came in, when it is not the day of typing. */
+  date: isoDate,
   note: docText(300),
 }).refine(body => body.finish || body.qty > 0, { message: 'Enter the quantity made.', path: ['qty'] });
 export type PlanProduceDto = z.infer<typeof planProduceSchema>;
@@ -87,8 +95,8 @@ export const planCheckSchema = z.object({
 export type PlanCheckDto = z.infer<typeof planCheckSchema>;
 
 export interface ProductionBatch {
-  /** The plan's number and the batch's, e.g. PRD-0007-2. */
-  code: string; at: string; by: string; qty: number; note: string | null;
+  /** The production inward number, e.g. PIN-MEL-0012; older batches carry the plan's number, e.g. PRD-0007-2. */
+  code: string; at: string; by: string; qty: number; note: string | null; date?: string | null;
   /** False when the item's master says no quality inspection: it went straight to stock. */
   inspect: boolean;
   checks: { at: string; by: string; passed: number; rework: number; rejected: number; reason: string | null }[];
@@ -110,7 +118,7 @@ export interface PlanData {
   issueCode: string;
   /** The BOM as it was when the plan was made: quantity of each component per unit made. */
   bom: { itemId: string; perUnit: number }[];
-  jobOrder: { code: string; type: JobOrderType; vendorId: string | null; at: string; by: string } | null;
+  jobOrder: { code: string; type: JobOrderType; vendorId: string | null; at: string; by: string; startDate?: string | null; dueDate?: string | null } | null;
   issues: { at: string; by: string; note: string | null; lines: { itemId: string; qty: number }[];
     /** Corrections, oldest first, each with the quantities it replaced. */
     fixes?: (DocStamp & { was: { itemId: string; qty: number }[] })[] }[];

@@ -36,6 +36,10 @@ const CompilationPage = lazy(() => import('./inventory/PurchasePage').then(modul
 const DraftPoPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.DraftPoPage })));
 const PoPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.PoPage })));
 const PendencyPage = lazy(() => import('./inventory/PurchasePage').then(module => ({ default: module.PendencyPage })));
+const JobOrderPage = lazy(() => import('./inventory/JobOrderPages').then(module => ({ default: module.JobOrderPage })));
+const JobRegisterPage = lazy(() => import('./inventory/JobOrderPages').then(module => ({ default: module.JobRegisterPage })));
+const JobReceiptPage = lazy(() => import('./inventory/JobOrderPages').then(module => ({ default: module.JobReceiptPage })));
+const ProductionInwardPage = lazy(() => import('./inventory/JobOrderPages').then(module => ({ default: module.ProductionInwardPage })));
 const IndentPage = lazy(() => import('./inventory/IndentPage').then(module => ({ default: module.IndentPage })));
 const CpoPage = lazy(() => import('./inventory/CpoPage').then(module => ({ default: module.CpoPage })));
 const CpoPendencyPage = lazy(() => import('./inventory/CpoPendencyPage').then(module => ({ default: module.CpoPendencyPage })));
@@ -116,6 +120,10 @@ const routes = [
     // Production List's truck: opens New Dispatch on that order.
     validateSearch: (search: Record<string, unknown>): { order?: string } => (search.order ? { order: String(search.order) } : {}),
   }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/production/job-order', component: JobOrderPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/production/job-register', component: JobRegisterPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/production/job-receipt', component: JobReceiptPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/production/inward', component: ProductionInwardPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/production/plans', component: PlansPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/purchase/compilation', component: CompilationPage }),
   createRoute({ getParentRoute: () => rootRoute, path: '/purchase/draft', component: DraftPoPage }),

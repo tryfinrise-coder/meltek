@@ -846,8 +846,8 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 @media (prefers-reduced-motion: reduce) { .plan-hint { animation: none; } }
 .cpo-panel > .plan-comp .ux-search { flex: 0 1 260px; margin-left: auto; }
 .cpo-panel > .plan-comp .uz-section button { height: 26px; font-size: 12px; }
-.batch-form { display: grid; grid-template-columns: 190px minmax(0, 1fr) minmax(0, 1.2fr); gap: 14px; align-items: start; }
-.batch-last { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.batch-form { display: grid; grid-template-columns: 190px 170px minmax(0, 1fr); gap: 14px; align-items: start; }
+.batch-last { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .batch-last input { margin-top: 3px; accent-color: var(--brand); }
 .batch-last b, .batch-last small { display: block; } .batch-last small { font-size: 11.5px; color: var(--text-2); }
 .batch-check { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }

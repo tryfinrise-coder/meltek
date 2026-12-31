@@ -86,6 +86,10 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     { to: '/purchase/pendency', label: 'PO pendency', icon: HiOutlineChartBar, match: p => p === '/purchase/pendency', permission: 'purchase.view' },
   ] },
   { title: 'Production', icon: HiOutlineChip, items: [
+    { to: '/production/job-order', label: 'Job Order', icon: HiOutlineDocumentAdd, match: p => p === '/production/job-order', permission: 'production.view' },
+    { to: '/production/job-register', label: 'Job Work Register', icon: HiOutlineClipboardList, match: p => p === '/production/job-register', permission: 'production.view' },
+    { to: '/production/job-receipt', label: 'Job Work Mat. Receipt', icon: HiOutlineTruck, match: p => p === '/production/job-receipt', permission: 'production.view' },
+    { to: '/production/inward', label: 'Production Inward', icon: HiOutlineClipboardCheck, match: p => p === '/production/inward', permission: 'production.view' },
     { to: '/production/plans', label: 'Production plans', icon: HiOutlineChip, match: p => p === '/production/plans', permission: 'production.view' },
   ] },
   { title: 'Designs', icon: HiOutlineCollection, items: [

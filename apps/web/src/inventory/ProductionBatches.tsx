@@ -3,9 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { HiOutlineBadgeCheck, HiOutlineChip, HiOutlineCheckCircle } from 'react-icons/hi';
 import { batchFigures, batchUse, planLines, planOutput, round, type InventoryDoc, type MasterRecord, type PlanData, type ProductionBatch } from '@meltek/schema';
 import { api } from '../shared/api';
+import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
 import { Button, Callout } from '../shared/primitives';
-import { DocDialog, QtyInput, Tag, errorText, fmt, mTh, nameOf, stamp, uomOf } from './common';
+import { DocDialog, QtyInput, Tag, errorText, fmt, mTh, nameOf, stamp, today, uomOf } from './common';
 
 type Plan = InventoryDoc<PlanData>;
 type Items = Map<string, MasterRecord>;
@@ -29,6 +30,7 @@ export function ProduceDialog({ plan, byId, onClose }: { plan: Plan; byId: Items
   const [finishPicked, setFinish] = useState<boolean | null>(null);
   const [returns, setReturns] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
+  const [date, setDate] = useState(today());
   const qty = value(typed);
   // On hold, the plan can only be closed; otherwise the last batch is offered once nothing is left to make.
   const finish = data.status === 'hold' || (finishPicked ?? qty >= output.left);
@@ -38,13 +40,14 @@ export function ProduceDialog({ plan, byId, onClose }: { plan: Plan; byId: Items
   const short = lines.some(line => round((data.bom.find(part => part.itemId === line.itemId)?.perUnit ?? 0) * qty) > line.balance);
   const inspect = item?.data.qualityInspection !== 'Not-required';
   const save = useMutation({
-    mutationFn: () => api.planProduce(plan.id, { qty, finish, note: note.trim() || null, returns: finish ? lines.map(line => ({ itemId: line.itemId, qty: backOf(line.itemId) })) : [] }),
+    mutationFn: () => api.planProduce(plan.id, { qty, finish, date: date || null, note: note.trim() || null, returns: finish ? lines.map(line => ({ itemId: line.itemId, qty: backOf(line.itemId) })) : [] }),
     onSuccess: () => { refresh(); onClose(); },
   });
   return (
-    <DocDialog icon={HiOutlineChip} title={`Record production ${plan.code}`} sub={`${nameOf(item)} (${item?.code ?? ''}) · target ${fmt(data.qty)} ${unit} · made so far ${fmt(output.made)}`} onClose={onClose}>
+    <DocDialog icon={HiOutlineChip} title={`Record production ${plan.code}`} sub={`${data.jobOrder ? `${data.jobOrder.code} · ` : ''}${nameOf(item)} (${item?.code ?? ''}) · target ${fmt(data.qty)} ${unit} · made so far ${fmt(output.made)}`} onClose={onClose}>
       <div className="batch-form">
         <label className="ux-field"><span>Quantity made now</span><span className="plan-unit"><QtyInput label="Quantity made now" value={typed} onChange={setTyped} /><i>{unit}</i></span><small className="st-dim">{fmt(output.left)} still to make</small></label>
+        <div className="ux-field"><span>Date</span><DateInput label="Date" value={date} max={today()} onChange={setDate} /></div>
         <label className="ux-field"><span>Remarks</span><input className="st-in" value={note} maxLength={300} onChange={event => setNote(event.target.value)} /></label>
         <label className="batch-last"><input type="checkbox" checked={finish} disabled={data.status === 'hold'} onChange={event => setFinish(event.target.checked)} />
           <span><b>This is the last batch</b><small>Closes the plan. Return leftover material below; the rest is booked as used.</small></span></label>

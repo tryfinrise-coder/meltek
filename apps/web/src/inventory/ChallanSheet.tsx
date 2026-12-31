@@ -1,11 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { HiChevronDown, HiOutlineDocumentDownload, HiOutlineExclamation, HiOutlinePrinter, HiOutlineTruck, HiX, HiZoomIn, HiZoomOut } from 'react-icons/hi';
+import { HiOutlineTruck } from 'react-icons/hi';
 import { DISPATCH_MODE_LABEL, round, type CpoDoc, type DispatchDoc, type MasterRecord } from '@meltek/schema';
-import { Flow, MM, paginate, type Table, type Unit } from '../master/BomSheet';
-import { savePagesPdf } from '../master/pagesPdf';
-import { RowMenu } from '../master/RowMenu';
-import seal from '../assets/meltek-seal.png';
+import type { Table, Unit } from '../master/BomSheet';
+import { PaperSheet, infoRow, letterhead } from './PaperSheet';
 import { day, fmt, nameOf, text, uomOf } from './common';
 
 const amount = (value: number) => value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -30,23 +26,10 @@ function Address({ value }: { value: string }) {
 /** Delivery challan of one dispatch on A4: preview, print and direct PDF, like the BOM. */
 export function ChallanSheet({ dispatch, order, byId, company, onClose }: { dispatch: DispatchDoc; order: CpoDoc; byId: Map<string, MasterRecord>; company: MasterRecord | undefined; onClose: () => void }) {
   const { code, data } = dispatch;
-  const stage = useRef<HTMLDivElement>(null);
-  const measure = useRef<HTMLDivElement>(null);
-  const [saving, setSaving] = useState<'' | 'busy' | 'failed'>('');
-  const [zoom, setZoom] = useState(() => Math.max(0.4, Math.min(1, Math.floor(((window.innerWidth - 32) / (210 * MM)) * 20) / 20)));
-  const zoomBy = (by: number) => setZoom(now => Math.min(2, Math.max(0.4, Math.round((now + by) * 10) / 10)));
-  useEffect(() => { stage.current?.focus(); }, []);
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
   const customer = byId.get(order.data.customerId);
   const seller = text(company?.data.name ?? data.company) || 'Meltek';
   const ro = order.data.type === 'rc';
   const uoms = [...new Set(data.lines.map(line => { const item = byId.get(line.itemId); return item ? uomOf(item) : ''; }))];
-  const row = (label: string, value: ReactNode, label2: string, value2: ReactNode) => <tr><th>{label}</th><td>{value || '-'}</td><th>{label2}</th><td>{value2 || '-'}</td></tr>;
   const tables: Record<string, Table> = {
     items: {
       cols: ro ? [6, 10, 11, 29, 10, 9, 7, 8, 10] : [6, 11, 38, 11, 9, 7, 8, 10],
@@ -54,23 +37,15 @@ export function ChallanSheet({ dispatch, order, byId, company, onClose }: { disp
     },
   };
   const units: Unit[] = [
-    { key: 'head', render: () => (
-      <header className="bom-head">
-        <div className="chal-seller">
-          <strong>{seller}</strong>
-          {text(company?.data.address).split('\n').filter(Boolean).map((line, i) => <div key={i}>{line}</div>)}
-          {text(company?.data.gstNumber) && <div>GSTIN: {text(company?.data.gstNumber)}</div>}
-        </div>
-        <img className="bom-seal" src={seal} alt="Meltek" width={96} height={96} />
-      </header>) },
+    letterhead(seller, company),
     { key: 'title', render: () => <h1 className="chal-title">{data.cancelled ? 'DELIVERY CHALLAN - CANCELLED' : 'DELIVERY CHALLAN'}</h1> },
     { key: 'info', render: () => (
       <table className="chal-info"><tbody>
-        {row('Challan No.', <b>{code}</b>, 'Challan Date', day(data.date))}
-        {row(ro ? 'Customer RC No.' : 'Customer PO No.', order.data.poNo, ro ? 'RC Date' : 'PO Date', day(order.data.poDate))}
-        {row('Our Order No.', order.code, 'Invoice No.', data.invoiceNo)}
-        {row('Dispatch Mode', data.mode && DISPATCH_MODE_LABEL[data.mode], 'Vehicle No.', data.vehicle)}
-        {row('Driver Name', data.driver, 'Driver Phone', data.phone)}
+        {infoRow('Challan No.', <b>{code}</b>, 'Challan Date', day(data.date))}
+        {infoRow(ro ? 'Customer RC No.' : 'Customer PO No.', order.data.poNo, ro ? 'RC Date' : 'PO Date', day(order.data.poDate))}
+        {infoRow('Our Order No.', order.code, 'Invoice No.', data.invoiceNo)}
+        {infoRow('Dispatch Mode', data.mode && DISPATCH_MODE_LABEL[data.mode], 'Vehicle No.', data.vehicle)}
+        {infoRow('Driver Name', data.driver, 'Driver Phone', data.phone)}
       </tbody></table>) },
     { key: 'parties', render: () => (
       <table className="chal-info chal-parties"><tbody>
@@ -97,53 +72,6 @@ export function ChallanSheet({ dispatch, order, byId, company, onClose }: { disp
       </tr></tbody></table>) },
   ];
 
-  const [sizes, setSizes] = useState<{ height: Record<string, number>; head: Record<string, number> } | null>(null);
-  useLayoutEffect(() => {
-    const read = () => {
-      const height: Record<string, number> = {}; const head: Record<string, number> = {};
-      measure.current?.querySelectorAll<HTMLElement>('[data-k]').forEach(el => { height[el.dataset.k!] = el.getBoundingClientRect().height; });
-      measure.current?.querySelectorAll<HTMLElement>('[data-head]').forEach(el => { head[el.dataset.head!] = el.getBoundingClientRect().height; });
-      setSizes({ height, head });
-    };
-    read();
-    void document.fonts?.ready.then(read);
-  }, [dispatch, order, byId, company]);
-  const pages = sizes ? paginate(units, sizes.height, sizes.head) : [];
-
-  const savePdf = async () => {
-    setSaving('busy');
-    try { await savePagesPdf(`Challan_${code}.pdf`, [...stage.current!.querySelectorAll('.bom-page')]); setSaving(''); } catch { setSaving('failed'); }
-  };
-
-  return createPortal(
-    <div className="bom-overlay" role="dialog" aria-modal="true" aria-label={`Delivery challan ${code}`}>
-      <header className="bom-bar">
-        <span className="master-icon"><HiOutlineTruck aria-hidden="true" /></span>
-        <div className="bom-title"><h3>Delivery Challan <span className="m-code">{code}</span></h3><p>{text(customer?.data.name)}</p></div>
-        <div className="bom-zoom" role="group" aria-label="Zoom">
-          <button type="button" aria-label="Zoom out" disabled={zoom <= 0.4} onClick={() => zoomBy(-0.1)}><HiZoomOut aria-hidden="true" /></button>
-          <button type="button" className="num" aria-label={`Zoom ${Math.round(zoom * 100)}%, back to 100%`} onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
-          <button type="button" aria-label="Zoom in" disabled={zoom >= 2} onClick={() => zoomBy(0.1)}><HiZoomIn aria-hidden="true" /></button>
-        </div>
-        <RowMenu label="Print or save as PDF" disabled={saving === 'busy'} face={<><HiOutlinePrinter aria-hidden="true" />{saving === 'busy' ? 'Saving PDF…' : 'Print / Save PDF'}<HiChevronDown aria-hidden="true" /></>} items={[
-          { label: 'Print', icon: <HiOutlinePrinter aria-hidden="true" />, onClick: () => window.print() },
-          { label: 'Save as PDF', icon: <HiOutlineDocumentDownload aria-hidden="true" />, onClick: () => void savePdf() },
-        ]} />
-        <button type="button" className="m-icon-btn" aria-label="Close" title="Close (Esc)" onClick={onClose}><HiX aria-hidden="true" /></button>
-        {!company && <p className="bom-failed" role="alert"><HiOutlineExclamation className="mr-1 inline h-4 w-4" aria-hidden="true" />{data.company ? `"${data.company}" is not in the Vertical Master` : 'This order has no company'}, so the challan prints without your address and GSTIN.</p>}
-        {saving === 'failed' && <p className="bom-failed" role="alert">The PDF could not be made. Choose Print, then "Save as PDF" as the destination.</p>}
-      </header>
-      <div ref={measure} className="bom-sheet bom-measure" aria-hidden="true"><Flow units={units} tables={tables} /></div>
-      <div className="bom-body"><div ref={stage} className="bom-stage" tabIndex={-1}><div className="bom-pages" style={{ '--z': zoom } as React.CSSProperties}>
-        {pages.map((page, n) => (
-          <article key={n} className="bom-sheet bom-page" aria-label={`Page ${n + 1} of ${pages.length}`}>
-            <img className="bom-mark" src={seal} alt="" aria-hidden="true" />
-            <Flow units={page} tables={tables} />
-            <footer className="bom-foot"><span>Delivery Challan - {code}</span><span>Page {n + 1} of {pages.length}</span></footer>
-          </article>
-        ))}
-      </div></div></div>
-    </div>,
-    document.body,
-  );
+  return <PaperSheet icon={HiOutlineTruck} title="Delivery Challan" code={code} sub={text(customer?.data.name)} units={units} tables={tables} onClose={onClose}
+    warning={company ? undefined : `${data.company ? `"${data.company}" is not in the Vertical Master` : 'This order has no company'}, so the challan prints without your address and GSTIN.`} />;
 }

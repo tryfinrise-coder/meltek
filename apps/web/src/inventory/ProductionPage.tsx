@@ -217,7 +217,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
 
   const [joType, setJoType] = useState<JobOrderType>('inhouse');
   const [joVendor, setJoVendor] = useState('');
-  const jobOrder = useMutation({ mutationFn: () => api.planJobOrder(plan.id, { type: joType, vendorId: joType === 'jobwork' ? joVendor : null }), onSuccess: done });
+  const jobOrder = useMutation({ mutationFn: () => api.raiseJobOrders({ planIds: [plan.id], type: joType, vendorId: joType === 'jobwork' ? joVendor : null }), onSuccess: done });
   const status = useMutation({ mutationFn: (next: string) => api.planStatus(plan.id, next), onSuccess: done });
 
   const [issueQty, setIssueQty] = useState<Record<string, string>>(() => Object.fromEntries(lines.map(line => [line.itemId, line.pending ? String(line.pending) : ''])));

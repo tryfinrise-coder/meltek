@@ -55,6 +55,17 @@ describe('inventory documents', () => {
 });
 
 describe('production plans', () => {
+  it('job orders: each plan once, a job worker for outside work, and dates in order', async () => {
+    const { jobOrderSchema } = await import('@meltek/schema');
+    const ok = (body: object) => jobOrderSchema.safeParse({ planIds: ['a', 'b'], type: 'inhouse', ...body }).success;
+    expect(ok({})).toBe(true);
+    expect(ok({ planIds: [] })).toBe(false);
+    expect(ok({ planIds: ['a', 'a'] })).toBe(false);
+    expect(ok({ type: 'jobwork' })).toBe(false);
+    expect(ok({ type: 'jobwork', vendorId: 'v' })).toBe(true);
+    expect(ok({ startDate: '2026-12-31', dueDate: '2026-12-30' })).toBe(false);
+  });
+
   it('batches: passed goes to stock, rework waits again, a rejected piece is made again until the plan is finished', async () => {
     const { batchUse, cpoPendency, planCheckSchema, planOutput, planProduceSchema } = await import('@meltek/schema');
     const check = (passed: number, rework: number, rejected: number) => ({ at: '', by: '', passed, rework, rejected, reason: 'x' });

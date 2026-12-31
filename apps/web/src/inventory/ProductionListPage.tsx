@@ -23,7 +23,7 @@ const TONE: Record<PlanStatus, string> = { pending: 'pending', progress: 'partia
 const isOpen = (plan: Plan) => !['completed', 'cancelled'].includes(plan.data.status);
 
 /** The plans with the names they need: items, customers, job workers and the customer order each was made for. */
-function useProduction(enabled: boolean) {
+export function useProduction(enabled: boolean) {
   const canOrders = usePermission('cpo.view');
   const plans = useQuery({ queryKey: ['production', 'plans'], queryFn: api.plans, enabled });
   const orders = useQuery({ queryKey: ['cpo'], queryFn: api.cpos, enabled: enabled && canOrders });

@@ -97,6 +97,17 @@ Numbering seen: GRN-MEL-#### · SRC-MEL-#### (return challan) · MI-2026-### (is
 
 ---
 
+## 1.11 Production menu (read 31 Dec 2026)
+
+| Old page | Ours |
+|---|---|
+| **Job Order**: plan lines without a job order; tick, then Raise Job Order | `/production/job-order`. One job order per plan. The old list also shows every SFG inside a plan as its own line; ours needs a separate plan for that SFG |
+| **Job Work Register**: every job order with maker, dates, status, PDF | `/production/job-register`, with item, quantity and made added, and the printed job order |
+| **Job Work Mat. Receipt**: goods back from job workers | `/production/job-receipt`: batches of job orders given outside |
+| **Production Inward** (PIN-MEL-####): goods made in-house | `/production/inward`: batches of in-house job orders. Batches saved before this carry the plan's number (PRD-0005-1) |
+
+---
+
 ## 2. How stock moves (one picture)
 
 ```

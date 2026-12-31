@@ -378,7 +378,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <Header onOpenDrawer={() => setDrawerOpen(true)} isDrawer={isDrawer} calculatorStatus={calculatorStatus} />
 
         <a href="#workspace-content" className="skip-navigation">Skip to content</a>
-        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path.startsWith('/inventory') || path.startsWith('/production') || path.startsWith('/purchase') || path.startsWith('/customer-order') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
+        <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path.startsWith('/inventory') || path.startsWith('/production') || path.startsWith('/purchase') || path.startsWith('/customer-order') || path === '/users' || path === '/dashboard' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
           {children}
         </main>
       </motion.div>

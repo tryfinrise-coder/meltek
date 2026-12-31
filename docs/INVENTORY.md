@@ -15,7 +15,7 @@ Summary cards: Total RM items (1,627) · Positive stock (867) · Excess stock (1
 
 | Tab | Columns |
 |---|---|
-| All Stock (RM) | Item code, Name, Description, HSN/SAC, Type, Purchase UOM, Reorder level, MOQ, Pack qty, **Physical qty**, **MIP qty** (material in purchase: still to come on open POs; a click lists them), **Allocated qty**, Stock UOM, **Available stock**, **WIP qty**, **Excess qty**, **Rejected qty**, **Damaged qty**, **Lost qty**, Opening qty, Opening date, Job-work stock, Last updated |
+| All Stock (RM) | Item code, Name, Description, HSN/SAC, Type, Purchase UOM, Reorder level, MOQ, Pack qty, **Physical qty**, **MIP qty** (material in purchase: still to come on open POs), **Allocated qty** (still to be issued to open plans); resting the mouse on either lists the POs or plans behind it, a click opens them in full, Stock UOM, **Available stock**, **WIP qty**, **Excess qty**, **Rejected qty**, **Damaged qty**, **Lost qty**, Opening qty, Opening date, Job-work stock, Last updated |
 | SFG Stock (138) | SKU, Name, Description, HSN, Type, UOM, Price, SFG stock qty, Made-to-stock qty, Total stock, Stock value, Last updated |
 | FG Stock (40) | SKU, Name, Description, HSN, Type, UOM, FG stock qty, Made-to-stock qty, Last updated |
 | Excess Qty (58) | RM columns up to Excess qty, plus a **Return to Physical** action |

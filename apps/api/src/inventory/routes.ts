@@ -25,18 +25,20 @@ export function buildStockRouter(): Router {
     const store = store_(req);
     const { scope } = companiesOf(req);
     const docs = <T>(kind: string) => store.listMaster(kind as unknown as MasterKind) as unknown as Promise<(Omit<MasterRecord, 'data'> & { data: T })[]>;
-    const [rm, sfg, fg, vendors, plans, pos, grns, opening] = await Promise.all([
+    const [rm, sfg, fg, vendors, plans, pos, grns, opening, orders] = await Promise.all([
       store.listMaster('rm'), store.listMaster('sfg'), store.listMaster('fg'), store.listMaster('vendor'),
-      docs<PlanData>('plan'), docs<PoData>('po'), docs<GrnData>('grn'), store.listStockMoves({ refPrefix: 'SR-' }),
+      docs<PlanData>('plan'), docs<PoData>('po'), docs<GrnData>('grn'), store.listStockMoves({ refPrefix: 'SR-' }), docs<unknown>('cpo'),
     ]);
     const items = new Map([...rm, ...sfg, ...fg].map(item => [item.id, item]));
     const names = new Map(vendors.map(vendor => [vendor.id, String(vendor.data.name ?? '')]));
-    const { figures, mip } = registerFigures({
-      plans: plans.map(plan => plan.data), pos, grns, opening,
+    const orderCodes = new Map(orders.map(order => [order.id, order.code ?? '']));
+    const { figures, mip, alloc } = registerFigures({
+      plans, pos, grns, opening,
       factor: id => { const item = items.get(id); return item ? factorOf(item) : 1; }, vendor: id => names.get(id) ?? '',
+      item: id => ({ code: items.get(id)?.code ?? '', name: String(items.get(id)?.data.itemName ?? '') }), order: id => orderCodes.get(id) ?? '',
     });
     const visible = (id: string) => { const item = items.get(id); return Boolean(item && masterInScope(item, scope)); };
-    res.json({ figures: Object.fromEntries([...figures].filter(([id]) => visible(id))), mip: mip.filter(line => visible(line.itemId)) });
+    res.json({ figures: Object.fromEntries([...figures].filter(([id]) => visible(id))), mip: mip.filter(line => visible(line.itemId)), alloc: alloc.filter(line => visible(line.itemId)) });
   }));
 
   /** The ledger, newest first: one item's movements, or the recent ones across all items. */

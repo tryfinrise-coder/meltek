@@ -228,7 +228,7 @@ export function CpoPlanPage() {
       </section>
       {save.error && <Callout tone="warn" title="That did not save">{errorText(save.error)}</Callout>}
 
-      <section className="cpo-panel">
+      <section className="cpo-panel plan-list">
         <header className="plan-comp"><HiOutlineCollection aria-hidden="true" /><h4>Component Details</h4>
           {needed.length > 0 && <>
             <div className="uz-section" role="tablist" aria-label="BOM levels">
@@ -244,7 +244,7 @@ export function CpoPlanPage() {
             <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Find a component…" aria-label="Find a component" value={find} onChange={event => setFind(event.target.value)} /></label>
           </>}
         </header>
-        {shown.length > 0 && <div className="overflow-x-auto">
+        {shown.length > 0 && <div className="overflow-x-auto plan-rows" key={`${view}|${kind}`}>
           <table className="m-table cpo-dense">
             <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
             <tbody>

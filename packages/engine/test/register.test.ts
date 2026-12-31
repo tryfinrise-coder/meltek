@@ -8,7 +8,7 @@ const plan = (over: Partial<PlanData> = {}) => ({
 const po = (over: Partial<PoData> = {}) => ({ id: 'p1', code: 'PO/1', createdAt: '2026-12-01', data: {
   vendorId: 'v', dueDate: '2027-01-05', status: 'partial', lines: [{ itemId: 'a', qty: 100, rate: 5, status: 'approved' }, { itemId: 'b', qty: 9, rate: 1, status: 'rejected' }], ...over } as unknown as PoData });
 const grn = (receivedQty: number, cancelled = false) => ({ data: { poId: 'p1', cancelled: cancelled || undefined, lines: [{ itemId: 'a', receivedQty }] } as unknown as GrnData });
-const figures = (input: Partial<Parameters<typeof registerFigures>[0]>) => registerFigures({ plans: [], pos: [], grns: [], opening: [], factor: () => 1, vendor: id => id, ...input });
+const figures = (input: Partial<Parameters<typeof registerFigures>[0]>) => registerFigures({ plans: [], pos: [], grns: [], opening: [], factor: () => 1, vendor: id => id, item: id => ({ code: id, name: id }), order: id => id, ...input });
 
 describe('Stock Register figures', () => {
   it('MIP is what approved lines of open POs still bring, in the stock UOM', () => {
@@ -20,10 +20,14 @@ describe('Stock Register figures', () => {
     expect(figures({ pos: [po()], grns: [grn(120)] }).mip).toEqual([]);
   });
   it('allocated, excess, job work and made to stock come from the plans', () => {
-    const { figures: got } = figures({ plans: [plan(), plan({ status: 'completed', produced: 7 }), plan({ status: 'completed', produced: 5, cpo: { id: 'c', key: 'k' } })] });
+    const { figures: got } = figures({ plans: [plan(), plan({ status: 'completed', produced: 7 }), plan({ status: 'completed', produced: 5, cpo: { id: 'c', key: 'k' } })].map(data => ({ code: 'PRD-1', data })) });
     expect(got.get('a')).toMatchObject({ allocated: 0, excess: 5 });
     expect(got.get('b')).toMatchObject({ allocated: 6, excess: 0 });
     expect(got.get('sfg')!.made).toBe(7);
+  });
+  it('allocated names the open plans still waiting for the item', () => {
+    const { alloc } = figures({ plans: [{ code: 'PRD-1', data: plan({ dueDate: '2027-01-05', cpo: { id: 'c', key: 'k' } }) }, { code: 'PRD-2', data: plan({ status: 'cancelled' }) }] });
+    expect(alloc).toEqual([{ itemId: 'b', plan: 'PRD-1', makes: 'sfg', makesName: 'sfg', qty: 10, order: 'c', status: 'progress', due: '2027-01-05', required: 10, issued: 4, pending: 6 }]);
   });
   it('available matches the old register (RM-1153, RM-059)', () => {
     expect(availableOf(159.87, { mip: 546.13, excess: 2, allocated: 651 })).toBe(57);

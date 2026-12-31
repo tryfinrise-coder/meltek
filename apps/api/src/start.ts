@@ -1,28 +1,14 @@
 import http from 'node:http';
 import pino from 'pino';
+import { startingHandler } from './starting.js';
 
 const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
 const port = Number(process.env.PORT ?? 3000);
 
 // Hostinger requires listen() within 3 seconds.
-// Only http and pino are loaded statically (fast).
+// Only http, pino and the small starting page are loaded statically (fast).
 // The full app is loaded via dynamic import() AFTER listen().
-const STARTING_PAGE = '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2"><title>Meltek</title>'
-  + '<body style="margin:0;display:grid;place-items:center;height:100vh;font:15px system-ui,sans-serif;color:#475467;background:#f4f5f7">'
-  + '<p>Meltek is starting, one moment…</p></body>';
-let handler: http.RequestListener = (req, res) => {
-  res.statusCode = 503;
-  res.setHeader('Retry-After', '2');
-  res.setHeader('Cache-Control', 'no-store');
-  // People opening a page get a page that reloads itself; API calls keep the short JSON answer.
-  if (!req.url?.startsWith('/api') && req.headers.accept?.includes('text/html')) {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(STARTING_PAGE);
-    return;
-  }
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify({ status: 'starting' }));
-};
+let handler: http.RequestListener = startingHandler;
 
 const server = http.createServer((req, res) => handler(req, res));
 server.listen(port, '0.0.0.0', () => {

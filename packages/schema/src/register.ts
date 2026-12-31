@@ -20,6 +20,8 @@ export interface ItemFigures {
 }
 /** One open PO line behind an item's MIP, in the stock UOM. */
 export interface MipLine { itemId: string; po: string; vendor: string; due: string | null; planned: number; received: number; pending: number; createdAt: string }
+/** One open plan still waiting for an item, behind the item's Allocated. `order` is the customer order it is made for. */
+export interface AllocLine { itemId: string; plan: string; makes: string; makesName: string; qty: number; order: string; status: PlanData['status']; due: string | null; required: number; issued: number; pending: number }
 export const NO_FIGURES: ItemFigures = { mip: 0, mipValue: 0, allocated: 0, excess: 0, jobwork: 0, made: 0, opening: null };
 
 /** Stock units in one purchase unit: 1 when both UOMs match, else the RM master's Base Qty (as the old system converts). */
@@ -36,16 +38,23 @@ export function floorExcess(plan: PlanData): Map<string, number> {
   return new Map(planLines(plan).map(line => [line.itemId, Math.max(0, Math.min(line.balance, round(line.issued - line.returned - line.required)))] as const).filter(([, qty]) => qty > 0));
 }
 
-export function registerFigures({ plans, pos, grns, opening, factor, vendor }: {
-  plans: readonly PlanData[]; pos: readonly { id: string; code: string | null; createdAt: string; data: PoData }[]; grns: readonly { data: GrnData }[];
+export function registerFigures({ plans, pos, grns, opening, factor, vendor, item, order }: {
+  plans: readonly { code: string | null; data: PlanData }[]; pos: readonly { id: string; code: string | null; createdAt: string; data: PoData }[]; grns: readonly { data: GrnData }[];
   opening: readonly StockMove[]; factor: (itemId: string) => number; vendor: (id: string) => string;
-}): { figures: Map<string, ItemFigures>; mip: MipLine[] } {
+  item: (id: string) => { code: string; name: string }; order: (id: string) => string;
+}): { figures: Map<string, ItemFigures>; mip: MipLine[]; alloc: AllocLine[] } {
   const figures = new Map<string, ItemFigures>();
   const of = (id: string) => { const found = figures.get(id) ?? { ...NO_FIGURES }; figures.set(id, found); return found; };
-  for (const plan of plans) {
+  const alloc: AllocLine[] = [];
+  for (const { code, data: plan } of plans) {
     const open = !['completed', 'cancelled'].includes(plan.status);
     for (const line of planLines(plan)) {
-      if (open) of(line.itemId).allocated = round(of(line.itemId).allocated + line.pending);
+      if (open && line.pending > 0) {
+        of(line.itemId).allocated = round(of(line.itemId).allocated + line.pending);
+        const makes = item(plan.itemId);
+        alloc.push({ itemId: line.itemId, plan: code ?? '', makes: makes.code, makesName: makes.name, qty: plan.qty, order: plan.cpo ? order(plan.cpo.id) : '', status: plan.status, due: plan.dueDate,
+          required: line.required, issued: line.issued, pending: line.pending });
+      }
       if (plan.jobOrder?.type === 'jobwork') of(line.itemId).jobwork = round(of(line.itemId).jobwork + line.balance);
     }
     for (const [id, qty] of floorExcess(plan)) of(id).excess = round(of(id).excess + qty);
@@ -67,7 +76,7 @@ export function registerFigures({ plans, pos, grns, opening, factor, vendor }: {
     }
   }
   for (const move of opening) if (move.type === 'opening' && move.bucket === 'physical') of(move.itemId).opening = { qty: move.qty, at: move.at };
-  return { figures, mip };
+  return { figures, mip, alloc };
 }
 
 export const excessReturnSchema = z.object({

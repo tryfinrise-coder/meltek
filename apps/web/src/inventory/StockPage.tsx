@@ -1,5 +1,5 @@
 import '../master/master.css';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearch } from '@tanstack/react-router';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import {
 } from 'react-icons/hi';
 import {
   COUNT_BUCKETS, STOCK_BUCKETS, STOCK_BUCKET_LABEL, STOCK_MOVE_LABEL, NO_FIGURES, availableOf, masterRefLabel, round,
-  type ItemFigures, type MipLine, type CountBucket, type MasterRecord, type StockBucket, type StockKind, type StockMove, type StockRow,
+  PLAN_STATUS_LABEL, type AllocLine, type ItemFigures, type MipLine, type CountBucket, type MasterRecord, type StockBucket, type StockKind, type StockMove, type StockRow,
 } from '@meltek/schema';
 import { api, ApiError } from '../shared/api';
 import { DateInput } from '../shared/DateInput';
@@ -105,7 +105,10 @@ function Register({ items, rows, loading, onOpen }: {
   const [location, setLocation] = useKept('location', '');
   const [uomFilter, setUomFilter] = useKept('uomFilter', '');
   const [flags, setFlags] = useKept<Flag[]>('flags', []);
-  const [mipFor, setMipFor] = useState<MasterRecord | null>(null);
+  const [behindFor, setBehindFor] = useState<Omit<Peek, 'at'> | null>(null);
+  const [peek, setPeek] = useState<Peek | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const [returning, setReturning] = useState<MasterRecord | null>(null);
   // Columns switched away from their default, per tab.
   const [flipped, setFlipped] = useState<string[]>(() => {
@@ -150,6 +153,15 @@ function Register({ items, rows, loading, onOpen }: {
 
   const n = (item: MasterRecord, field: string) => Number(item.data[field]) || 0;
   const pill = (value: number, tone: string) => (value ? <span className={`rg-pill ${tone}`}>{fmt(value)}</span> : '0');
+  // Resting on the number opens the details beside it; a click opens the full window (and is the way in on a phone).
+  const show = (next: Peek | null, wait: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => setPeek(next), wait); };
+  const behind = (figure: Figure, item: MasterRecord, value: number) => (value ? (
+    <button type="button" className={`rg-link ${figure}`} aria-haspopup="dialog" aria-describedby={peek?.item.id === item.id && peek.figure === figure ? 'rg-peek' : undefined}
+      aria-label={`${figure === 'mip' ? 'MIP' : 'Allocated'} of ${item.code}: ${fmt(value)}. See ${figure === 'mip' ? 'its purchase orders' : 'the plans holding it'}`}
+      onMouseEnter={event => show({ figure, item, at: event.currentTarget.getBoundingClientRect() }, peek ? 60 : 180)} onMouseLeave={() => show(null, 220)}
+      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show({ figure, item, at: event.currentTarget.getBoundingClientRect() }, 0); }} onBlur={() => show(null, 0)}
+      onKeyDown={event => { if (event.key === 'Escape') show(null, 0); }}
+      onClick={event => { event.stopPropagation(); clearTimeout(timer.current); setPeek(null); setBehindFor({ figure, item }); }}>{fmt(value)}</button>) : '0');
   const col = {
     hsn: { key: 'hsn', label: 'HSN/SAC', value: item => text(item.data.hsn) },
     type: { key: 'type', label: 'Type', value: item => item.kind.toUpperCase(), cell: item => <span className="m-chip">{item.kind.toUpperCase()}</span> },
@@ -157,7 +169,7 @@ function Register({ items, rows, loading, onOpen }: {
     last: { key: 'last', label: 'Last Updated', kind: 'date', value: lastOf },
     location: { key: 'location', label: 'Location', value: item => text(item.data.location), extra: true },
     inspection: { key: 'inspection', label: 'In QC', kind: 'number', value: item => qtyOf(item).inspection, tone: 'orange', extra: true },
-    alloc: { key: 'alloc', label: 'Alloc. Qty', kind: 'number', value: item => more(item).allocated, tone: 'indigo' },
+    alloc: { key: 'alloc', label: 'Alloc. Qty', kind: 'number', value: item => more(item).allocated, tone: 'indigo', cell: item => behind('alloc', item, more(item).allocated) },
     wip: { key: 'wip', label: 'WIP Qty', kind: 'number', value: item => qtyOf(item).wip, tone: 'orange' },
     rejected: { key: 'rejected', label: 'Rej. Qty', kind: 'number', value: item => qtyOf(item).rejected, tone: 'red' },
     damaged: { key: 'damaged', label: 'Damaged Qty', kind: 'number', value: item => qtyOf(item).damaged, tone: 'red' },
@@ -169,8 +181,7 @@ function Register({ items, rows, loading, onOpen }: {
     { key: 'moq', label: 'MOQ', kind: 'number', value: item => n(item, 'moq'), tone: 'purple' },
     { key: 'pack', label: 'Pack. Qty', kind: 'number', value: item => n(item, 'pkgQty'), tone: 'amber' },
     { key: 'physical', label: 'Phy. Qty', kind: 'number', value: item => qtyOf(item).physical, tone: 'green' },
-    { key: 'mip', label: 'MIP Qty', kind: 'number', value: item => more(item).mip, cell: item => (more(item).mip
-      ? <button type="button" className="rg-link" title="See the purchase orders behind it" aria-label={`MIP of ${item.code}: ${fmt(more(item).mip)}. See its purchase orders`} onClick={event => { event.stopPropagation(); setMipFor(item); }}>{fmt(more(item).mip)}</button> : '0') },
+    { key: 'mip', label: 'MIP Qty', kind: 'number', value: item => more(item).mip, cell: item => behind('mip', item, more(item).mip) },
     col.alloc, col.uom,
     { key: 'avail', label: 'Avail. Stock', kind: 'number', value: availOf, cell: item => pill(availOf(item), availOf(item) < 0 ? 'red' : 'green') },
     col.wip,
@@ -309,7 +320,7 @@ function Register({ items, rows, loading, onOpen }: {
 
       <section className="master-card cpo-card">
         {loading || register.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : <>
-          <div className="master-scroll m-grid" data-left="true" ref={scroller}>
+          <div className="master-scroll m-grid" data-left="true" ref={scroller} onScroll={() => { if (peek) show(null, 0); }}>
             {shown.length > 0 && <table className="m-table cpo-dense rg-table" key={tab}>
               <thead><tr>
                 <th className="right" {...pins[0]}><span className="m-th">#</span></th>
@@ -348,32 +359,69 @@ function Register({ items, rows, loading, onOpen }: {
           </div>}
         </>}
       </section>
-      {mipFor && <MipDialog item={mipFor} total={more(mipFor).mip} lines={(register.data?.mip ?? []).filter(line => line.itemId === mipFor.id)} onClose={() => setMipFor(null)} />}
+      {peek && register.data && <PeekCard peek={peek} data={register.data} onStay={() => clearTimeout(timer.current)} onLeave={() => show(null, 150)} />}
+      {behindFor && register.data && <DocDialog icon={behindFor.figure === 'mip' ? HiOutlineShoppingCart : HiOutlineCollection} title={BEHIND_TITLE[behindFor.figure]} sub={`${behindFor.item.code} · ${nameOf(behindFor.item)}`} onClose={() => setBehindFor(null)}>
+        <Behind figure={behindFor.figure} item={behindFor.item} data={register.data} /></DocDialog>}
       {returning && <ReturnExcess item={returning} excess={more(returning).excess} onClose={() => setReturning(null)} />}
     </>
   );
 }
 
-/** The purchase orders behind an item's MIP quantity. */
-function MipDialog({ item, total, lines, onClose }: { item: MasterRecord; total: number; lines: MipLine[]; onClose: () => void }) {
-  const list = [...lines].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
-  const next = list[0]?.due ?? null;
-  return (
-    <DocDialog icon={HiOutlineShoppingCart} title="MIP Quantity Breakdown" sub={`${item.code} · ${nameOf(item)} · in ${uomOf(item) || 'stock UOM'}`} onClose={onClose}>
-      <dl className="st-cards st-cards-sm">
-        <div className="ok"><dt>Current MIP Qty</dt><dd className="num">{fmt(total)}</dd></div>
-        <div><dt>Open POs</dt><dd className="num">{list.length}</dd></div>
-        <div className="hold"><dt>Next Expected Delivery</dt><dd className="num">{day(next)}</dd></div>
-      </dl>
-      <div className="ux-card overflow-x-auto"><table className="m-table cpo-inner">
-        <thead><tr>{mTh('PO Number')}{mTh('Vendor')}{mTh('Expected Delivery')}{mTh('Planned MIP Qty', 'right')}{mTh('Received Stock', 'right')}{mTh('Pending MIP Qty', 'right')}{mTh('Created')}</tr></thead>
-        <tbody>{list.map((line, i) => (
-          <tr key={i}><td><span className="m-code">{line.po}</span></td><td className="wrap">{line.vendor || '—'}</td>
-            <td className="num">{day(line.due)}{line.due && line.due < todayIso() && <small className="cpo-due late">Overdue</small>}</td>
+type Figure = 'mip' | 'alloc';
+interface Peek { figure: Figure; item: MasterRecord; at: DOMRect }
+
+/** What is behind an item's MIP (purchase orders) or Allocated (production plans): the same in the hover window and the full one. */
+function Behind({ figure, item, data }: { figure: Figure; item: MasterRecord; data: { mip: MipLine[]; alloc: AllocLine[] } }) {
+  const byDue = <T extends { itemId: string; due: string | null; pending: number }>(lines: T[]) =>
+    lines.filter(line => line.itemId === item.id).sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
+  const mip = byDue(data.mip), alloc = byDue(data.alloc);
+  const list: { due: string | null; pending: number }[] = figure === 'mip' ? mip : alloc;
+  const due = (value: string | null) => <td className="num">{day(value)}{value && value < todayIso() && <small className="cpo-due late">Overdue</small>}</td>;
+  return <>
+    <dl className="st-cards st-cards-sm">
+      <div className={figure === 'mip' ? 'ok' : undefined}><dt>{figure === 'mip' ? 'Current MIP Qty' : 'Allocated Qty'}</dt><dd className="num">{fmt(round(list.reduce((sum, line) => sum + line.pending, 0)))} <small>{uomOf(item)}</small></dd></div>
+      <div><dt>{figure === 'mip' ? 'Open POs' : 'Open Plans'}</dt><dd className="num">{list.length}</dd></div>
+      <div className="hold"><dt>{figure === 'mip' ? 'Next Expected Delivery' : 'Next Due'}</dt><dd className="num">{day(list[0]?.due ?? null)}</dd></div>
+    </dl>
+    <div className="ux-card overflow-x-auto"><table className="m-table cpo-inner">
+      {figure === 'mip' ? <>
+        <thead><tr>{mTh('PO Number')}{mTh('Vendor')}{mTh('Expected')}{mTh('Planned', 'right')}{mTh('Received', 'right')}{mTh('Still to come', 'right')}{mTh('Created')}</tr></thead>
+        <tbody>{mip.map((line, i) => (
+          <tr key={i}><td><span className="m-code">{line.po}</span></td><td className="wrap">{line.vendor || '—'}</td>{due(line.due)}
             <td className="right num">{fmt(line.planned)}</td><td className="right num">{fmt(line.received)}</td><td className="right num rg-green"><b>{fmt(line.pending)}</b></td><td className="num">{day(line.createdAt)}</td></tr>
         ))}</tbody>
-      </table></div>
-    </DocDialog>
+      </> : <>
+        <thead><tr>{mTh('Plan')}{mTh('Making')}{mTh('For Order')}{mTh('Due')}{mTh('Needed', 'right')}{mTh('Issued', 'right')}{mTh('Still to issue', 'right')}</tr></thead>
+        <tbody>{alloc.map((line, i) => (
+          <tr key={i}><td><span className="m-code">{line.plan}</span><small className="st-dim block">{PLAN_STATUS_LABEL[line.status]}</small></td>
+            <td className="wrap"><b>{fmt(line.qty)} × {line.makes}</b><small className="st-dim block">{line.makesName}</small></td><td>{line.order || 'For stock'}</td>{due(line.due)}
+            <td className="right num">{fmt(line.required)}</td><td className="right num">{fmt(line.issued)}</td><td className="right num rg-indigo"><b>{fmt(line.pending)}</b></td></tr>
+        ))}</tbody>
+      </>}
+    </table></div>
+  </>;
+}
+const BEHIND_TITLE: Record<Figure, string> = { mip: 'MIP: still to come from purchase', alloc: 'Allocated: held for production plans' };
+
+/** The hover window. In the top layer, so the scrolling table cannot cut it off. */
+function PeekCard({ peek, data, onStay, onLeave }: { peek: Peek; data: { mip: MipLine[]; alloc: AllocLine[] }; onStay: () => void; onLeave: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const card = box.current!;
+    if (!card.matches(':popover-open')) card.showPopover();
+    const { at } = peek;
+    const { offsetWidth: width, offsetHeight: height } = card;
+    // Left of the number, so the mouse can run down the column; under or over it where there is no room.
+    const beside = at.left - width - 14 >= 8;
+    const below = at.bottom + 6 + height <= window.innerHeight - 8;
+    card.style.left = `${beside ? at.left - width - 14 : Math.max(8, Math.min(at.right - width / 2, window.innerWidth - width - 8))}px`;
+    card.style.top = `${beside ? Math.max(8, Math.min(at.top - 40, window.innerHeight - height - 8)) : below ? at.bottom + 6 : Math.max(8, at.top - 6 - height)}px`;
+  }, [peek]);
+  return (
+    <div ref={box} id="rg-peek" popover="manual" className="rg-peek st-form" role="tooltip" onMouseEnter={onStay} onMouseLeave={onLeave}>
+      <header><strong>{BEHIND_TITLE[peek.figure]}</strong><span><span className="m-code">{peek.item.code}</span> {nameOf(peek.item)}</span></header>
+      <Behind figure={peek.figure} item={peek.item} data={data} />
+    </div>
   );
 }
 

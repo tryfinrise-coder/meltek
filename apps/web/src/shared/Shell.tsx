@@ -50,6 +50,9 @@ const masterItem = (kind: MasterKind, label: string): NavItem =>
 
 /** Master sits on top; the design calculator's own pages are grouped below it. */
 const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
+  { title: 'Dashboard', icon: HiOutlineHome, items: [
+    { to: '/dashboard', label: 'MMS Dashboard', icon: HiOutlineHome, match: p => p === '/dashboard' },
+  ] },
   { title: 'Master', icon: HiOutlineDatabase, items: [
     { to: '/master', label: 'Overview', icon: HiOutlineViewGrid, match: p => p === '/master' },
     { to: '/users', label: 'Users', icon: HiOutlineUsers, match: p => p === '/users', permission: 'users.manage' },
@@ -104,7 +107,7 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
 const PAGE_TITLE: Record<string, [string, string]> = Object.fromEntries(
   NAV_GROUPS.filter(group => ['Inventory', 'Customer Order', 'Purchase', 'Production'].includes(group.title))
     .flatMap(group => group.items.map(item => [item.to, [group.title, item.label] as [string, string]]))
-    .concat([['/inventory/returns', ['Inventory', 'Return Challan']], ['/customer-order/plan', ['Customer Order', 'Production Planning']], ['/customer-order/order', ['Customer Order', 'Order']], ['/customer-order/production-details', ['Customer Order', 'Production Details']]]),
+    .concat([['/dashboard', ['MMS', 'Dashboard']], ['/inventory/returns', ['Inventory', 'Return Challan']], ['/customer-order/plan', ['Customer Order', 'Production Planning']], ['/customer-order/order', ['Customer Order', 'Order']], ['/customer-order/production-details', ['Customer Order', 'Production Details']]]),
 );
 
 const EXPANDED = 248;

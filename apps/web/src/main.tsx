@@ -21,6 +21,7 @@ const Register = lazy(() => import('./auth/Register').then(module => ({ default:
 const DesignDetail = lazy(() => import('./design/DesignDetail').then(module => ({ default: module.DesignDetail })));
 const MasterHome = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterHome })));
 const MasterPage = lazy(() => import('./master/MasterPage').then(module => ({ default: module.MasterPage })));
+const MmsDashboard = lazy(() => import('./inventory/MmsDashboard').then(module => ({ default: module.MmsDashboard })));
 const UsersPage = lazy(() => import('./admin/UsersPanel').then(module => ({ default: module.UsersPage })));
 const StockPage = lazy(() => import('./inventory/StockPage').then(module => ({ default: module.StockPage })));
 const ReconPage = lazy(() => import('./inventory/StockPage').then(module => ({ default: module.ReconPage })));
@@ -82,6 +83,7 @@ const rootRoute = createRootRoute({
 
 const routes = [
   createRoute({ getParentRoute: () => rootRoute, path: '/', component: Dashboard }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/dashboard', component: MmsDashboard }),
   createRoute({ getParentRoute: () => rootRoute, path: '/calculator', component: NewDesign }),
   createRoute({ getParentRoute: () => rootRoute, path: '/design/new', validateSearch: (search: Record<string, unknown>): { edit?: string } => (typeof search.edit === 'string' ? { edit: search.edit } : {}), component: NewDesign }),
   createRoute({ getParentRoute: () => rootRoute, path: '/register', component: Register }),

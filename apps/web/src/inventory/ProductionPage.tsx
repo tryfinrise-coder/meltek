@@ -300,7 +300,7 @@ function PlanDialog({ plan, mode, onClose }: { plan: Plan; mode: 'plan' | 'issue
       {mode === 'plan' && canCreate && !closed && (
         <div className="st-actions">
           {MANUAL_PLAN_STATUSES.filter(next => next !== d.status).map(next => (
-            <Button key={next} variant="ghost" disabled={status.isPending} onClick={() => status.mutate(next)}>{next === 'cancelled' ? 'Cancel plan' : `Mark ${PLAN_STATUS_LABEL[next].toLowerCase()}`}</Button>
+            <Button key={next} variant={next === 'cancelled' ? 'ghost' : 'secondary'} disabled={status.isPending} onClick={() => status.mutate(next)}>{next === 'cancelled' ? 'Cancel plan' : `Mark ${PLAN_STATUS_LABEL[next].toLowerCase()}`}</Button>
           ))}
           {d.jobOrder && <Button variant="primary" onClick={() => setCompleting(true)}>Record production…</Button>}
         </div>

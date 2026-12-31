@@ -77,7 +77,7 @@ function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]
       : <p>{code} has no SFG inside it, so both lists are the same.</p>,
   };
   return <>
-    <button ref={button} type="button" className="m-icon-btn" popoverTarget="levels-help" aria-label="What do Final assembly and Full breakdown mean?" title="What do these mean?"><HiOutlineInformationCircle aria-hidden="true" /></button>
+    <button ref={button} type="button" className="plan-i" popoverTarget="levels-help" aria-label="What do Final assembly and Full breakdown mean?" title="Click to see what these mean">i</button>
     <div id="levels-help" popover="auto" className="plan-help" role="dialog" aria-label="Final assembly and Full breakdown"
       onToggle={event => { const shown = event.newState === 'open'; if (shown) { place(event.currentTarget); replay(); } setOpen(shown); }}>
       <div className="uz-section" role="group" aria-label="Explain">

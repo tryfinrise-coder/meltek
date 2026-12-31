@@ -1,5 +1,5 @@
 import '../master/master.css';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearch } from '@tanstack/react-router';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,6 +20,7 @@ import { DocDialog, HeadTools, InvHero, Kpi, QtyInput, ReconTabs, useSort, day, 
 import { saveWorkbook } from '../shared/xlsxWriter';
 import { SearchSelect } from '../master/SearchSelect';
 import { Button, Callout, Skeleton } from '../shared/primitives';
+import { Pager } from '../shared/Pager';
 import { useKept } from '../shared/useKept';
 
 const EMPTY: Record<StockBucket, number> = { physical: 0, inspection: 0, wip: 0, damaged: 0, lost: 0, rejected: 0 };
@@ -98,7 +99,9 @@ function Register({ items, rows, loading, onOpen }: {
   const [search, setSearch] = useKept('search', '');
   const [from, setFrom] = useKept('from', '');
   const [to, setTo] = useKept('to', '');
-  const [limit, setLimit] = useState(200);
+  const [size, setSize] = useKept('size', 50);
+  const [paged, setPaged] = useKept('page', { of: '', page: 0 });
+  const scroller = useRef<HTMLDivElement>(null);
   const [location, setLocation] = useKept('location', '');
   const [uomFilter, setUomFilter] = useKept('uomFilter', '');
   const [flags, setFlags] = useKept<Flag[]>('flags', []);
@@ -112,7 +115,7 @@ function Register({ items, rows, loading, onOpen }: {
   const canReturn = usePermission('production.issue');
   const register = useQuery({ queryKey: ['stock', 'register'], queryFn: api.stockRegister });
   const toggleFlag = (flag: Flag) => setFlags(previous => previous.includes(flag) ? previous.filter(f => f !== flag) : [...previous, flag]);
-  const reset = () => { setSearch(''); setUomFilter(''); setFrom(''); setTo(''); setLocation(''); setFlags([]); setLevel('all'); setLimit(200); };
+  const reset = () => { setSearch(''); setUomFilter(''); setFrom(''); setTo(''); setLocation(''); setFlags([]); setLevel('all'); };
 
   const kind: StockKind = tab === 'excess' ? 'rm' : tab;
   const raw = kind === 'rm';
@@ -192,7 +195,13 @@ function Register({ items, rows, loading, onOpen }: {
   const shows = (entry: RegCol) => Boolean(entry.extra) === flipped.includes(`${tab}:${entry.key}`);
   const visible = cols.filter(shows);
   const flippedHere = flipped.some(key => key.startsWith(`${tab}:`));
-  const { sorted, th } = useSort(shown, { code: item => item.code ?? '', item: nameOf, desc: item => text(item.data.description), ...Object.fromEntries(cols.map(entry => [entry.key, entry.value])) });
+  const { sorted, th, sort } = useSort(shown, { code: item => item.code ?? '', item: nameOf, desc: item => text(item.data.description), ...Object.fromEntries(cols.map(entry => [entry.key, entry.value])) });
+  // Another tab, search, filter, sort or page size starts again at page 1.
+  const of = JSON.stringify([tab, search, uomFilter, from, to, location, level, flags, sort, size]);
+  const pages = Math.max(1, Math.ceil(sorted.length / size));
+  const page = paged.of === of ? Math.min(paged.page, pages - 1) : 0;
+  const start = page * size;
+  useEffect(() => { scroller.current?.scrollTo({ top: 0 }); }, [of, page]);
   const isRight = (entry: RegCol) => entry.kind === 'number' || entry.kind === 'money';
   const cellOf = (entry: RegCol, item: MasterRecord): ReactNode => {
     if (entry.cell) return entry.cell(item);
@@ -228,12 +237,12 @@ function Register({ items, rows, loading, onOpen }: {
       <InvHero icon={HiOutlineArchive} title="Stock Register" />
       <HeadTools>
         <div className="uz-section" role="tablist" aria-label="Stock">
-          {REG_TABS.map(entry => <button key={entry.key} type="button" role="tab" aria-selected={tab === entry.key} onClick={() => { setTab(entry.key); setLimit(200); }}>{entry.label}<span>{inTab(entry.key).length.toLocaleString('en-IN')}</span></button>)}
+          {REG_TABS.map(entry => <button key={entry.key} type="button" role="tab" aria-selected={tab === entry.key} onClick={() => { setTab(entry.key); }}>{entry.label}<span>{inTab(entry.key).length.toLocaleString('en-IN')}</span></button>)}
         </div>
         <label className="ux-search">
           <HiOutlineSearch aria-hidden="true" />
           <input type="search" placeholder={label.search} value={search} aria-label="Search stock"
-            onChange={event => { setSearch(event.target.value); setLimit(200); }} onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }} />
+            onChange={event => { setSearch(event.target.value); }} onKeyDown={event => { if (event.key === 'Escape') setSearch(''); }} />
         </label>
         <select className="st-in" style={{ width: 'auto' }} aria-label="Stock UOM" value={uomFilter} onChange={event => setUomFilter(event.target.value)}>
           <option value="">All UOMs</option>{uoms.map(name => <option key={name}>{name}</option>)}
@@ -300,7 +309,7 @@ function Register({ items, rows, loading, onOpen }: {
 
       <section className="master-card cpo-card">
         {loading || register.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : <>
-          <div className="master-scroll m-grid" data-left="true">
+          <div className="master-scroll m-grid" data-left="true" ref={scroller}>
             {shown.length > 0 && <table className="m-table cpo-dense rg-table" key={tab}>
               <thead><tr>
                 <th className="right" {...pins[0]}><span className="m-th">#</span></th>
@@ -309,9 +318,9 @@ function Register({ items, rows, loading, onOpen }: {
                 {tab === 'excess' && canReturn && mTh('Return to Physical', 'm-actions')}
               </tr></thead>
               <tbody>
-                {sorted.slice(0, limit).map((item, i) => (
+                {sorted.slice(start, start + size).map((item, i) => (
                   <tr key={item.id} className="cursor-pointer" style={{ '--i': Math.min(i, 14) } as React.CSSProperties} onClick={() => onOpen(item)} title="Open this item's stock movements">
-                    <td className="right num" {...pins[0]}>{i + 1}</td>
+                    <td className="right num" {...pins[0]}>{start + i + 1}</td>
                     <td {...pins[1]}><span className="m-code">{item.code}</span></td>
                     <td className="wrap" {...pins[2]}>{nameOf(item)}</td>
                     <td className="wrap rg-desc">{text(item.data.description) || '—'}</td>
@@ -332,10 +341,11 @@ function Register({ items, rows, loading, onOpen }: {
                 {ofTab.length > 0 && <button type="button" className="m-btn" onClick={reset}>Clear filters</button>}
               </div>
             )}
-            {shown.length > limit && <div className="st-more"><Button size="sm" variant="ghost" onClick={() => setLimit(limit + 500)}>Show more ({shown.length - limit} left)</Button></div>}
           </div>
-          {shown.length > 0 && <div className="master-foot"><span>Showing <strong className="num">{Math.min(limit, shown.length).toLocaleString('en-IN')}</strong> of <strong className="num">{shown.length.toLocaleString('en-IN')}</strong> items{shown.length < ofTab.length && ` (filtered from ${ofTab.length.toLocaleString('en-IN')})`}</span>
-            {raw && <span>Available = Physical + MIP + Excess − Allocated</span>}</div>}
+          {shown.length > 0 && <div className="master-foot">
+            <span>Showing <strong className="num">{(start + 1).toLocaleString('en-IN')}–{Math.min(start + size, shown.length).toLocaleString('en-IN')}</strong> of <strong className="num">{shown.length.toLocaleString('en-IN')}</strong>{shown.length < ofTab.length && ` (filtered from ${ofTab.length.toLocaleString('en-IN')})`}{raw && ' · Available = Physical + MIP + Excess − Allocated'}</span>
+            <Pager current={page} pages={pages} size={size} onPage={next => setPaged({ of, page: next })} onSize={setSize} />
+          </div>}
         </>}
       </section>
       {mipFor && <MipDialog item={mipFor} total={more(mipFor).mip} lines={(register.data?.mip ?? []).filter(line => line.itemId === mipFor.id)} onClose={() => setMipFor(null)} />}

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
 import {
-  HiChevronDoubleLeft, HiChevronDoubleRight, HiChevronDown, HiChevronLeft, HiChevronRight, HiChevronUp, HiOutlineClipboardList,
+  HiChevronDown, HiChevronUp, HiOutlineClipboardList,
   HiOutlineCheckCircle, HiOutlineDownload, HiOutlineDuplicate, HiOutlineEye, HiOutlineFilter, HiOutlineLightningBolt, HiOutlinePencil, HiOutlinePlus, HiOutlineRefresh, HiOutlineSearch,
   HiOutlineTrash, HiOutlineUpload, HiOutlineViewBoards, HiSelector, HiX,
 } from 'react-icons/hi';
@@ -18,6 +18,7 @@ import { api } from '../shared/api';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
 import { Callout, Skeleton } from '../shared/primitives';
 import { momentText } from '../shared/dates';
+import { Pager } from '../shared/Pager';
 import { useKept } from '../shared/useKept';
 import { MASTER_BLURB, MASTER_ICON } from './icons';
 import { ImportDialog, Rise } from './ImportDialog';
@@ -292,16 +293,6 @@ function RecordDialog({ def, existing, copyOf, refs, onClose, onSaved, onAdded }
 }
 
 /** Read-only view of one record: every field, its sub-lists and who created it. */
-/** Page numbers to show: the first, the last, and two either side of the current one; null marks a gap. */
-function pageList(current: number, pages: number): (number | null)[] {
-  const out: (number | null)[] = [];
-  for (let page = 0; page < pages; page++) {
-    if (page === 0 || page === pages - 1 || Math.abs(page - current) <= 1) out.push(page);
-    else if (out[out.length - 1] !== null) out.push(null);
-  }
-  return out;
-}
-
 /** The figures worth seeing first, when the master has them; the unit field shown beside each. */
 /** A unit of measure as a soft coloured pill. The same unit always gets the same colour, so Nos and Kgs tell apart at a glance. */
 function UnitChip({ unit }: { unit: string }) {
@@ -951,21 +942,7 @@ function MasterList({ kind }: { kind: MasterKind }) {
         {filtered.length > 0 && (
           <div className="master-foot">
             <span>Showing <strong className="num">{current * size + 1}–{Math.min(filtered.length, current * size + size)}</strong> of <strong className="num">{filtered.length}</strong>{filtered.length !== records.length && ` (filtered from ${records.length})`}</span>
-            <nav className="m-pager" aria-label="Pages">
-              <button type="button" className="m-page arrow" aria-label="First page" disabled={current === 0} onClick={() => setPage(0)}><HiChevronDoubleLeft aria-hidden="true" /></button>
-              <button type="button" className="m-page arrow" aria-label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}><HiChevronLeft aria-hidden="true" /></button>
-              {pageList(current, pages).map((item, index) => item === null
-                ? <span key={`gap${index}`} className="m-page-gap" aria-hidden="true">…</span>
-                : <button key={item} type="button" className="m-page num" aria-current={item === current ? 'page' : undefined} onClick={() => setPage(item)}>{item + 1}</button>)}
-              <button type="button" className="m-page arrow" aria-label="Next page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><HiChevronRight aria-hidden="true" /></button>
-              <button type="button" className="m-page arrow" aria-label="Last page" disabled={current >= pages - 1} onClick={() => setPage(pages - 1)}><HiChevronDoubleRight aria-hidden="true" /></button>
-            </nav>
-            <span className="m-rows" role="group" aria-label="Rows per page">
-              <span>Rows</span>
-              {[25, 50, 100].map(option => (
-                <button key={option} type="button" className="num" aria-pressed={size === option} onClick={() => { setSize(option); setPage(0); }}>{option}</button>
-              ))}
-            </span>
+            <Pager current={current} pages={pages} size={size} onPage={setPage} onSize={next => { setSize(next); setPage(0); }} />
           </div>
         )}
       </div>

@@ -144,7 +144,7 @@ export function useSort<T>(rows: T[], keys: Record<string, (row: T) => string | 
       </th>
     );
   };
-  return { sorted, th };
+  return { sorted, th, sort };
 }
 
 /** Puts a page's search, filters and export into the header bar, right after the title. */

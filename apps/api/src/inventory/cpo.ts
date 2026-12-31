@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import { randomUUID } from 'node:crypto';
-import { can, cpoAllocateSchema, cpoPendency, planOutput, readyToSend, type GrnData, type Permission, type PoData, type WorkAlerts, cpoSchedule, cpoSchema, dispatchCancelSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
+import { can, cpoAllocateSchema, cpoCloseSchema, cpoReopenSchema, customerReturnSchema, returnedOf, type CustomerReturnData, type CustomerReturnDoc, cpoPendency, planOutput, readyToSend, type GrnData, type Permission, type PoData, type WorkAlerts, cpoSchedule, cpoSchema, dispatchCancelSchema, dispatchSchema, isStockKind, round, type CpoData, type DispatchData, type StockMove, docInScope, type PlanData, masterInScope, nextCode, type CpoDto, type MasterKind, type MasterRecord } from '@meltek/schema';
 import { requireAuth, requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, param, store_, wrap } from '../http.js';
 import type { Store } from '../store/index.js';
@@ -10,6 +10,8 @@ import { Refused, companyFor } from './docs.js';
 const CPO_KIND = 'cpo' as unknown as MasterKind;
 
 const DISPATCH_KIND = 'dispatch' as unknown as MasterKind;
+
+const RETURN_KIND = 'creturn' as unknown as MasterKind;
 
 const toDoc = (record: MasterRecord) => ({ id: record.id, code: record.code, data: record.data, createdAt: record.createdAt, updatedAt: record.updatedAt, createdBy: record.createdBy });
 
@@ -48,7 +50,7 @@ export function buildCpoRouter(): Router {
   /** CPO Pendency: per order item (per release order item for a rate contract), scheduled against what production covers. */
   const pendencyOf = async (store: Store, cpos: MasterRecord[]) => {
     const plans = (await store.listMaster('plan' as unknown as MasterKind)).map(record => record.data as unknown as PlanData);
-    return cpoPendency(cpos.map(record => ({ id: record.id, code: record.code ?? '', data: record.data as unknown as CpoData })), plans, await dispatchesOf(store));
+    return cpoPendency(cpos.map(record => ({ id: record.id, code: record.code ?? '', data: record.data as unknown as CpoData })), plans, await dispatchesOf(store), (await returnsOf(store)).map(entry => entry.data));
   };
   /** The pendency the caller may see. Stock is shared by every company's orders, so what is ready is worked out over all of them. */
   const pendencyWithReady = async (store: Store, scope: string[] | null) => {
@@ -59,6 +61,7 @@ export function buildCpoRouter(): Router {
     return rows.filter(row => visible.has(row.cpoId)).map(row => ({ ...row, ready: ready.get(`${row.cpoId}#${row.key}`) ?? 0 }));
   };
   const dispatchesOf = async (store: Store) => (await store.listMaster(DISPATCH_KIND)).map(record => record.data as unknown as DispatchData);
+  const returnsOf = async (store: Store) => (await store.listMaster(RETURN_KIND)).map(record => toDoc(record) as unknown as CustomerReturnDoc);
   const physicalOf = async (store: Store, itemId: string) =>
     round((await store.listStockMoves({ itemId })).filter(move => move.bucket === 'physical').reduce((sum, move) => sum + move.qty, 0));
   /** Made to stock: the item's physical stock less what orders still hold of it, made for them or set aside. */
@@ -128,6 +131,40 @@ export function buildCpoRouter(): Router {
     return res.status(201).json(toDoc(saved));
   }));
 
+  /** Short close: what is left of these lines will not be sent, so it is no longer pending anywhere. */
+  r.post('/cpo/:id/close', requirePermission('cpo.edit'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getCpo(req, store);
+    const { keys, reason } = cpoCloseSchema.parse(req.body);
+    const rows = await pendencyOf(store, [record]);
+    const at = new Date().toISOString();
+    const added = keys.map(key => {
+      const row = rows.find(line => line.key === key);
+      if (!row) throw new Refused('One of the order lines no longer exists.');
+      const qty = round(row.schedule - row.delivered);
+      if (qty <= 0) throw new Refused('One of these items has nothing left to close. Refresh the page and try again.');
+      return { key, itemId: row.itemId, qty, reason, at, by: actorOf(req) };
+    });
+    const saved: MasterRecord = { ...record, data: { ...record.data, closed: [...((record.data as unknown as CpoData).closed ?? []), ...added] }, updatedAt: at };
+    await store.saveMaster([saved]);
+    await audit(store, 'cpo', record.id, 'short close', actorOf(req), null, added);
+    return res.json(toDoc(saved));
+  }));
+
+  r.post('/cpo/:id/reopen', requirePermission('cpo.edit'), refusing(async (req, res) => {
+    const store = store_(req);
+    const record = await getCpo(req, store);
+    const { key } = cpoReopenSchema.parse(req.body);
+    const before = (record.data as unknown as CpoData).closed ?? [];
+    if (!before.some(entry => entry.key === key && !entry.reopened)) throw new Refused('That item is not closed.');
+    const at = new Date().toISOString();
+    const closed = before.map(entry => (entry.key === key && !entry.reopened ? { ...entry, reopened: { at, by: actorOf(req) } } : entry));
+    const saved: MasterRecord = { ...record, data: { ...record.data, closed }, updatedAt: at };
+    await store.saveMaster([saved]);
+    await audit(store, 'cpo', record.id, 'reopen', actorOf(req), before, closed);
+    return res.json(toDoc(saved));
+  }));
+
   /* ── dispatch orders ── */
   r.get('/dispatch', requirePermission('cpo.view'), wrap(async (req, res) => {
     const { scope } = companiesOf(req);
@@ -186,12 +223,80 @@ export function buildCpoRouter(): Router {
     const record = await store.getMaster(param(req, 'id'));
     if (!record || record.kind !== DISPATCH_KIND || !docInScope(record, companiesOf(req).allowed)) throw new Refused('That dispatch no longer exists.');
     if ((record.data as unknown as DispatchData).cancelled) throw new Refused(`${record.code} is already cancelled.`);
+    if (returnedOf(record.id, await returnsOf(store)).size) throw new Refused(`Goods of ${record.code} already came back on a customer return. Cancel that return first.`);
     const now = new Date().toISOString();
     const taken = (await store.listStockMoves({ refPrefix: record.code! })).filter(move => move.ref === record.code && move.type === 'dispatch');
     const saved: MasterRecord = { ...record, data: { ...record.data, cancelled: { at: now, by: actorOf(req), reason } }, updatedAt: now };
     await store.saveMaster([saved]);
     await store.addStockMoves(taken.map(move => ({ ...move, id: randomUUID(), qty: -move.qty, note: `Dispatch cancelled: ${reason}`, at: now, actor: actorOf(req) })));
     await audit(store, 'dispatch', record.id, 'cancel', actorOf(req), record.data, saved.data);
+    return res.json(toDoc(saved));
+  }));
+
+  /* ── customer returns ── */
+  r.get('/dispatch-returns', requirePermission('cpo.view'), wrap(async (req, res) => {
+    const { scope } = companiesOf(req);
+    const list = (await store_(req).listMaster(RETURN_KIND)).filter(record => docInScope(record, scope));
+    res.json(list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(toDoc));
+  }));
+
+  /** Goods of a dispatch came back: good pieces go to physical stock, rejected ones to rejected stock. */
+  r.post('/dispatch/:id/return', requirePermission('cpo.dispatch'), refusing(async (req, res) => {
+    const store = store_(req);
+    const body = customerReturnSchema.parse(req.body);
+    const dispatch = await store.getMaster(param(req, 'id'));
+    if (!dispatch || dispatch.kind !== DISPATCH_KIND || !docInScope(dispatch, companiesOf(req).allowed)) throw new Refused('That dispatch no longer exists.');
+    const sent = dispatch.data as unknown as DispatchData;
+    if (sent.cancelled) throw new Refused(`${dispatch.code} was cancelled, so nothing can come back from it.`);
+    if (body.date < sent.date) throw new Refused('The goods cannot come back before they were sent.');
+    const back = returnedOf(dispatch.id, await returnsOf(store));
+    const now = new Date().toISOString();
+    // shortcut: two returns saved in the same instant could take the same number; add a sequence table if that ever matters.
+    const code = nextCode('CR-MEL-', (await store.listMaster(RETURN_KIND)).map(record => record.code));
+    const lines: CustomerReturnData['lines'] = [];
+    const moves: StockMove[] = [];
+    for (const { key, good, rejected } of body.lines) {
+      const line = sent.lines.find(entry => entry.key === key);
+      const item = line && await store.getMaster(line.itemId);
+      if (!line || !item || !isStockKind(item.kind)) throw new Refused('One of the items is not on this dispatch.');
+      const left = round(line.qty - (back.get(key) ?? 0));
+      if (round(good + rejected) > left) throw new Refused(`Only ${left} of ${item.code} can still come back from ${dispatch.code}.`);
+      lines.push({ key, itemId: item.id, good, rejected, rate: line.rate });
+      for (const [bucket, qty] of [['physical', good], ['rejected', rejected]] as const) if (qty > 0) moves.push({
+        id: randomUUID(), itemId: item.id, itemKind: item.kind, bucket, qty, type: 'creturn', ref: code, note: `${dispatch.code} · ${body.reason}`,
+        at: body.date < now.slice(0, 10) ? `${body.date}T${now.slice(11)}` : now, actor: actorOf(req),
+      });
+    }
+    const data: CustomerReturnData = { ...body, lines, cpoId: sent.cpoId, dispatchId: dispatch.id, dispatchCode: dispatch.code!, company: sent.company ?? null };
+    const record: MasterRecord = { id: randomUUID(), kind: RETURN_KIND, code, status: 'active', data: data as unknown as Record<string, unknown>, createdAt: now, updatedAt: now, createdBy: actorOf(req) };
+    await store.saveMaster([record]);
+    await store.addStockMoves(moves);
+    await audit(store, 'creturn', record.id, 'create', actorOf(req), null, record.data);
+    return res.status(201).json(toDoc(record));
+  }));
+
+  /** Cancel a return entered by mistake: its goods leave stock again and count as delivered again. */
+  r.post('/dispatch-returns/:id/cancel', requirePermission('cpo.dispatch'), refusing(async (req, res) => {
+    const store = store_(req);
+    const { reason } = dispatchCancelSchema.parse(req.body);
+    const record = await store.getMaster(param(req, 'id'));
+    if (!record || record.kind !== RETURN_KIND || !docInScope(record, companiesOf(req).allowed)) throw new Refused('That customer return no longer exists.');
+    const data = record.data as unknown as CustomerReturnData;
+    if (data.cancelled) throw new Refused(`${record.code} is already cancelled.`);
+    if (data.replace) {
+      const order = await store.getMaster(data.cpoId);
+      const rows = order ? await pendencyOf(store, [order]) : [];
+      for (const line of data.lines) {
+        const row = rows.find(entry => entry.key === line.key);
+        if (!row || round(row.schedule - row.delivered) < round(line.good + line.rejected)) throw new Refused('The replacement was already sent, or the rest of the order was closed since. Undo that first.');
+      }
+    }
+    const now = new Date().toISOString();
+    const booked = (await store.listStockMoves({ refPrefix: record.code! })).filter(move => move.ref === record.code && move.type === 'creturn');
+    const saved: MasterRecord = { ...record, data: { ...record.data, cancelled: { at: now, by: actorOf(req), reason } }, updatedAt: now };
+    await store.saveMaster([saved]);
+    await store.addStockMoves(booked.map(move => ({ ...move, id: randomUUID(), qty: -move.qty, note: `Return cancelled: ${reason}`, at: now, actor: actorOf(req) })));
+    await audit(store, 'creturn', record.id, 'cancel', actorOf(req), record.data, saved.data);
     return res.json(toDoc(saved));
   }));
 
@@ -216,11 +321,14 @@ export function buildCpoRouter(): Router {
     const existing = await getCpo(req, store);
     const body = cpoSchema.parse(req.body);
     await check(req, store, body);
-    const record: MasterRecord = { ...existing, data: { ...body, company: existing.data.company ?? null, allocations: existing.data.allocations ?? [] } as Record<string, unknown>, updatedAt: new Date().toISOString() };
-    // What was already dispatched must still fit the order.
+    const record: MasterRecord = { ...existing, data: { ...body, company: existing.data.company ?? null, allocations: existing.data.allocations ?? [], closed: existing.data.closed ?? [] } as Record<string, unknown>, updatedAt: new Date().toISOString() };
+    // What was already dispatched or short closed must still fit the order.
     const after = cpoSchedule(body as CpoData);
     for (const row of await pendencyOf(store, [existing])) {
       const kept = after.find(line => line.key === row.key);
+      if (row.closed > 0 && (!kept || kept.schedule < round(row.delivered + row.closed))) {
+        throw new Refused(`${row.closed} of ${(await store.getMaster(row.itemId))?.code ?? 'an item'}${row.roNo ? ` on ${row.roNo}` : ''} is short closed. Reopen it on the order page before changing that line.`);
+      }
       if (row.delivered > 0 && (!kept || kept.schedule < row.delivered)) {
         throw new Refused(`${row.delivered} of ${(await store.getMaster(row.itemId))?.code ?? 'an item'}${row.roNo ? ` on ${row.roNo}` : ''} is already dispatched, so it must stay on the order with at least that Sch. Qty.`);
       }

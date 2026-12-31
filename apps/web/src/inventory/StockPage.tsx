@@ -173,11 +173,11 @@ function Register({ items, rows, loading, onOpen }: {
     { key: 'moq', label: 'MOQ', kind: 'number', value: item => n(item, 'moq'), tone: 'purple' },
     { key: 'pack', label: 'Pack. Qty', kind: 'number', value: item => n(item, 'pkgQty'), tone: 'amber' },
     { key: 'physical', label: 'Phy. Qty', kind: 'number', value: item => qtyOf(item).physical, tone: 'green' },
-    { key: 'mip', label: 'MIP Qty', kind: 'number', value: item => more(item).mip, cell: item => behind('mip', item, more(item).mip) },
+    { key: 'mip', label: 'MIP Qty', kind: 'number', value: item => more(item).mip, tone: 'green', cell: item => behind('mip', item, more(item).mip) },
     col.alloc, col.uom,
-    { key: 'avail', label: 'Avail. Stock', kind: 'number', value: availOf, cell: item => pill(availOf(item), availOf(item) < 0 ? 'red' : 'green') },
+    { key: 'avail', label: 'Avail. Stock', kind: 'number', value: availOf, tone: 'green', cell: item => pill(availOf(item), availOf(item) < 0 ? 'red' : 'green') },
     col.wip,
-    { key: 'excess', label: 'Excess Qty', kind: 'number', value: item => more(item).excess, cell: item => pill(more(item).excess, 'amber') },
+    { key: 'excess', label: 'Excess Qty', kind: 'number', value: item => more(item).excess, tone: 'amber', cell: item => pill(more(item).excess, 'amber') },
   ];
   const productCols: RegCol[] = [
     col.hsn, col.type, col.uom,
@@ -317,7 +317,7 @@ function Register({ items, rows, loading, onOpen }: {
               <thead><tr>
                 <th className="right" {...pins[0]}><span className="m-th">#</span></th>
                 {th('code', raw ? 'Item Code' : 'SKU Code', undefined, pins[1])}{th('item', raw ? 'Name' : 'Item Name', undefined, pins[2])}{th('desc', 'Description')}
-                {visible.map(entry => th(entry.key, entry.label, isRight(entry) ? 'right' : undefined))}
+                {visible.map(entry => th(entry.key, entry.label, `${isRight(entry) ? 'right ' : ''}${entry.tone ? `rg-${entry.tone}` : ''}`))}
                 {tab === 'excess' && canReturn && mTh('Return to Physical', 'm-actions')}
               </tr></thead>
               <tbody>

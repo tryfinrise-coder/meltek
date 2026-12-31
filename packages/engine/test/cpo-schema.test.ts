@@ -1,6 +1,6 @@
 import { readyToSend } from '@meltek/schema';
 import { describe, expect, it } from 'vitest';
-import { cpoPendency, cpoSchema, dispatchCancelSchema, dispatchSchema } from '@meltek/schema';
+import { cpoPendency, cpoSchema, customerReturnSchema, rcProgress, returnedOf, dispatchCancelSchema, dispatchSchema } from '@meltek/schema';
 
 const base = {
   type: 'single', customerId: 'c1', enquiryNo: 'ENQ-1', poNo: 'PO/77', value: 1000, poDate: '2026-12-20',
@@ -76,6 +76,39 @@ describe('CPO pendency', () => {
     const gone = { ...sent, cancelled: { at: '', by: '', reason: 'wrong qty' } };
     expect(cpoPendency([order], [], [sent, gone]).map(row => [row.delivered, row.pending])).toEqual([[3, 2]]);
     expect(dispatchCancelSchema.safeParse({ reason: '  ' }).success).toBe(false);
+  });
+  it('returned goods to be replaced are pending again; the good ones are held for the line, credited ones change nothing', () => {
+    const order = { id: 'a', code: 'PO-0001', data: { ...cpoSchema.parse(base), lines: [{ ...cpoSchema.parse(base).lines[0]!, schQty: 100 }] } };
+    const made = [{ cpo: { id: 'a', key: '|fg1' }, qty: 60, status: 'completed', produced: 60 }];
+    const sent = [{ cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty: 60, rate: 10 }] }];
+    const back = { cpoId: 'a', replace: true, lines: [{ key: '|fg1', itemId: 'fg1', good: 7, rejected: 3, rate: 10 }] };
+    const figures = (...returns: (typeof back & { cancelled?: { at: string; by: string; reason: string } })[]) => cpoPendency([order], made, sent, returns).map(row => [row.delivered, row.allocated, row.pending])[0];
+    expect(figures()).toEqual([60, 0, 40]);
+    expect(figures(back)).toEqual([50, 7, 43]);
+    expect(figures({ ...back, replace: false })).toEqual([60, 0, 40]);
+    expect(figures({ ...back, cancelled: { at: '', by: '', reason: 'x' } })).toEqual([60, 0, 40]);
+    const doc = { data: { ...back, dispatchId: 'd', dispatchCode: 'DO-1', date: '2027-01-01', reason: 'x' } };
+    expect(returnedOf('d', [doc, doc]).get('|fg1')).toBe(20);
+    const body = { date: '2027-01-01', replace: true, reason: 'broken', lines: [{ key: '|fg1', good: 0, rejected: 2 }] };
+    expect(customerReturnSchema.safeParse(body).success).toBe(true);
+    expect(customerReturnSchema.safeParse({ ...body, lines: [{ key: '|fg1', good: 0, rejected: 0 }] }).success).toBe(false);
+    expect(customerReturnSchema.safeParse({ ...body, lines: [{ key: '|fg1', good: 5, rejected: -2 }] }).success).toBe(false);
+  });
+  it('a short closed quantity is off the line until it is reopened, and frees what was held beyond it', () => {
+    const line = { ...cpoSchema.parse(base).lines[0]!, schQty: 100 };
+    const shut = { key: '|fg1', itemId: 'fg1', qty: 70, reason: 'cancelled by customer', at: '', by: '' };
+    const run = (closed: (typeof shut & { reopened?: { at: string; by: string } })[]) => cpoPendency(
+      [{ id: 'a', code: 'PO-0001', data: { ...cpoSchema.parse(base), lines: [line], closed } }], [{ cpo: { id: 'a', key: '|fg1' }, qty: 50, status: 'completed', produced: 50 }],
+      [{ cpoId: 'a', lines: [{ key: '|fg1', itemId: 'fg1', qty: 30, rate: 10 }] }]).map(row => [row.schedule, row.closed, row.delivered, row.allocated, row.pending])[0];
+    expect(run([])).toEqual([100, 0, 30, 20, 50]);
+    expect(run([shut])).toEqual([30, 70, 30, 0, 0]);
+    expect(run([{ ...shut, reopened: { at: '', by: '' } }])).toEqual([100, 0, 30, 20, 50]);
+  });
+  it('a rate contract shows what its release orders called off, and goes below zero when they exceed it', () => {
+    const line = { itemId: 'fg1', rate: 10, fiPerUnit: 1, gstPercent: 18, schQty: 40, lastDelDate: '2027-01-01', batchQtyTotal: 40 };
+    const of = (value: number) => rcProgress({ type: 'rc', value, lines: [], releases: [{ roNo: 'RO-1', lines: [line] }, { roNo: 'RO-2', lines: [{ ...line, rate: 12.5, schQty: 20 }] }] });
+    expect(of(1000)).toEqual({ received: 650, pending: 350, share: 65 });
+    expect(of(600).pending).toBe(-50);
   });
   it('a dispatch needs a date and at least one quantity above zero, each line once', () => {
     const dto = { cpoId: 'a', date: '2026-12-28', lines: [{ key: '|fg1', qty: 5 }] };

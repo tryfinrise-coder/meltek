@@ -21,6 +21,7 @@ import { AttachmentPreview, FileField, FileIcons, type Gallery } from '../master
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { Rise } from '../master/ImportDialog';
+import { RcReport } from './RcReport';
 import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, mTh, money, stamp, text, today, stampLines } from './common';
 
 type Line = { itemId: string; no?: number; rate: string; salesCategory: string; fiPerUnit: string; gstPercent: string; schQty: string; lastDelDate: string; batchQtyTotal: string };
@@ -96,9 +97,10 @@ export function CpoPage() {
   }, [customers.data]);
   const [search, setSearch] = useKept('search', '');
   const [type, setType] = useKept<CpoType | ''>('type', '');
+  const [view, setView] = useKept<'orders' | 'rc'>('view', 'orders');
   const [open, setOpen] = useState<string | null>(null);
-  // Item names are needed only inside an opened order, so they load then.
-  const items = useQueries({ queries: (['fg', 'sfg'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView && Boolean(open) })) });
+  // Item names are needed only inside an opened order and on the report, so they load then.
+  const items = useQueries({ queries: (['fg', 'sfg'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView && (Boolean(open) || view === 'rc') })) });
   const itemLabel = (id: string) => { const record = items.flatMap(query => query.data ?? []).find(found => found.id === id); return record ? masterRefLabel(record) : items.some(query => query.isLoading) ? 'Loading…' : 'Item no longer exists'; };
   const [editing, setEditing] = useState<CpoDoc | 'new' | null>(null);
   const [deleting, setDeleting] = useState<CpoDoc | null>(null);
@@ -125,10 +127,17 @@ export function CpoPage() {
       cpo.data.poNo, day(cpo.data.poDate), cpo.data.value, cpo.data.remarks ?? '', cpo.createdBy ?? '']),
   }]);
 
+  const toggle = (
+    <div className="uz-section" role="tablist" aria-label="View">
+      <button type="button" role="tab" aria-selected={view === 'orders'} onClick={() => setView('orders')}>All Orders</button>
+      <button type="button" role="tab" aria-selected={view === 'rc'} onClick={() => setView('rc')}>RC-PO Report<span>{count('rc')}</span></button>
+    </div>
+  );
+
   return (
     <div className="cpo-page flex flex-col gap-2">
-      <InvHero icon={HiOutlineDocumentAdd} title="List of Customer Orders" count={list.length} />
-      <dl className="st-cards kpis">
+      <InvHero icon={HiOutlineDocumentAdd} title="List of Customer Orders" count={view === 'orders' ? list.length : undefined} />
+      {view === 'rc' ? cpos.isLoading ? <Skeleton className="h-24 w-full" /> : <RcReport orders={list} toggle={toggle} customerName={customerName} itemLabel={itemLabel} onEdit={canEdit ? setEditing : undefined} /> : <><dl className="st-cards kpis">
         <Kpi label="Total orders" value={list.length} foot="All customer POs" icon={HiOutlineShoppingCart} />
         <Kpi label="Single PO" tone="ok" value={count('single')} foot="Individual orders" icon={HiOutlineDocumentAdd} />
         <Kpi label="RC-PO" tone="info" value={count('rc')} foot="Rate contract orders" icon={HiOutlineDocumentDuplicate} />
@@ -140,6 +149,7 @@ export function CpoPage() {
       </dl>
       <section className="master-card cpo-card">
         <HeadTools>
+          {toggle}
           <label className="ux-search">
             <HiOutlineSearch aria-hidden="true" />
             <input type="search" placeholder="Search by POR No., PO No. or Customer Name" value={search} aria-label="Search customer orders" onChange={event => setSearch(event.target.value)} />
@@ -210,7 +220,7 @@ export function CpoPage() {
           {shown.length > 0 && <div className="master-foot"><span>Showing <strong className="num">{shown.length}</strong> of <strong className="num">{list.length}</strong> orders</span><span>Value shown <strong className="num">{money(shown.reduce((sum, cpo) => sum + cpo.data.value, 0))}</strong></span></div>}
           </>
         )}
-      </section>
+      </section></>}
       <AnimatePresence>{editing && <CpoForm key="form" existing={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}</AnimatePresence>
       <ConfirmDialog open={Boolean(deleting)} onClose={() => { setDeleting(null); remove.reset(); }} title={`Delete ${deleting?.code ?? ''}?`} confirmLabel="Delete order"
         busy={remove.isPending} error={remove.error ? errorText(remove.error) : undefined} onConfirm={() => deleting && remove.mutate(deleting.id)}>

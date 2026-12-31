@@ -5,9 +5,9 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   HiOutlineCalendar, HiOutlineCheckCircle, HiOutlineChevronRight, HiOutlineClock, HiOutlineCube, HiOutlineCurrencyRupee, HiOutlineDownload, HiOutlineExclamation,
-  HiOutlineInbox, HiOutlineInformationCircle, HiOutlinePrinter, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTruck, HiX,
+  HiOutlineInbox, HiOutlineInformationCircle, HiOutlinePrinter, HiOutlineReply, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineTruck, HiX,
 } from 'react-icons/hi';
-import { DISPATCH_MODES, DISPATCH_MODE_LABEL, cpoSchedule, round, type CpoDoc, type DispatchDoc, type DispatchDto, type MasterRecord, type PendencyRow } from '@meltek/schema';
+import { DISPATCH_MODES, DISPATCH_MODE_LABEL, cpoSchedule, returnedOf, round, type CpoDoc, type CustomerReturnDoc, type DispatchDoc, type DispatchDto, type MasterRecord, type PendencyRow } from '@meltek/schema';
 import { api } from '../shared/api';
 import { DateInput } from '../shared/DateInput';
 import { usePermission } from '../auth/session';
@@ -18,7 +18,8 @@ import { Rise } from '../master/ImportDialog';
 import { Button, Callout, Skeleton } from '../shared/primitives';
 import { useKept } from '../shared/useKept';
 import { ChallanSheet, locationText, registeredText } from './ChallanSheet';
-import { HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, fmt, mTh, money, nameOf, stamp, text, today } from './common';
+import { ReturnForm, ReturnsTable, returnQty } from './CustomerReturns';
+import { CancelDoc, HeadTools, InvHero, Kpi, NoAccess, OrderLink, Tag, day, errorText, fmt, mTh, money, nameOf, stamp, text, today } from './common';
 
 const rupees = (value: number) => `₹${value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const valueOf = (dispatch: DispatchDoc) => dispatch.data.lines.reduce((sum, line) => sum + line.qty * line.rate, 0);
@@ -34,6 +35,7 @@ export function DispatchPage() {
   const { order: asked } = useSearch({ from: '/customer-order/dispatch' });
   const navigate = useNavigate();
   const dispatches = useQuery({ queryKey: ['cpo', 'dispatch'], queryFn: api.dispatches, enabled: canView });
+  const returns = useQuery({ queryKey: ['cpo', 'returns'], queryFn: api.customerReturns, enabled: canView });
   const orders = useQuery({ queryKey: ['cpo'], queryFn: api.cpos, enabled: canView });
   const rows = useQuery({ queryKey: ['cpo', 'pendency'], queryFn: api.cpoPendency, enabled: canView });
   const masters = useQueries({ queries: (['fg', 'sfg', 'customer', 'vertical'] as const).map(kind => ({ queryKey: ['master', kind], queryFn: () => api.listMaster(kind), enabled: canView })) });
@@ -41,13 +43,15 @@ export function DispatchPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     masters.map(query => query.data));
   const [search, setSearch] = useKept('search', '');
-  const [status, setStatus] = useKept<Status | 'ready' | ''>('status', '');
+  const [status, setStatus] = useKept<Status | 'ready' | 'returns' | ''>('status', '');
   const [open, setOpen] = useState<string | null>(null);
   // The order to start the form with; '' = none chosen yet, null = closed.
   const [creating, setCreating] = useState<string | null>(asked || null);
   const [printing, setPrinting] = useState<{ dispatch: DispatchDoc; order: CpoDoc } | null>(null);
   const [cancelling, setCancelling] = useState<DispatchDoc | null>(null);
   const [reason, setReason] = useState('');
+  const [returning, setReturning] = useState<{ dispatch: DispatchDoc; order: CpoDoc } | null>(null);
+  const [undoing, setUndoing] = useState<CustomerReturnDoc | null>(null);
   const qc = useQueryClient();
   const cancel = useMutation({
     mutationFn: () => api.cancelDispatch(cancelling!.id, reason),
@@ -72,16 +76,19 @@ export function DispatchPage() {
   const needle = search.trim().toLowerCase();
   const found = list.filter(({ order, sent }) => !needle
     || `${order.code} ${order.data.poNo} ${customer(order)} ${sent.map(({ code, data }) => `${code} ${data.vehicle ?? ''} ${data.invoiceNo ?? ''}`).join(' ')}`.toLowerCase().includes(needle));
-  const shown = found.filter(entry => !status || entry.status === status);
+  const shown = found.filter(entry => !status || status === 'returns' || entry.status === status);
   // Order lines whose goods are in stock today, earliest delivery first; also of orders with nothing sent yet.
   const readyRows = (rows.data ?? []).filter(row => ready(row) > 0 && (!needle || `${row.code} ${row.poNo} ${text(byId.get(row.customerId)?.data.name)} ${byId.get(row.itemId)?.code ?? ''} ${nameOf(byId.get(row.itemId))}`.toLowerCase().includes(needle)));
+  const orderById = new Map((orders.data ?? []).map(order => [order.id, order]));
+  const returnRows = (returns.data ?? []).filter(({ code, data }) => { const order = orderById.get(data.cpoId); return !needle
+    || `${code} ${data.dispatchCode} ${data.noteNo ?? ''} ${order ? `${order.code} ${order.data.poNo} ${customer(order)}` : ''} ${data.lines.map(line => `${byId.get(line.itemId)?.code ?? ''} ${nameOf(byId.get(line.itemId))}`).join(' ')}`.toLowerCase().includes(needle); });
   const count = (which: Status) => found.filter(entry => entry.status === which).length;
   // Cancelled ones stay in the list but count nowhere.
   const all = (dispatches.data ?? []).filter(dispatch => !dispatch.data.cancelled);
   const thisMonth = all.filter(dispatch => dispatch.data.date.slice(0, 7) === today().slice(0, 7));
   const waiting = (orders.data ?? []).filter(order => !sentOf.has(order.id) && (linesOf.get(order.id) ?? []).some(row => left(row) > 0)).length;
-  const loading = dispatches.isLoading || orders.isLoading || rows.isLoading;
-  const error = dispatches.error ?? orders.error ?? rows.error;
+  const loading = dispatches.isLoading || returns.isLoading || orders.isLoading || rows.isLoading;
+  const error = dispatches.error ?? returns.error ?? orders.error ?? rows.error;
 
   const exportExcel = () => saveWorkbook(`Meltek_dispatch_orders_${today()}.xlsx`, [{
     name: 'Dispatch orders',
@@ -91,6 +98,12 @@ export function DispatchPage() {
     rows: shown.flatMap(({ order, sent }) => sent.flatMap(dispatch => dispatch.data.lines.map(line => ({ order, dispatch, line })))).map(({ order, dispatch: { code, data, createdAt, createdBy }, line }, i) => [
       i + 1, code, data.cancelled ? 'Cancelled' : 'Dispatched', day(data.date), order.code, line.key.slice(0, line.key.lastIndexOf('|')), customer(order), data.invoiceNo ?? '', data.mode ? DISPATCH_MODE_LABEL[data.mode] : '', data.vehicle ?? '', data.driver ?? '',
       byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)), line.qty, line.rate, round(line.qty * line.rate), data.remarks ?? '', stamp(createdAt), createdBy ?? '', data.cancelled?.reason ?? '']),
+  }, {
+    name: 'Customer returns',
+    columns: [{ header: '#', kind: 'number', width: 6 }, { header: 'Return No.', width: 16 }, { header: 'Status', width: 12 }, { header: 'Date', width: 14 }, { header: 'POR No.', width: 12 }, { header: 'Customer Name', width: 36 }, { header: 'Dispatch Order No.', width: 18 }, { header: 'Customer Note No.', width: 18 },
+      { header: 'Item Code', width: 12 }, { header: 'Item Name', width: 50 }, { header: 'To Stock', kind: 'number', width: 12 }, { header: 'Rejected', kind: 'number', width: 12 }, { header: 'Rate/Unit', kind: 'number', width: 12 }, { header: 'Customer Gets', width: 14 }, { header: 'Reason', width: 36 }, { header: 'Created By', width: 26 }],
+    rows: returnRows.flatMap(entry => entry.data.lines.map(line => ({ entry, line }))).map(({ entry: { code, data, createdBy }, line }, i) => { const order = orderById.get(data.cpoId); return [
+      i + 1, code, data.cancelled ? 'Cancelled' : 'Received', day(data.date), order?.code ?? '', order ? customer(order) : '', data.dispatchCode, data.noteNo ?? '', byId.get(line.itemId)?.code ?? '', nameOf(byId.get(line.itemId)), line.good, line.rejected, line.rate, data.replace ? 'Replacement' : 'Credit', data.reason, createdBy ?? '']; }),
   }]);
 
   return (
@@ -117,11 +130,25 @@ export function DispatchPage() {
             <button type="button" role="tab" aria-selected={status === 'pending'} onClick={() => setStatus('pending')}>Pending<span>{count('pending')}</span></button>
             <button type="button" role="tab" aria-selected={status === 'done'} onClick={() => setStatus('done')}>Fully Dispatched<span>{count('done')}</span></button>
             <button type="button" role="tab" aria-selected={status === 'ready'} title="Order lines whose goods are in stock" onClick={() => setStatus('ready')}>Ready to send<span>{readyRows.length}</span></button>
+            <button type="button" role="tab" aria-selected={status === 'returns'} title="Goods that came back from customers" onClick={() => setStatus('returns')}>Returns<span>{returnRows.length}</span></button>
           </div>
-          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length || status === 'ready'}><HiOutlineDownload aria-hidden="true" /></button>
+          <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={status === 'ready' || !(status === 'returns' ? returnRows : shown).length}><HiOutlineDownload aria-hidden="true" /></button>
           {canDispatch && <Button variant="primary" onClick={() => setCreating('')}><HiOutlineTruck className="mr-1.5 h-4 w-4" aria-hidden="true" />New Dispatch</Button>}
         </HeadTools>
-        {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : error ? <div className="p-5"><Callout tone="warn" title="The dispatch orders did not load">{errorText(error)}</Callout></div> : status === 'ready' ? (
+        {loading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : error ? <div className="p-5"><Callout tone="warn" title="The dispatch orders did not load">{errorText(error)}</Callout></div> : status === 'returns' ? (
+          <>
+          <div className="master-scroll m-grid">
+            {returnRows.length > 0 ? <ReturnsTable returns={returnRows} orders={orderById} byId={byId} onCancel={canDispatch ? setUndoing : undefined} /> : (
+              <div className="master-empty cpo-empty">
+                <span className="master-icon"><HiOutlineReply aria-hidden="true" /></span>
+                <strong>{needle ? 'Nothing matches that search' : 'No goods have come back'}</strong>
+                <span>{needle ? 'Clear the search to see every return.' : 'When a customer sends goods back, open the order under All and choose Customer return on its dispatch.'}</span>
+              </div>
+            )}
+          </div>
+          {returnRows.length > 0 && <div className="master-foot"><span>Good pieces are back in physical stock; rejected ones are in rejected stock.</span></div>}
+          </>
+        ) : status === 'ready' ? (
           <>
           <div className="master-scroll m-grid">
             {readyRows.length > 0 ? <table className="m-table cpo-dense">
@@ -169,10 +196,10 @@ export function DispatchPage() {
                         <td className="right num">{items}</td>
                         <td className="whitespace-nowrap">{day(live.reduce((last, dispatch) => (dispatch.data.date > last ? dispatch.data.date : last), ''))}</td>
                         <td><span className="cpo-cover" title={`${fmt(delivered)} of ${fmt(schedule)} delivered`}><span className="cpo-bar" role="img" aria-label={`${share}% delivered`}><i className="d" style={{ width: `${share}%` }} /></span><small className="num">{share}%</small></span></td>
-                        <td className="whitespace-nowrap"><Tag tone={state === 'done' ? 'completed' : 'pending'}>{state === 'done' ? 'Fully Dispatched' : 'Pending'}</Tag></td>
+                        <td className="whitespace-nowrap"><Tag tone={state === 'done' ? 'completed' : 'pending'}>{state !== 'done' ? 'Pending' : lines.some(row => row.closed > 0) ? 'Short Closed' : 'Fully Dispatched'}</Tag></td>
                         {canDispatch && <td className="m-actions">{state === 'pending' && <button type="button" className="ux-tool cpo-plan" title="Dispatch what is left" aria-label={`Dispatch more of ${order.code}`} onClick={() => setCreating(order.id)}><HiOutlineTruck aria-hidden="true" />Dispatch</button>}</td>}
                       </tr>
-                      {open === order.id && <tr className="cpo-detail"><td colSpan={11}><div className="disp-list">{sent.map(dispatch => <DispatchDetail key={dispatch.id} dispatch={dispatch} order={order} byId={byId} lines={lines}
+                      {open === order.id && <tr className="cpo-detail"><td colSpan={11}><div className="disp-list">{sent.map(dispatch => <DispatchDetail key={dispatch.id} dispatch={dispatch} order={order} byId={byId} lines={lines} returns={returns.data ?? []} onReturn={canDispatch ? () => setReturning({ dispatch, order }) : undefined}
                         onPrint={() => setPrinting({ dispatch, order })} onCancel={canDispatch ? () => { cancel.reset(); setReason(''); setCancelling(dispatch); } : undefined} />)}</div></td></tr>}
                     </Fragment>
                   );
@@ -199,6 +226,10 @@ export function DispatchPage() {
           onClose={saved => { setCreating(null); if (saved) setOpen(saved); if (asked) void navigate({ to: '/customer-order/dispatch', search: {}, replace: true }); }} />
       )}</AnimatePresence>
       {printing && <ChallanSheet {...printing} byId={byId} company={masters[3]!.data?.find(record => record.data.name === printing.dispatch.data.company)} onClose={() => setPrinting(null)} />}
+      {returning && <ReturnForm {...returning} returns={returns.data ?? []} byId={byId} onClose={() => setReturning(null)} />}
+      {undoing && <CancelDoc title={`Cancel ${undoing.code}?`} confirmLabel="Cancel return" save={why => api.cancelCustomerReturn(undoing.id, why)} onClose={() => setUndoing(null)}>
+        <p><strong>{fmt(round(returnQty(undoing, 'good') + returnQty(undoing, 'rejected')))}</strong> leaves stock again and counts as delivered again. The return stays on record as cancelled; this cannot be undone.</p>
+      </CancelDoc>}
       <ConfirmDialog open={Boolean(cancelling)} onClose={() => setCancelling(null)} title={`Cancel ${cancelling?.code ?? ''}?`} confirmLabel="Cancel dispatch" dismissLabel="Keep it" busy={cancel.isPending}
         error={cancel.error && (reason.trim() ? errorText(cancel.error) : 'Enter the reason for cancelling.')} onConfirm={() => cancel.mutate()}>
         <p><strong>{fmt(round(cancelling ? qtyOf(cancelling) : 0))}</strong> goes back into stock today and is pending on the order again. The dispatch stays on record as cancelled; this cannot be undone.</p>
@@ -209,11 +240,13 @@ export function DispatchPage() {
 }
 
 /** One dispatch: how it went, beside what was on it. */
-function DispatchDetail({ dispatch, order, byId, lines, onPrint, onCancel }: { dispatch: DispatchDoc; order: CpoDoc; byId: Map<string, MasterRecord>; lines: PendencyRow[]; onPrint: () => void; onCancel?: () => void }) {
+function DispatchDetail({ dispatch, order, byId, lines, returns, onPrint, onCancel, onReturn }: { dispatch: DispatchDoc; order: CpoDoc; byId: Map<string, MasterRecord>; lines: PendencyRow[]; returns: CustomerReturnDoc[]; onPrint: () => void; onCancel?: () => void; onReturn?: () => void }) {
   const { data } = dispatch;
   const schedule = cpoSchedule(order.data);
   const fact = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value || '—'}</dd></div>;
   const ro = lines.some(row => row.roNo);
+  const back = returnedOf(dispatch.id, returns);
+  const allBack = data.lines.every(line => (back.get(line.key) ?? 0) >= line.qty);
   return (
     <div className="cpo-detail-in">
       <section className="cpo-panel cpo-side">
@@ -226,7 +259,8 @@ function DispatchDetail({ dispatch, order, byId, lines, onPrint, onCancel }: { d
         </dl>
         <div className="disp-acts">
           <button type="button" className="m-btn" onClick={onPrint}><HiOutlinePrinter aria-hidden="true" />Challan</button>
-          {onCancel && !data.cancelled && <button type="button" className="m-btn quiet" onClick={onCancel}><HiX aria-hidden="true" />Cancel dispatch</button>}
+          {onReturn && !data.cancelled && !allBack && <button type="button" className="m-btn" onClick={onReturn}><HiOutlineReply aria-hidden="true" />Customer return</button>}
+          {onCancel && !data.cancelled && !back.size && <button type="button" className="m-btn quiet" onClick={onCancel}><HiX aria-hidden="true" />Cancel dispatch</button>}
         </div>
       </section>
       <section className="cpo-panel cpo-main">
@@ -234,7 +268,7 @@ function DispatchDetail({ dispatch, order, byId, lines, onPrint, onCancel }: { d
           <span className="cpo-totals"><span>Qty <b className="num">{fmt(round(qtyOf(dispatch)))}</b></span><span>Value <b className="num">{rupees(valueOf(dispatch))}</b></span></span></header>
         <div className="master-scroll">
           <table className="m-table cpo-inner">
-            <thead><tr>{mTh('S. No.', 'right')}{ro && mTh('RO No.')}{mTh('Item')}{mTh('Item Type')}{mTh('Schedule Qty', 'right')}{mTh('Dispatch Qty', 'right')}{mTh('Rate/Unit', 'right')}{mTh('Total Value', 'right')}{mTh('Last Delivery Date')}{mTh('Batch Qty', 'right')}</tr></thead>
+            <thead><tr>{mTh('S. No.', 'right')}{ro && mTh('RO No.')}{mTh('Item')}{mTh('Item Type')}{mTh('Schedule Qty', 'right')}{mTh('Dispatch Qty', 'right')}{back.size > 0 && mTh('Came Back', 'right')}{mTh('Rate/Unit', 'right')}{mTh('Total Value', 'right')}{mTh('Last Delivery Date')}{mTh('Batch Qty', 'right')}</tr></thead>
             <tbody>{data.lines.map((line, i) => {
               const item = byId.get(line.itemId);
               const plan = schedule.find(row => row.key === line.key);
@@ -243,7 +277,7 @@ function DispatchDetail({ dispatch, order, byId, lines, onPrint, onCancel }: { d
                   <td className="right num">{i + 1}</td>{ro && <td>{plan?.roNo ?? '—'}</td>}
                   <td className="wrap"><span className="cpo-item">{item && <span className="m-code">{item.code}</span>}<span>{nameOf(item)}</span></span></td>
                   <td><span className="m-chip">{item?.kind.toUpperCase() ?? '—'}</span></td>
-                  <td className="right num">{plan ? fmt(plan.schedule) : '—'}</td><td className="right num"><b>{fmt(line.qty)}</b></td>
+                  <td className="right num">{plan ? fmt(plan.schedule) : '—'}</td><td className="right num"><b>{fmt(line.qty)}</b></td>{back.size > 0 && <td className="right num st-neg">{fmt(back.get(line.key) ?? 0)}</td>}
                   <td className="right num">{rupees(line.rate)}</td><td className="right num"><b>{rupees(line.qty * line.rate)}</b></td>
                   <td className="whitespace-nowrap">{day(plan?.lastDelDate ?? null)}</td><td className="right num">{plan?.batchQty == null ? '—' : fmt(plan.batchQty)}</td>
                 </tr>
@@ -364,7 +398,7 @@ function DispatchForm({ start, orders, linesOf, byId, onClose }: { start: string
                   <tr key={line.key}>
                     <td className="r num">{i + 1}</td>{order.data.type === 'rc' && <td className="whitespace-nowrap">{line.roNo}</td>}
                     <td><span className="cpo-item">{item && <span className="m-code">{item.code}</span>}<span>{nameOf(item)}{schedule.some(other => other !== line && other.itemId === line.itemId && other.roNo === line.roNo) && <small className="st-dim block">Delivery by {day(line.lastDelDate)}</small>}</span></span></td>
-                    <td className="r num">{fmt(line.schedule)}</td><td className="r num">{fmt(row.delivered)}</td><td className="r num"><b>{fmt(left(row))}</b></td>
+                    <td className="r num">{fmt(row.schedule)}</td><td className="r num">{fmt(row.delivered)}</td><td className="r num"><b>{fmt(left(row))}</b></td>
                     <td className={`r num ${stock.data && have < typed(line.key) ? 'st-neg' : ''}`}>{stock.data ? fmt(have) : '…'}</td>
                     <td><input className="st-in num" type="number" min={0} max={left(row)} step="any" placeholder="0" disabled={left(row) === 0} aria-label={`Dispatch qty, ${item?.code ?? 'item'}${line.roNo ? `, ${line.roNo}` : ''}`} aria-invalid={over || undefined}
                       value={qty[line.key] ?? ''} onChange={event => setQty({ ...qty, [line.key]: event.target.value })} />{over && <small className="st-neg block">At most {fmt(left(row))}</small>}</td>

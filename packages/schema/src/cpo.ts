@@ -98,6 +98,8 @@ export type CpoData = Omit<CpoDto, 'poFiles' | 'tsFiles' | 'releases'> & {
   company?: string | null;
   /** Made-to-stock quantity set aside for an order line (Allocate from Stock on Production Planning). */
   allocations?: { key: string; itemId: string; qty: number; at: string; by: string }[];
+  /** Short closed: this much of a line will not be sent any more. A reopened entry stays for the record but no longer counts. */
+  closed?: { key: string; itemId: string; qty: number; reason: string; at: string; by: string; reopened?: { at: string; by: string } | null }[];
 };
 export interface CpoDoc { id: string; code: string; data: CpoData; createdAt: string; updatedAt: string; createdBy: string | null; createdByName?: string }
 
@@ -110,6 +112,13 @@ export const cpoAllocateSchema = z.object({
   key: z.string().min(1).max(200),
   qty: z.number().finite().positive('Enter a quantity above zero.').max(1e12).transform(round),
 });
+
+/** Short close: the customer will not take the rest of these order lines. */
+export const cpoCloseSchema = z.object({
+  keys: z.array(z.string().min(1).max(200)).min(1, 'Tick at least one item to close.').max(500).refine(keys => new Set(keys).size === keys.length, 'Each item can be closed once.'),
+  reason: text(400, 'Enter the reason for closing.'),
+});
+export const cpoReopenSchema = z.object({ key: z.string().min(1).max(200) });
 
 /** How the goods travel, as listed on the old Create Dispatch Order form. */
 export const DISPATCH_MODES = ['road', 'rail', 'air', 'sea', 'courier'] as const;
@@ -146,6 +155,35 @@ export type DispatchData = Omit<DispatchDto, 'lines'> & {
 export const dispatchCancelSchema = z.object({ reason: text(400, 'Enter the reason for cancelling.') });
 export interface DispatchDoc { id: string; code: string; data: DispatchData; createdAt: string; updatedAt: string; createdBy: string | null }
 
+/** Customer Return: goods of one dispatch that came back, each line split into good (back to stock) and rejected. */
+export const customerReturnSchema = z.object({
+  date: date('Enter the date the goods came back.'),
+  /** True: the customer gets these pieces again, so they are pending on the order. False: they are credited. */
+  replace: z.boolean(),
+  noteNo: optional(80),
+  reason: text(400, 'Enter why the goods came back.'),
+  lines: z.array(z.object({
+    key: z.string().min(1).max(200),
+    good: z.number().finite().min(0, 'A quantity cannot be below zero.').max(1e12).transform(round),
+    rejected: z.number().finite().min(0, 'A quantity cannot be below zero.').max(1e12).transform(round),
+  }).refine(row => row.good + row.rejected > 0, 'Enter quantities above zero.')).min(1, 'Enter a returned quantity on at least one item.').max(500)
+    .refine(lines => new Set(lines.map(row => row.key)).size === lines.length, 'Each item can be on a return once.'),
+});
+export type CustomerReturnDto = z.infer<typeof customerReturnSchema>;
+export type CustomerReturnData = Omit<CustomerReturnDto, 'lines'> & {
+  cpoId: string; dispatchId: string; dispatchCode: string; company?: string | null;
+  lines: { key: string; itemId: string; good: number; rejected: number; rate: number }[];
+  cancelled?: { at: string; by: string; reason: string } | null;
+};
+export interface CustomerReturnDoc { id: string; code: string; data: CustomerReturnData; createdAt: string; updatedAt: string; createdBy: string | null }
+
+/** How much of each line of a dispatch has come back, over its returns that still stand. */
+export function returnedOf(dispatchId: string, returns: readonly Pick<CustomerReturnDoc, 'data'>[]): Map<string, number> {
+  const back = new Map<string, number>();
+  for (const { data } of returns) if (data.dispatchId === dispatchId && !data.cancelled) for (const row of data.lines) back.set(row.key, round((back.get(row.key) ?? 0) + row.good + row.rejected));
+  return back;
+}
+
 export interface ScheduleLine { key: string; roNo: string | null; itemId: string; rate: number; schedule: number; lastDelDate: string | null; batchQty: number | null }
 /** What an order asks to be delivered: its items, or for a rate contract the items of each release order. */
 export function cpoSchedule(data: Pick<CpoData, 'type' | 'lines' | 'releases'>): ScheduleLine[] {
@@ -155,9 +193,17 @@ export function cpoSchedule(data: Pick<CpoData, 'type' | 'lines' | 'releases'>):
   return data.type === 'rc' ? (data.releases ?? []).flatMap(ro => (ro.lines ?? []).map(row => line(ro.roNo, row))) : data.lines.map(row => line(null, row));
 }
 
+/** RC-PO Report: how much of a rate contract's value its release orders have called off (basic amounts). Pending is below zero when they exceed it. */
+export function rcProgress(data: Pick<CpoData, 'type' | 'lines' | 'releases' | 'value'>): { received: number; pending: number; share: number } {
+  const received = round(cpoSchedule(data).reduce((sum, line) => sum + line.schedule * line.rate, 0));
+  return { received, pending: round(data.value - received), share: data.value > 0 ? Math.floor((received / data.value) * 100) : 0 };
+}
+
 export interface PendencyRow {
   cpoId: string; code: string; type: CpoType; customerId: string; poNo: string; roNo: string | null; itemId: string; key: string;
   lastDelDate: string | null; schedule: number; delivered: number; inProd: number; allocated: number; pending: number;
+  /** Short closed: ordered but not to be sent any more. `schedule` is already without it. */
+  closed: number;
   /** What could be sent today from the stock there is; the server adds it. */
   ready?: number;
 }
@@ -167,16 +213,24 @@ export interface PendencyRow {
  * release order of a rate contract. In production = linked plans not yet completed; delivered = what dispatch
  * orders sent; allocated = what completed linked plans made plus stock set aside for the line, less what was
  * delivered from it, and never more than the line still has to get (the rest is free stock again).
+ * Goods that came back to be replaced are no longer delivered; the good ones are held for the line again.
  */
 export function cpoPendency(
   cpos: readonly Pick<CpoDoc, 'id' | 'code' | 'data'>[],
   plans: readonly { cpo?: CpoLink | null; qty: number; status: string; produced: number | null; batches?: ProductionBatch[] }[],
   dispatches: readonly Pick<DispatchData, 'cpoId' | 'lines' | 'cancelled'>[] = [],
+  returns: readonly Pick<CustomerReturnData, 'cpoId' | 'lines' | 'replace' | 'cancelled'>[] = [],
 ): PendencyRow[] {
   const sent = new Map<string, number>();
   for (const dispatch of dispatches) if (!dispatch.cancelled) for (const row of dispatch.lines) {
     const id = `${dispatch.cpoId}#${row.key}`;
     sent.set(id, round((sent.get(id) ?? 0) + row.qty));
+  }
+  const back = new Map<string, { good: number; all: number }>();
+  for (const entry of returns) if (entry.replace && !entry.cancelled) for (const row of entry.lines) {
+    const id = `${entry.cpoId}#${row.key}`;
+    const sum = back.get(id) ?? { good: 0, all: 0 };
+    back.set(id, { good: round(sum.good + row.good), all: round(sum.all + row.good + row.rejected) });
   }
   const made = new Map<string, { inProd: number; allocated: number }>();
   for (const plan of plans) {
@@ -191,15 +245,19 @@ export function cpoPendency(
   }
   const rows: PendencyRow[] = [];
   for (const cpo of cpos) {
-    for (const { key, roNo, itemId, schedule, lastDelDate } of cpoSchedule(cpo.data)) {
+    for (const { key, roNo, itemId, schedule: ordered, lastDelDate } of cpoSchedule(cpo.data)) {
+      const closed = round((cpo.data.closed ?? []).filter(entry => entry.key === key && !entry.reopened).reduce((sum, entry) => sum + entry.qty, 0));
+      const schedule = Math.max(0, round(ordered - closed));
       const fromPlans = made.get(`${cpo.id}#${key}`) ?? { inProd: 0, allocated: 0 };
       const inProd = fromPlans.inProd;
-      const delivered = sent.get(`${cpo.id}#${key}`) ?? 0;
+      const gross = sent.get(`${cpo.id}#${key}`) ?? 0;
+      const returned = back.get(`${cpo.id}#${key}`) ?? { good: 0, all: 0 };
+      const delivered = round(gross - returned.all);
       const setAside = fromPlans.allocated + (cpo.data.allocations ?? []).filter(a => a.key === key).reduce((sum, a) => sum + a.qty, 0);
-      const allocated = Math.max(0, round(Math.min(setAside, schedule) - delivered));
+      const allocated = Math.max(0, round(Math.min(setAside - gross + returned.good, schedule - delivered)));
       rows.push({
         cpoId: cpo.id, code: cpo.code, type: cpo.data.type, customerId: cpo.data.customerId, poNo: cpo.data.poNo, roNo, itemId, key,
-        lastDelDate, schedule, delivered, inProd, allocated, pending: Math.max(0, round(schedule - delivered - inProd - allocated)),
+        lastDelDate, schedule, closed, delivered, inProd, allocated, pending: Math.max(0, round(schedule - delivered - inProd - allocated)),
       });
     }
   }

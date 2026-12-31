@@ -8,7 +8,7 @@ export interface MasterHistoryEntry { id: string; action: string; at: string; ac
 export interface MasterHistory { entries: MasterHistoryEntry[]; createdAt: string; createdBy: string; createdByName: string | null }
 import type { EngineeringSpec } from '@meltek/engine';
 import type { FluxBand, ProcessSettings, ReferenceData } from '@meltek/engine';
-import type { Permission, CustomRole, Role, CpoDoc, CpoDto, DispatchDoc, DispatchDto, PendencyRow } from '@meltek/schema';
+import type { Permission, CustomRole, Role, CpoDoc, CpoDto, CustomerReturnDoc, CustomerReturnDto, DispatchDoc, DispatchDto, PendencyRow } from '@meltek/schema';
 
 export interface SettingRow {
   key: keyof ProcessSettings;
@@ -262,6 +262,11 @@ export const api = {
   dispatches: () => request<DispatchDoc[]>('/dispatch'),
   createDispatch: (body: DispatchDto) => request<DispatchDoc>('/dispatch', { method: 'POST', body: JSON.stringify(body) }),
   cancelDispatch: (id: string, reason: string) => request<DispatchDoc>(`/dispatch/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  customerReturns: () => request<CustomerReturnDoc[]>('/dispatch-returns'),
+  createCustomerReturn: (dispatchId: string, body: CustomerReturnDto) => request<CustomerReturnDoc>(`/dispatch/${dispatchId}/return`, { method: 'POST', body: JSON.stringify(body) }),
+  cancelCustomerReturn: (id: string, reason: string) => request<CustomerReturnDoc>(`/dispatch-returns/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  closeCpo: (id: string, body: { keys: string[]; reason: string }) => request<CpoDoc>(`/cpo/${id}/close`, { method: 'POST', body: JSON.stringify(body) }),
+  reopenCpo: (id: string, key: string) => request<CpoDoc>(`/cpo/${id}/reopen`, { method: 'POST', body: JSON.stringify({ key }) }),
   cpoStock: (id: string) => request<Record<string, number>>(`/cpo/${id}/stock`),
   deleteCpo: (id: string) => requestVoid(`/cpo/${id}`, { method: 'DELETE' }),
   indents: () => request<InventoryDoc<IndentData>[]>('/inventory/indent'),

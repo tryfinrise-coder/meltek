@@ -22,10 +22,10 @@ export const COUNT_BUCKETS = ['physical', 'damaged', 'lost', 'rejected'] as cons
 export type CountBucket = (typeof COUNT_BUCKETS)[number];
 
 /** What caused a movement. */
-export const STOCK_MOVE_TYPES = ['opening', 'recon', 'grn', 'iqc', 'return', 'issue', 'production', 'fqc', 'dispatch'] as const;
+export const STOCK_MOVE_TYPES = ['opening', 'recon', 'grn', 'iqc', 'return', 'issue', 'production', 'fqc', 'dispatch', 'creturn'] as const;
 export type StockMoveType = (typeof STOCK_MOVE_TYPES)[number];
 export const STOCK_MOVE_LABEL: Record<StockMoveType, string> = {
-  opening: 'Opening', recon: 'Count', grn: 'Inward', iqc: 'IQC', return: 'Return', issue: 'Issue', production: 'Production', fqc: 'Final QC', dispatch: 'Dispatch',
+  opening: 'Opening', recon: 'Count', grn: 'Inward', iqc: 'IQC', return: 'Return', issue: 'Issue', production: 'Production', fqc: 'Final QC', dispatch: 'Dispatch', creturn: 'Customer return',
 };
 
 export interface StockMove {

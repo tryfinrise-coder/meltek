@@ -98,7 +98,7 @@ export function CpoPendencyPage() {
                 {shown.map((row, i) => {
                   const item = byId.get(row.itemId);
                   const share = (qty: number) => `${row.schedule > 0 ? Math.min(100, (qty / row.schedule) * 100) : 0}%`;
-                  const covered = row.schedule > 0 ? Math.round(((row.schedule - row.pending) / row.schedule) * 100) : 0;
+                  const covered = row.schedule > 0 ? Math.round(((row.schedule - row.pending) / row.schedule) * 100) : 100;
                   const days = row.lastDelDate ? Math.round((Date.parse(row.lastDelDate) - Date.parse(today())) / 86400000) : null;
                   return (
                     <tr key={`${row.cpoId}#${row.key}`} style={{ '--i': Math.min(i, 14) } as React.CSSProperties}>
@@ -110,7 +110,7 @@ export function CpoPendencyPage() {
                       <td className="wrap">{item ? text(item.data.itemName) : 'Item no longer exists'}</td>
                       <td className="whitespace-nowrap">{day(row.lastDelDate)}
                         {row.pending > 0 && days !== null && days <= 7 && <small className={`cpo-due ${days < 0 ? 'late' : ''}`}>{days < 0 ? `Overdue by ${-days} day${days === -1 ? '' : 's'}` : days === 0 ? 'Due today' : `Due in ${days} day${days === 1 ? '' : 's'}`}</small>}</td>
-                      <td className="right num">{fmt(row.schedule)}</td>
+                      <td className="right num">{fmt(row.schedule)}{row.closed > 0 && <small className="st-dim block whitespace-nowrap">{fmt(row.closed)} short closed</small>}</td>
                       <td className="right num st-pos">{fmt(row.delivered)}</td>
                       <td className="right num">{fmt(row.inProd)}</td>
                       <td className="right num">{fmt(row.allocated)}</td>

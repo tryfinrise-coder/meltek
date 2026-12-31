@@ -1224,16 +1224,22 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .d3-bars li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; color: var(--text); }
 .d3-bars li b { font-weight: 700; }
 .d3-bars .d3-meter { grid-column: 1 / -1; margin-top: 4px; }
-.d3-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.d3-table th { padding: 5px 6px; text-align: left; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); border-bottom: 1px solid var(--line); }
-.d3-table td { padding: 6px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); color: var(--text); vertical-align: top; }
+.d3-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12.5px; }
+.d3-table th { padding: 5px 6px; text-align: left; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.d3-table td { padding: 7px 6px; border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent); color: var(--text); white-space: nowrap; }
 .d3-table tr:last-child td { border-bottom: 0; }
-.d3-table td:first-child, .d3-table .r { white-space: nowrap; }
 .d3-table .r { text-align: right; }
-.d3-table td span, .d3-table td small { display: block; }
-.d3-table td small { margin-top: 2px; font-size: 11px; color: var(--text-2); }
-.d3-table td .d3-meter { height: 4px; margin-top: 5px; }
-.d3-low { color: #dc2626; font-weight: 700; }
+.d3-table .w-code { width: 96px; } .d3-table .w-qty { width: 72px; } .d3-table .w-made { width: 84px; } .d3-table .w-due { width: 120px; }
+.d3-clip { overflow: hidden; text-overflow: ellipsis; }
+.d3-table td .d3-meter { height: 5px; margin: 0; }
+.d3-table td svg { display: inline; width: 14px; height: 14px; margin: -2px 4px 0 0; }
+/* One heading line per order or PO; its lines sit under it. */
+.d3-group td { padding: 10px 6px 3px; border-bottom: 0; }
+.d3-group div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.d3-group span { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.d3-group ~ tr:not(.d3-group) td:first-child { color: var(--text-2); }
+.d3-table td.d3-none { white-space: normal; text-align: center; }
+.d3-low, .d3-table td.d3-low { color: #dc2626; font-weight: 700; }
 .d3-panel { overflow-x: auto; }
 .d3-none { justify-content: center; padding: 22px 8px; color: var(--text-2); font-size: 12.5px; }
 @media (max-width: 560px) { .d3-tiles, .d3-tiles.two { grid-template-columns: minmax(0, 1fr); } .d3-rank small { display: none; } .d3-masters { gap: 6px; } .d3-legend li span { min-width: 0; } }

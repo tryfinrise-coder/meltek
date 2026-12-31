@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { IconType } from 'react-icons';
@@ -12,7 +12,7 @@ import { api } from '../shared/api';
 import { useCurrentUser, usePermission } from '../auth/session';
 import { useKept } from '../shared/useKept';
 import { openAlert, useWorkAlerts } from '../shared/useWorkAlerts';
-import { OrderLink, Tag, day, fmt, nameOf, text, today, useItems, useVendors, when } from './common';
+import { OrderLink, day, fmt, nameOf, text, today, useItems, useVendors, when } from './common';
 
 /** ₹63.41 Cr, ₹62.34 L, ₹8,500: short enough for a card. */
 export const short = (value: number) => (value >= 1e7 ? `₹${(value / 1e7).toFixed(2)} Cr` : value >= 1e5 ? `₹${(value / 1e5).toFixed(2)} L` : `₹${Math.round(value).toLocaleString('en-IN')}`);
@@ -59,6 +59,10 @@ function Tile({ label, value, format, foot, icon: Icon, tone, to, share }: { lab
       <small>{foot}</small>
     </Link>
   );
+}
+/** A due date; a missed one is red with a warning mark. */
+function Due({ date, late, word }: { date: string | null; late: boolean; word: string }) {
+  return <td className={`r num${late ? ' d3-low' : ''}`} title={late ? word : undefined}>{late && <HiOutlineExclamation aria-label={word} />}{day(date)}</td>;
 }
 /** Counts side by side: name, figure and a bar against the largest (or `of`). */
 function Bars({ rows, of, format = plain }: { rows: { label: string; value: number; tone: string }[]; of?: number; format?: (n: number) => string }) {
@@ -288,27 +292,33 @@ export function MmsDashboard() {
 
       <div className="d3-grid lists">
         {can.cpo && <Panel icon={HiOutlineTruck} title="Deliveries Due" note={`${plain(pendingLines.length)} pending`} to="/customer-order/pendency">
-          <table className="d3-table"><thead><tr><th>Order</th><th>Customer / item</th><th className="r">To send</th><th className="r">Due</th></tr></thead>
-            <tbody>{due.map(row => <tr key={row.cpoId + row.key}><td><OrderLink id={row.cpoId} code={row.code} /></td><td><span>{customerName(row.customerId)}</span><small>{nameOf(itemOf(row.itemId))}</small></td>
-              <td className="r num">{fmt(row.schedule - row.delivered)}</td><td className="r num">{day(row.lastDelDate)}{late(row.lastDelDate) && <small><Tag tone="rejected">Overdue</Tag></small>}</td></tr>)}
-              {!due.length && <tr><td colSpan={4} className="d3-none">Nothing is waiting to be delivered.</td></tr>}</tbody></table>
+          <table className="d3-table"><thead><tr><th>Item</th><th className="r w-qty">To send</th><th className="r w-due">Due</th></tr></thead>
+            <tbody>{due.map((row, at) => <Fragment key={row.cpoId + row.key}>
+              {row.cpoId !== due[at - 1]?.cpoId && <tr className="d3-group"><td colSpan={3}><div><OrderLink id={row.cpoId} code={row.code} /><span title={customerName(row.customerId)}>{customerName(row.customerId)}</span></div></td></tr>}
+              <tr><td className="d3-clip" title={nameOf(itemOf(row.itemId))}>{nameOf(itemOf(row.itemId))}</td><td className="r num">{fmt(row.schedule - row.delivered)}</td><Due date={row.lastDelDate} late={late(row.lastDelDate)} word="Overdue" /></tr>
+            </Fragment>)}
+              {!due.length && <tr><td colSpan={3} className="d3-none">Nothing is waiting to be delivered.</td></tr>}</tbody></table>
         </Panel>}
         {can.plan && <Panel icon={HiOutlineChip} title="Production In Progress" note={`${plain(openPlans.length)} open`} to="/production/plans">
-          <table className="d3-table"><thead><tr><th>Plan</th><th>Item</th><th className="r">Made</th><th className="r">Due</th></tr></thead>
-            <tbody>{running.map(plan => <tr key={plan.id}><td><Link to="/production/plans" className="m-code">{plan.code}</Link></td>
-              <td><span>{nameOf(itemOf(plan.data.itemId))}</span><i className="d3-meter"><i style={{ width: `${Math.min(100, ((plan.data.produced ?? 0) / (plan.data.qty || 1)) * 100)}%` }} /></i></td>
-              <td className="r num">{fmt(plan.data.produced ?? 0)} / {fmt(plan.data.qty)}</td><td className="r num">{day(plan.data.dueDate)}{late(plan.data.dueDate) && <small><Tag tone="rejected">Late</Tag></small>}</td></tr>)}
-              {!running.length && <tr><td colSpan={4} className="d3-none">No plan is open.</td></tr>}</tbody></table>
+          <table className="d3-table"><thead><tr><th>Progress</th><th className="r w-made">Made</th><th className="r w-due">Due</th></tr></thead>
+            <tbody>{running.map(plan => <Fragment key={plan.id}>
+              <tr className="d3-group"><td colSpan={3}><div><Link to="/production/plans" className="m-code">{plan.code}</Link><span title={nameOf(itemOf(plan.data.itemId))}>{nameOf(itemOf(plan.data.itemId))}</span></div></td></tr>
+              <tr><td><i className="d3-meter"><i style={{ width: `${Math.min(100, ((plan.data.produced ?? 0) / (plan.data.qty || 1)) * 100)}%` }} /></i></td>
+                <td className="r num">{fmt(plan.data.produced ?? 0)} / {fmt(plan.data.qty)}</td><Due date={plan.data.dueDate} late={late(plan.data.dueDate)} word="Late" /></tr>
+            </Fragment>)}
+              {!running.length && <tr><td colSpan={3} className="d3-none">No plan is open.</td></tr>}</tbody></table>
         </Panel>}
         {can.po && can.stock && <Panel icon={HiOutlineShoppingCart} title="Material Expected" note={`${plain(coming.length)} lines`} to="/purchase/pendency">
-          <table className="d3-table"><thead><tr><th>PO</th><th>Vendor / item</th><th className="r">To come</th><th className="r">Due</th></tr></thead>
-            <tbody>{expected.map(line => <tr key={line.po + line.itemId}><td><Link to="/purchase/pendency" className="m-code">{line.po}</Link></td><td><span>{line.vendor}</span><small>{nameOf(itemOf(line.itemId))}</small></td>
-              <td className="r num">{fmt(line.pending)}</td><td className="r num">{day(line.due)}{late(line.due) && <small><Tag tone="rejected">Delayed</Tag></small>}</td></tr>)}
-              {!expected.length && <tr><td colSpan={4} className="d3-none">Nothing is on order.</td></tr>}</tbody></table>
+          <table className="d3-table"><thead><tr><th>Item</th><th className="r w-qty">To come</th><th className="r w-due">Due</th></tr></thead>
+            <tbody>{expected.map((line, at) => <Fragment key={line.po + line.itemId}>
+              {line.po !== expected[at - 1]?.po && <tr className="d3-group"><td colSpan={3}><div><Link to="/purchase/pendency" className="m-code">{line.po}</Link><span title={line.vendor}>{line.vendor}</span></div></td></tr>}
+              <tr><td className="d3-clip" title={nameOf(itemOf(line.itemId))}>{nameOf(itemOf(line.itemId))}</td><td className="r num">{fmt(line.pending)}</td><Due date={line.due} late={late(line.due)} word="Delayed" /></tr>
+            </Fragment>)}
+              {!expected.length && <tr><td colSpan={3} className="d3-none">Nothing is on order.</td></tr>}</tbody></table>
         </Panel>}
         {can.stock && <Panel icon={HiOutlineExclamation} title="Reorder Now" note={`${plain(reorder.length)} items`} to="/inventory/stock">
-          <table className="d3-table"><thead><tr><th>Code</th><th>Raw material</th><th className="r">In stock</th><th className="r">Reorder at</th></tr></thead>
-            <tbody>{reorder.slice(0, 8).map(item => <tr key={item.id}><td><b>{item.code}</b></td><td><span>{nameOf(item)}</span></td>
+          <table className="d3-table"><thead><tr><th className="w-code">Code</th><th>Raw material</th><th className="r w-made">In stock</th><th className="r w-made">Reorder at</th></tr></thead>
+            <tbody>{reorder.slice(0, 8).map(item => <tr key={item.id}><td><b>{item.code}</b></td><td className="d3-clip" title={nameOf(item)}>{nameOf(item)}</td>
               <td className="r num d3-low">{fmt(onHand.get(item.id) ?? 0)}</td><td className="r num">{fmt(Number(item.data.reorderLevel))}</td></tr>)}
               {!reorder.length && <tr><td colSpan={4} className="d3-none">Every raw material is above its reorder level.</td></tr>}</tbody></table>
         </Panel>}

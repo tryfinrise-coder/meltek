@@ -372,14 +372,7 @@ export function Shell({ children }: { children: ReactNode }) {
 
         <a href="#workspace-content" className="skip-navigation">Skip to content</a>
         <main id="workspace-content" tabIndex={-1} className={`mx-auto max-w-[1440px] px-4 py-6 md:px-8 md:py-10 ${path.startsWith('/master') || path.startsWith('/inventory') || path.startsWith('/production') || path.startsWith('/purchase') || path.startsWith('/customer-order') || path === '/users' ? 'master-main' : ''} ${isCalculatorRoute ? 'reference-main' : ''}`}>
-          <motion.div
-            key={path}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12 }}
-            animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
-            transition={{ duration: reduce ? duration.instant : duration.page, ease: ease.out }}
-          >
-            {children}
-          </motion.div>
+          {children}
         </main>
       </motion.div>
     </div>

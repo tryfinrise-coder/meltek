@@ -1,10 +1,10 @@
-import { lazy, StrictMode, Suspense } from 'react';
+import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'flowbite-react';
 import { meltekTheme } from './shared/flowbite-theme';
 import {
-  createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useLocation,
+  createRootRoute, createRoute, createRouter, Outlet, RouterProvider, useMatches,
 } from '@tanstack/react-router';
 import { Shell } from './shared/Shell';
 import { CurrencyProvider } from './shared/currency';
@@ -48,13 +48,27 @@ const Admin = lazy(() => import('./admin/Admin').then(module => ({ default: modu
 
 /** Every page fades and rises in, under a thin bar that sweeps across the top. Keyed by path so it replays on each visit. */
 function Root() {
-  const pathname = useLocation({ select: location => location.pathname });
+  // The page being shown, not the address: the address changes first, and a key on it starts the old page again under the new path, saving its filters there.
+  const pathname = useMatches({ select: matches => matches.at(-1)?.pathname });
   return <Shell><span key={`bar${pathname}`} className="page-bar" aria-hidden="true" /><Suspense fallback={<Card><div className="p-5 flex flex-col gap-4" role="status" aria-label="Loading page"><Skeleton className="h-8 w-48" /><Skeleton className="h-40 w-full" /></div></Card>}><div key={pathname} className="page-enter"><Outlet /></div></Suspense></Shell>;
+}
+
+/** A tab left open during a deployment asks for page files that are gone, so the first failure reloads by itself, without this page's kept filters in case one of them is the cause; a second within a minute shows the message. */
+function RouteError() {
+  const [retry] = useState(() => Date.now() - Number(sessionStorage.getItem('meltek-reloaded') ?? 0) > 60_000);
+  useEffect(() => {
+    if (!retry) return;
+    sessionStorage.setItem('meltek-reloaded', String(Date.now()));
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith(`meltek-keep:${window.location.pathname}:`)) sessionStorage.removeItem(key);
+    window.location.reload();
+  }, [retry]);
+  if (retry) return <div className="route-state" role="status"><p>Loading the latest version…</p></div>;
+  return <div className="route-state" role="alert"><span className="eyebrow">WORKSPACE INTERRUPTED</span><h1>This page could not be displayed</h1><p>Reload the workspace to try again. Everything you saved is safe.</p><Button variant="primary" onClick={() => window.location.reload()}>Reload workspace</Button></div>;
 }
 
 const rootRoute = createRootRoute({
   component: Root,
-  errorComponent: () => <div className="route-state" role="alert"><span className="eyebrow">WORKSPACE INTERRUPTED</span><h1>This page could not be displayed</h1><p>Reload the workspace to try again. Your saved designs remain in the register.</p><Button variant="primary" onClick={() => window.location.reload()}>Reload workspace</Button></div>,
+  errorComponent: RouteError,
   notFoundComponent: () => (
     <Card><EmptyState title="That page does not exist">
       Use the navigation menu to open the dashboard, calculator or design register.

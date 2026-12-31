@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { HiOutlineArchive, HiOutlineCog, HiOutlineExclamation, HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch } from 'react-icons/hi';
+import { HiOutlineArchive, HiOutlineCog, HiOutlineExclamation, HiOutlineCube, HiOutlineDocumentAdd, HiOutlineDocumentDuplicate, HiOutlineFilter, HiOutlineViewGrid, HiOutlineClipboardList, HiOutlineChip, HiOutlineDownload, HiOutlineSearch, HiOutlineX } from 'react-icons/hi';
 import { CPO_TYPES, CPO_TYPE_LABEL, type CpoType } from '@meltek/schema';
 import { api } from '../shared/api';
 import { DateInput } from '../shared/DateInput';
@@ -61,18 +61,24 @@ export function CpoPendencyPage() {
           <HiOutlineSearch aria-hidden="true" />
           <input type="search" placeholder="Search by POR No., Customer, Item Code, or Item Name" value={search} aria-label="Search pendency" onChange={event => setSearch(event.target.value)} />
         </label>
-        <select className="st-in" style={{ width: 'auto' }} aria-label="PO type" value={type} onChange={event => setType(event.target.value as CpoType | '')}>
+        <select className="st-in" data-on={type ? '' : undefined} aria-label="PO type" value={type} onChange={event => setType(event.target.value as CpoType | '')}>
           <option value="">All Types</option>
           {CPO_TYPES.map(kind => <option key={kind} value={kind}>{TYPE_TAG[kind][1]}</option>)}
         </select>
-        <select className="st-in" style={{ width: 'auto' }} aria-label="Month of last delivery date" value={month} onChange={event => setMonth(event.target.value)}>
-          <option value="">Select Month</option>
+        <select className="st-in" data-on={month ? '' : undefined} aria-label="Month of last delivery date" value={month} onChange={event => setMonth(event.target.value)}>
+          <option value="">All Months</option>
           {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
         </select>
-        <DateInput style={{ width: 138 }} label="Last delivery from" value={from} onChange={setFrom} />
-        <DateInput style={{ width: 138 }} label="Last delivery to" value={to} min={from || undefined} onChange={setTo} />
-        <label className="flex items-center gap-1.5 whitespace-nowrap text-[13px]"><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} />Pending only</label>
-        <label className="flex items-center gap-1.5 whitespace-nowrap text-[13px]" title="Past the last delivery date and not fully dispatched"><input type="checkbox" checked={lateOnly} onChange={event => setLateOnly(event.target.checked)} />Overdue only</label>
+        <span className="flt-range" data-on={from || to ? '' : undefined} title="Last delivery date">
+          <b>Del. date</b>
+          <DateInput label="Last delivery from" value={from} onChange={setFrom} />
+          <i aria-hidden="true">to</i>
+          <DateInput label="Last delivery to" value={to} min={from || undefined} onChange={setTo} />
+        </span>
+        <button type="button" className="flt-chip" aria-pressed={pendingOnly} onClick={() => setPendingOnly(!pendingOnly)}>Pending only</button>
+        <button type="button" className="flt-chip" aria-pressed={lateOnly} title="Past the last delivery date and not fully dispatched" onClick={() => setLateOnly(!lateOnly)}>Overdue only</button>
+        {Boolean(search || type || month || from || to || pendingOnly || lateOnly) && <button type="button" className="flt-clear"
+          onClick={() => { setSearch(''); setType(''); setMonth(''); setFrom(''); setTo(''); setPendingOnly(false); setLateOnly(false); }}><HiOutlineX aria-hidden="true" />Clear</button>}
         <button type="button" className="ux-tool ux-add ux-export ux-icon" title="Export to Excel" aria-label="Export to Excel" onClick={exportExcel} disabled={!shown.length}><HiOutlineDownload aria-hidden="true" /></button>
       </HeadTools>
       <dl className="st-cards kpis">

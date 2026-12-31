@@ -1122,6 +1122,26 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .st-count-card { border-radius: 16px; animation: cpo-in .3s cubic-bezier(.2, .8, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { .st-form .ux-table tbody tr, .st-count-card { animation: none; } }
 
+/* ── Filter bar of a list page: every control the same height and shape ── */
+.inv-tools .st-in, .app-shell .inv-tools .ux-search input[type='search'], .inv-tools .ux-tool, .flt-chip, .flt-range { height: 36px; min-height: 0; border-radius: 999px; }
+.inv-tools .ux-tool.ux-icon { width: 36px; }
+.inv-tools > select.st-in { width: auto; -webkit-appearance: none; appearance: none; padding: 0 32px 0 14px; font-size: 13px; font-weight: 500; cursor: pointer;
+  background: var(--surface-1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238a8f98' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E") no-repeat right 10px center / 16px; }
+.inv-tools > select.st-in:hover, .flt-chip:hover, .flt-range:hover { border-color: var(--line-strong); }
+.flt-range { display: inline-flex; align-items: center; flex: none; gap: 2px; padding: 0 4px 0 14px; border: 1px solid var(--line); background: var(--surface-1); }
+.flt-range:focus-within { border-color: var(--brand); }
+.flt-range b { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.flt-range > i { font-style: normal; font-size: 12px; color: var(--text-3); }
+.flt-range .date-in { width: 138px; }
+.flt-range .date-in > input { height: 30px; min-height: 0; padding-left: 8px; border: 0; background: transparent; box-shadow: none; font-size: 13px; }
+.flt-chip { display: inline-flex; align-items: center; flex: none; gap: 7px; padding: 0 14px; border: 1px solid var(--line); background: var(--surface-1); font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; transition: border-color .15s ease, background .15s ease, color .15s ease; }
+.flt-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
+.flt-chip[aria-pressed='true']::before { background: currentColor; }
+.inv-tools > select.st-in[data-on], .flt-range[data-on], .flt-chip[aria-pressed='true'] { border-color: color-mix(in srgb, var(--brand) 40%, var(--line)); background-color: color-mix(in srgb, var(--brand) 6%, var(--surface-1)); color: var(--brand); font-weight: 600; }
+.flt-clear { display: inline-flex; align-items: center; flex: none; gap: 4px; height: 36px; padding: 0 8px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.flt-clear:hover { color: var(--brand); }
+.flt-clear svg { width: 14px; height: 14px; }
+
 /* ── MMS dashboard: flat panels with thin borders, no shadows ── */
 .d3 { --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; gap: 12px; padding-bottom: 12px; }
 [data-theme='dark'] .d3 { --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; }

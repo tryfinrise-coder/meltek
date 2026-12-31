@@ -1,5 +1,5 @@
 import '../master/master.css';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearch } from '@tanstack/react-router';
 import { Modal, ModalBody } from 'flowbite-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -105,10 +105,7 @@ function Register({ items, rows, loading, onOpen }: {
   const [location, setLocation] = useKept('location', '');
   const [uomFilter, setUomFilter] = useKept('uomFilter', '');
   const [flags, setFlags] = useKept<Flag[]>('flags', []);
-  const [behindFor, setBehindFor] = useState<Omit<Peek, 'at'> | null>(null);
-  const [peek, setPeek] = useState<Peek | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const [behindFor, setBehindFor] = useState<{ figure: Figure; item: MasterRecord } | null>(null);
   const [returning, setReturning] = useState<MasterRecord | null>(null);
   // Columns switched away from their default, per tab.
   const [flipped, setFlipped] = useState<string[]>(() => {
@@ -153,15 +150,10 @@ function Register({ items, rows, loading, onOpen }: {
 
   const n = (item: MasterRecord, field: string) => Number(item.data[field]) || 0;
   const pill = (value: number, tone: string) => (value ? <span className={`rg-pill ${tone}`}>{fmt(value)}</span> : '0');
-  // Resting on the number opens the details beside it; a click opens the full window (and is the way in on a phone).
-  const show = (next: Peek | null, wait: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => setPeek(next), wait); };
   const behind = (figure: Figure, item: MasterRecord, value: number) => (value ? (
-    <button type="button" className={`rg-link ${figure}`} aria-haspopup="dialog" aria-describedby={peek?.item.id === item.id && peek.figure === figure ? 'rg-peek' : undefined}
+    <button type="button" className={`rg-link ${figure}`} aria-haspopup="dialog" title={figure === 'mip' ? 'Click to see its purchase orders' : 'Click to see the plans holding it'}
       aria-label={`${figure === 'mip' ? 'MIP' : 'Allocated'} of ${item.code}: ${fmt(value)}. See ${figure === 'mip' ? 'its purchase orders' : 'the plans holding it'}`}
-      onMouseEnter={event => show({ figure, item, at: event.currentTarget.getBoundingClientRect() }, peek ? 60 : 180)} onMouseLeave={() => show(null, 220)}
-      onFocus={event => { if (event.currentTarget.matches(':focus-visible')) show({ figure, item, at: event.currentTarget.getBoundingClientRect() }, 0); }} onBlur={() => show(null, 0)}
-      onKeyDown={event => { if (event.key === 'Escape') show(null, 0); }}
-      onClick={event => { event.stopPropagation(); clearTimeout(timer.current); setPeek(null); setBehindFor({ figure, item }); }}>{fmt(value)}</button>) : '0');
+      onClick={event => { event.stopPropagation(); setBehindFor({ figure, item }); }}>{fmt(value)}</button>) : '0');
   const col = {
     hsn: { key: 'hsn', label: 'HSN/SAC', value: item => text(item.data.hsn) },
     type: { key: 'type', label: 'Type', value: item => item.kind.toUpperCase(), cell: item => <span className="m-chip">{item.kind.toUpperCase()}</span> },
@@ -320,7 +312,7 @@ function Register({ items, rows, loading, onOpen }: {
 
       <section className="master-card cpo-card">
         {loading || register.isLoading ? <div className="p-5"><Skeleton className="h-24 w-full" /></div> : <>
-          <div className="master-scroll m-grid" data-left="true" ref={scroller} onScroll={() => { if (peek) show(null, 0); }}>
+          <div className="master-scroll m-grid" data-left="true" ref={scroller}>
             {shown.length > 0 && <table className="m-table cpo-dense rg-table" key={tab}>
               <thead><tr>
                 <th className="right" {...pins[0]}><span className="m-th">#</span></th>
@@ -359,7 +351,6 @@ function Register({ items, rows, loading, onOpen }: {
           </div>}
         </>}
       </section>
-      {peek && register.data && <PeekCard peek={peek} data={register.data} onStay={() => clearTimeout(timer.current)} onLeave={() => show(null, 150)} />}
       {behindFor && register.data && <DocDialog icon={behindFor.figure === 'mip' ? HiOutlineShoppingCart : HiOutlineCollection} title={BEHIND_TITLE[behindFor.figure]} sub={`${behindFor.item.code} · ${nameOf(behindFor.item)}`} onClose={() => setBehindFor(null)}>
         <Behind figure={behindFor.figure} item={behindFor.item} data={register.data} /></DocDialog>}
       {returning && <ReturnExcess item={returning} excess={more(returning).excess} onClose={() => setReturning(null)} />}
@@ -368,9 +359,8 @@ function Register({ items, rows, loading, onOpen }: {
 }
 
 type Figure = 'mip' | 'alloc';
-interface Peek { figure: Figure; item: MasterRecord; at: DOMRect }
 
-/** What is behind an item's MIP (purchase orders) or Allocated (production plans): the same in the hover window and the full one. */
+/** What is behind an item's MIP (purchase orders) or Allocated (production plans). */
 function Behind({ figure, item, data }: { figure: Figure; item: MasterRecord; data: { mip: MipLine[]; alloc: AllocLine[] } }) {
   const byDue = <T extends { itemId: string; due: string | null; pending: number }>(lines: T[]) =>
     lines.filter(line => line.itemId === item.id).sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
@@ -402,28 +392,6 @@ function Behind({ figure, item, data }: { figure: Figure; item: MasterRecord; da
   </>;
 }
 const BEHIND_TITLE: Record<Figure, string> = { mip: 'MIP: still to come from purchase', alloc: 'Allocated: held for production plans' };
-
-/** The hover window. In the top layer, so the scrolling table cannot cut it off. */
-function PeekCard({ peek, data, onStay, onLeave }: { peek: Peek; data: { mip: MipLine[]; alloc: AllocLine[] }; onStay: () => void; onLeave: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const card = box.current!;
-    if (!card.matches(':popover-open')) card.showPopover();
-    const { at } = peek;
-    const { offsetWidth: width, offsetHeight: height } = card;
-    // Left of the number, so the mouse can run down the column; under or over it where there is no room.
-    const beside = at.left - width - 14 >= 8;
-    const below = at.bottom + 6 + height <= window.innerHeight - 8;
-    card.style.left = `${beside ? at.left - width - 14 : Math.max(8, Math.min(at.right - width / 2, window.innerWidth - width - 8))}px`;
-    card.style.top = `${beside ? Math.max(8, Math.min(at.top - 40, window.innerHeight - height - 8)) : below ? at.bottom + 6 : Math.max(8, at.top - 6 - height)}px`;
-  }, [peek]);
-  return (
-    <div ref={box} id="rg-peek" popover="manual" className="rg-peek st-form" role="tooltip" onMouseEnter={onStay} onMouseLeave={onLeave}>
-      <header><strong>{BEHIND_TITLE[peek.figure]}</strong><span><span className="m-code">{peek.item.code}</span> {nameOf(peek.item)}</span></header>
-      <Behind figure={peek.figure} item={peek.item} data={data} />
-    </div>
-  );
-}
 
 function ReturnExcess({ item, excess, onClose }: { item: MasterRecord; excess: number; onClose: () => void }) {
   const qc = useQueryClient();

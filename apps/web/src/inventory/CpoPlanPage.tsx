@@ -9,7 +9,7 @@ import {
 import type { IconType } from 'react-icons';
 import {
   MdOutlineBusiness, MdOutlineCategory, MdOutlineDescription, MdOutlineEditCalendar, MdOutlineEvent, MdOutlineEventAvailable, MdOutlineFactCheck, MdOutlineFlag, MdOutlineInventory2,
-  MdOutlineLocalShipping, MdOutlinePlayCircle, MdOutlinePrecisionManufacturing, MdOutlineReceiptLong, MdOutlineRestartAlt, MdOutlineSave, MdOutlineShoppingCart, MdOutlineTag,
+  MdOutlineLocalShipping, MdOutlineLock, MdOutlinePlayCircle, MdOutlinePrecisionManufacturing, MdOutlineReceiptLong, MdOutlineRestartAlt, MdOutlineSave, MdOutlineShoppingCart, MdOutlineTag,
 } from 'react-icons/md';
 import { CPO_TYPE_LABEL, addInside, bomsOf, round } from '@meltek/schema';
 import { api } from '../shared/api';
@@ -185,6 +185,9 @@ export function CpoPlanPage() {
     return { ...line, perUnit, required: need, holds: round(held.get(line.item?.id ?? '') ?? 0), have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
   });
   const sfgs = direct.filter(line => line.item?.kind !== 'rm').map(line => line.code);
+  // SFGs and FGs inside it that are not ready, on order or planned yet: they need their own plan.
+  const toPlan = direct.filter(line => line.item && line.item.kind !== 'rm')
+    .map(line => ({ code: line.code, qty: round(line.direct * made - Math.max(0, register.data?.spare?.[line.item!.id] ?? 0)) })).filter(line => line.qty > 0);
   // Some of its SFGs are ready or already planned, so the plan holds less than the full breakdown.
   const split = view === 'all' && lines.some(line => line.holds < line.required);
   // Shown on the i button: what saving holds, for the list on screen.
@@ -322,9 +325,14 @@ export function CpoPlanPage() {
         {needed.length > 0 && (known || view === 'all') && <p className="plan-note">{view === 'all' && 'Full breakdown counts making every SFG and FG from the start. '}{known && 'In Stock is the whole store. Material needed by other open plans is not taken off.'}</p>}
       </section>
 
-      <ConfirmDialog open={asking} onClose={() => setAsking(false)} tone="primary" confirmLabel="Save" busy={save.isPending} title={`Save the plan for ${row.code}?`} onConfirm={() => save.mutate()}>
-        <p>{made > 0 && <>A production plan for <strong>{fmt(made)}</strong>{fromStock > 0 ? ' and ' : '.'}</>}{fromStock > 0 && <><strong>{fmt(fromStock)}</strong> set aside from stock.</>}</p>
-        {made > 0 && <p className="st-dim">It holds its material in the Stock Register (Alloc. Qty){sfgs.length > 0 && <>, including what is needed to make {few(sfgs)}. {sfgs.length > 1 ? 'They still need their own plans' : 'It still needs its own plan'} to be made; the material is not counted twice</>}.</p>}
+      <ConfirmDialog open={asking} onClose={() => setAsking(false)} tone="primary" icon={MdOutlineSave} confirmLabel="Save plan" busy={save.isPending} title={`Save plan for ${row.code}?`} onConfirm={() => save.mutate()}>
+        <ul className="cf-facts">
+          {made > 0 && fact(MdOutlinePrecisionManufacturing, 'Produce', `${fmt(made)} ${unit}`)}
+          {fromStock > 0 && fact(MdOutlineInventory2, 'From stock', `${fmt(fromStock)} ${unit}`)}
+          {due && fact(MdOutlineEventAvailable, 'Delivery', day(due))}
+          {made > 0 && fact(MdOutlineLock, 'Material', 'Reserved on saving')}
+          {toPlan.length > 0 && fact(MdOutlineEditCalendar, 'Plan next', <>{toPlan.slice(0, 4).map(line => <span key={line.code}><span className="m-code">{line.code}</span> {fmt(line.qty)}</span>)}{toPlan.length > 4 && <span>+{toPlan.length - 4} more</span>}</>)}
+        </ul>
       </ConfirmDialog>
     </div>
   );

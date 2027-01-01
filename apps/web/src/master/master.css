@@ -33,6 +33,7 @@
 .master-bar-title .master-icon { width: 30px; height: 30px; border-radius: 8px; }
 .master-bar-title .master-icon svg { width: 16px; height: 16px; }
 .master-bar h1 { margin: 0; font-size: 15px; line-height: 1.2; letter-spacing: -.01em; white-space: nowrap; }
+@media (max-width: 600px) { .master-bar h1 { white-space: normal; overflow-wrap: anywhere; } .master-bar-title .master-icon { flex: none; } }
 .master-bar .m-search { flex: 2 1 420px; max-width: 680px; }
 .master-bar .spacer { flex: 1 1 0; }
 .m-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--surface-3); color: var(--text-2);

@@ -2,6 +2,7 @@ import { TextInput } from 'flowbite-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import type { IconType } from 'react-icons';
 import { HiOutlineExclamation, HiOutlineQuestionMarkCircle, HiX } from 'react-icons/hi';
 import { Button, Callout } from './primitives';
 
@@ -14,7 +15,7 @@ import { Button, Callout } from './primitives';
  */
 export function ConfirmDialog({
   open, onClose, onConfirm, title, children, confirmLabel = 'Delete', dismissLabel = 'Cancel',
-  tone = 'warning', busy, error, typeToConfirm,
+  tone = 'warning', icon, busy, error, typeToConfirm,
 }: {
   open: boolean;
   onClose: () => void;
@@ -25,6 +26,8 @@ export function ConfirmDialog({
   /** The button that changes nothing; name it when the action itself is a cancellation. */
   dismissLabel?: string;
   tone?: 'warning' | 'primary';
+  /** In place of the question or warning mark. */
+  icon?: IconType;
   busy?: boolean;
   error?: string | null;
   /** When set, the operator must type this exactly before the action is enabled. */
@@ -59,7 +62,7 @@ export function ConfirmDialog({
   }, [open]);
 
   const armed = !typeToConfirm || typed.trim() === typeToConfirm;
-  const Icon = tone === 'warning' ? HiOutlineExclamation : HiOutlineQuestionMarkCircle;
+  const Icon = icon ?? (tone === 'warning' ? HiOutlineExclamation : HiOutlineQuestionMarkCircle);
 
   return createPortal(
     <AnimatePresence>

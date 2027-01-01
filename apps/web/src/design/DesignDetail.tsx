@@ -241,7 +241,7 @@ export function DesignDetail() {
       )}
 
       {detail && <WarningStrip warnings={detail.warnings} />}
-      {detail && chosen && <NanoCard result={detail} gradeLabel={chosen.gradeLabel} />}
+      {detail && chosen && <NanoCard result={detail} gradeLabel={chosen.gradeLabel} offer={options.find(o => o.core)} onUse={o => setSelectedKey(`${o.gradeCode}:${o.swg}`)} />}
 
       {options.length === 0 ? (
         <Card><EmptyState title="No options calculated yet">

@@ -1,5 +1,5 @@
 import type { EngineeringSpec, EngineeringReport } from './engineeringTypes.js';
-import type { NanoAdvice } from './nano.js';
+import type { NanoAdvice, NanoCore } from './nano.js';
 /**
  * @meltek/engine — types
  *
@@ -277,6 +277,8 @@ export interface SolveResult {
   provisional: true;
   /** Present when the core is over the width : build-up limit: the Nano or composite core proposed instead. */
   nano?: NanoAdvice;
+  /** Present when this option is itself a Nano or composite core. */
+  core?: NanoCore;
   steps: CalcStep[];
   warnings: EngineWarning[];
 }

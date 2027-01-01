@@ -18,10 +18,16 @@ export function buildBom(design: Design, option: StoredOption, ref: ReferenceDat
     description: string, quantity: number, unit: string,
   ): BomLine => ({ id: randomUUID(), designId: design.id, itemType, itemRef, description, quantity, unit });
 
+  const size = `core ${option.geometry.coreIdMm.toFixed(1)}/${option.geometry.coreOdMm.toFixed(1)} mm`;
+  const nano = option.core;
   return [
-    line('core', option.gradeCode,
-      `${grade?.label ?? option.gradeCode} strip, ${option.orderedWidthMm} mm slit width, core ${option.geometry.coreIdMm.toFixed(1)}/${option.geometry.coreOdMm.toFixed(1)} mm`,
-      round(option.coreWeightKg, 4), 'kg'),
+    // A Nano or composite core is bought as its parts: the Nano strip, and the CRGO strip beside it.
+    ...(nano ? [
+      line('core', 'NANO', `${ref.grades.find((g) => g.code === 'NANO')?.label ?? 'Nano'} strip, ${nano.nanoWidthMm} mm width, ${size}`, round(nano.nanoWeightKg, 4), 'kg'),
+      ...(nano.crgoGradeCode ? [line('core', nano.crgoGradeCode, `${nano.crgoGradeLabel} strip, ${nano.crgoWidthMm} mm slit width, ${size}`, round(nano.crgoWeightKg, 4), 'kg')] : []),
+    ] : [line('core', option.gradeCode,
+      `${grade?.label ?? option.gradeCode} strip, ${option.orderedWidthMm} mm slit width, ${size}`,
+      round(option.coreWeightKg, 4), 'kg')]),
     line('copper', `SWG ${option.swg}`,
       `Enamelled copper wire SWG ${option.swg}, ${option.geometry.turns} turns × ${engineering?.parallelStrands ?? 1} strand(s), ${round(orderedLength, 3)} m total at ordered width`,
       round(option.copperWeightKg, 4), 'kg'),

@@ -53,6 +53,8 @@ export function GradeDialog({
   const [label, setLabel] = useState(existing?.label ?? '');
   const [note, setNote] = useState(existing?.note ?? '');
   const [rate, setRate] = useState(existing?.ratePerKg?.toString() ?? '');
+  const [density, setDensity] = useState(existing?.densityGCm3?.toString() ?? '');
+  const [stacking, setStacking] = useState(existing?.stackingFactor?.toString() ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -65,8 +67,8 @@ export function GradeDialog({
         label: label.trim() || code.trim(),
         note: note.trim() || null,
         ratePerKg: rate.trim() === '' ? null : Number(rate),
-        densityGCm3: existing?.densityGCm3 ?? null,
-        stackingFactor: existing?.stackingFactor ?? null,
+        densityGCm3: density.trim() === '' ? null : Number(density),
+        stackingFactor: stacking.trim() === '' ? null : Number(stacking),
         isAvailable: existing?.isAvailable ?? true,
         // A new grade starts with the standard flux density index and no measurements,
         // so the curve editor has rows to fill in rather than a blank table.
@@ -103,6 +105,16 @@ export function GradeDialog({
           label="Rate" unit="₹/kg" type="number" step="any" value={rate}
           onChange={(e) => setRate(e.target.value)}
           help="Leave blank if the rate is not agreed yet. The grade will calculate but not be costed."
+        />
+        <TextField
+          label="Density" unit="g/cm³" type="number" step="any" value={density}
+          onChange={(e) => setDensity(e.target.value)}
+          help="Leave blank to use the steel density in Settings."
+        />
+        <TextField
+          label="Stacking factor" type="number" step="any" value={stacking}
+          onChange={(e) => setStacking(e.target.value)}
+          help="Between 0 and 1. Leave blank to use the one in Settings."
         />
         <TextField
           label="Note" value={note} onChange={(e) => setNote(e.target.value)}

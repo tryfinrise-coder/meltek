@@ -126,6 +126,7 @@ export function renderCalculationSheet(
   <h2>Selected option</h2>
   <div class="grid">
     <div><span>Grade</span>${esc(option.gradeLabel)}</div>
+    ${option.core ? `<div><span>Core parts</span>Nano ${n(option.core.nanoWidthMm, 0)} mm, ${n(option.core.nanoWeightKg, 3)} kg${option.core.crgoGradeLabel ? ` + ${esc(option.core.crgoGradeLabel)} ${n(option.core.crgoWidthMm, 0)} mm, ${n(option.core.crgoWeightKg, 3)} kg` : ''}</div>` : ''}
     <div><span>Wire</span>${option.wireCombinationLabel || `SWG ${option.swg}`}</div>
     <div><span>B used</span>${n(option.bUsedT, 4)} T${option.wasCapped ? ' (capped)' : ''}</div>
     <div><span>B from curve</span>${n(option.bRawT, 4)} T</div>

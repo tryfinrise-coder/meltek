@@ -317,7 +317,7 @@ describe('§5.10 optimise', () => {
   });
 
   it('greys an uncharacterised grade rather than hiding it', () => {
-    const nano = result.options.filter((o) => o.gradeCode === 'NANO');
+    const nano = result.options.filter((o) => o.gradeCode.startsWith('NANO'));
     expect(nano.length).toBe(1);
     expect(nano.every((o) => !o.isFeasible)).toBe(true);
   });

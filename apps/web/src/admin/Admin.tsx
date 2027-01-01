@@ -333,6 +333,7 @@ function Grades({ grades }: { grades: SteelGrade[] }) {
       </Card>
 
       <GradeDialog
+        key={dialog?.mode === 'edit' ? `edit-${dialog.grade?.code}` : dialog ? 'new' : 'closed'}
         open={dialog !== null}
         existing={dialog?.mode === 'edit' ? dialog.grade : null}
         onClose={() => setDialog(null)}

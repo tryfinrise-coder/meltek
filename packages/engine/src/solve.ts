@@ -3,11 +3,12 @@ import { roundToSlitWidth } from './slitWidth.js';
 export { roundToSlitWidth } from './slitWidth.js';
 import { interpolateB, type InterpolationResult } from './interpolate.js';
 import { solveEngineering } from './engineering.js';
-import { nanoAdvice } from './nano.js';
+import { NANO_CODE, nanoAdvice, nanoCasing, nanoCoreOf, type NanoCore } from './nano.js';
 import { computeWindingAllowance, fitLayers, type WindingResult } from './winding.js';
 import { positive, validateDesign } from './validate.js';
 import {
   EngineError,
+  MissingReferenceData,
   type BhPoint,
   type CalcStep,
   type DesignInputs,
@@ -262,7 +263,12 @@ export function solve(
   }
 
   if (['5P','10P','PS','PX'].includes(inputs.accuracyClass)) throw new EngineError('INVALID_INPUT', 'Protection and PS classes require engineering mode.');
-  const grade = findGrade(ref, gradeCode);
+  // A Nano core is sized by the works rule, not from a B-H curve. `grade` is then its CRGO part, or Nano itself when all Nano.
+  const nanoOf = nanoCoreOf(gradeCode);
+  if (nanoOf?.crgoCode && nanoCoreOf(nanoOf.crgoCode)) throw new EngineError('UNKNOWN_GRADE', `"${gradeCode}" is not a composite of Nano and a CRGO grade.`);
+  const nanoGrade = nanoOf ? findGrade(ref, NANO_CODE) : null;
+  const grade = findGrade(ref, nanoOf?.crgoCode ?? gradeCode);
+  const parts = nanoGrade && nanoGrade !== grade ? [nanoGrade, grade] : [grade];
 
   const combo = inputs.wireCombination?.filter(e => e.count > 0);
   const isCombo = combo && combo.length > 0;
@@ -278,10 +284,12 @@ export function solve(
   }
   positive(klass.percent, 'Class error budget');
   positive(ref.copperRatePerKg, 'Copper rate', true);
-  if (grade.ratePerKg !== null) positive(grade.ratePerKg, 'Steel rate', true);
-  positive(grade.densityGCm3 ?? settings.steelDensity, 'Steel density');
-  positive(grade.stackingFactor ?? settings.stackingFactor, 'Stacking factor');
-  if ((grade.stackingFactor ?? settings.stackingFactor) > 1) throw new EngineError('INVALID_INPUT', 'Stacking factor cannot exceed 1.');
+  for (const part of parts) {
+    if (part.ratePerKg !== null) positive(part.ratePerKg, 'Steel rate', true);
+    positive(part.densityGCm3 ?? settings.steelDensity, 'Steel density');
+    positive(part.stackingFactor ?? settings.stackingFactor, 'Stacking factor');
+    if ((part.stackingFactor ?? settings.stackingFactor) > 1) throw new EngineError('INVALID_INPUT', 'Stacking factor cannot exceed 1.');
+  }
   const warnings: EngineWarning[] = [];
 
   /* Steps 1-2: compute turns first, then SWG-specific winding build */
@@ -324,10 +332,24 @@ export function solve(
   const h = atLoss / geometry.mmlCm;
 
   /* Step 7 - flux density with the saturation ceiling, applied to EVERY grade */
-  const interp: InterpolationResult = interpolateB(grade.curve, h);
-  warnings.push(...interp.warnings);
-  const bRawT = interp.bRawT;
-  const wasCapped = bRawT > settings.saturationTriggerTesla;
+  let interp: InterpolationResult | null = null;
+  let nanoRule: Pick<NanoCore, 'kind' | 'percent' | 'fullAbovePercent' | 'fluxT' | 'nanoAtPerCm'> | null = null;
+  if (nanoOf) {
+    const { nanoWorkingFluxT: fluxT, nanoAtPerCm, nanoFullAbovePercent: fullAbovePercent } = settings;
+    if (fluxT === undefined || nanoAtPerCm === undefined || fullAbovePercent === undefined) throw new MissingReferenceData('The Nano settings are not on record. Set them under Reference data.');
+    positive(fluxT, 'Nano working flux');
+    positive(nanoAtPerCm, 'Nano AT/cm');
+    const percent = Math.min(100, (nanoAtPerCm * 100) / h);
+    const kind = percent > fullAbovePercent ? 'nano' : 'composite';
+    if (kind === 'nano' && nanoOf.crgoCode) throw new EngineError('INVALID_INPUT', `Nano share is ${f(percent, 1)}%, above the ${fullAbovePercent}% cut-off, so this core is made 100% Nano, not composite.`);
+    if (kind === 'composite' && !nanoOf.crgoCode) throw new EngineError('INVALID_INPUT', `Nano share is ${f(percent, 1)}%, within the ${fullAbovePercent}% cut-off, so this core is made composite (Nano + CRGO), not 100% Nano.`);
+    nanoRule = { kind, percent, fullAbovePercent, fluxT, nanoAtPerCm };
+  } else {
+    interp = interpolateB(grade.curve, h);
+    warnings.push(...interp.warnings);
+  }
+  const bRawT = nanoRule ? nanoRule.fluxT : interp!.bRawT;
+  const wasCapped = !nanoRule && bRawT > settings.saturationTriggerTesla;
   const bUsedT = wasCapped ? settings.saturationCapTesla : bRawT;
   if (wasCapped) {
     warnings.push({
@@ -427,7 +449,7 @@ export function solve(
   geometry.mmlCm = (Math.PI * ((geometry.coreIdMm + geometry.coreOdMm) / 2)) / 10;
 
   // Too wide for its build-up: propose a Nano or composite core on the same unrounded core ID and OD.
-  const nano = nanoAdvice({
+  const nano = nanoRule ? null : nanoAdvice({
     widthMm: orderedWidthMm, radialBuildMm: newRadialBuildMm, allowedAtPerCm: h, coreIdMm: geometry.coreIdMm, coreOdMm: origOdMm,
     areaCm2At: fluxT => sizeAt(fluxT).areaCm2,
   }, settings);
@@ -445,22 +467,41 @@ export function solve(
   // Volume is area x magnetic path length and nothing else. The spreadsheet multiplies
   // by width a second time; area already contains the width.
   const coreVolumeCm3 = finalAreaCm2 * geometry.mmlCm;
-  const density = grade.densityGCm3 ?? settings.steelDensity;
-  const stacking = grade.stackingFactor ?? settings.stackingFactor;
-  const coreWeightKg = (coreVolumeCm3 * density * stacking) / 1000;
+  const weightOf = (part: SteelGrade, volumeCm3: number) => (volumeCm3 * (part.densityGCm3 ?? settings.steelDensity) * (part.stackingFactor ?? settings.stackingFactor)) / 1000;
+  const costOf = (part: SteelGrade, kg: number) => (part.ratePerKg === null ? null : kg * part.ratePerKg);
+  // The Nano part is its share of the ordered width, taken up to the next whole mm so it is never less than its share.
+  const nanoWidthMm = !nanoRule ? 0 : nanoRule.kind === 'nano' ? orderedWidthMm : Math.min(orderedWidthMm, Math.ceil((orderedWidthMm * nanoRule.percent) / 100 - 1e-9));
+  const nanoVolumeCm3 = (coreVolumeCm3 * nanoWidthMm) / orderedWidthMm;
+  const nanoWeightKg = nanoGrade ? weightOf(nanoGrade, nanoVolumeCm3) : 0;
+  const crgoWeightKg = nanoRule?.kind === 'nano' ? 0 : weightOf(grade, coreVolumeCm3 - nanoVolumeCm3);
+  const coreWeightKg = nanoWeightKg + crgoWeightKg;
   const copperWeightKg = (orderedWireLengthM * gauge.gramPerM) / 1000;
 
-  const coreCost = grade.ratePerKg === null ? null : coreWeightKg * grade.ratePerKg;
+  const nanoCost = nanoGrade ? costOf(nanoGrade, nanoWeightKg) : 0;
+  const crgoCost = nanoRule?.kind === 'nano' ? 0 : costOf(grade, crgoWeightKg);
+  const coreCost = nanoCost === null || crgoCost === null ? null : nanoCost + crgoCost;
   const copperCost = copperWeightKg * ref.copperRatePerKg;
   const totalCost = coreCost === null ? null : coreCost + copperCost;
 
-  if (grade.ratePerKg === null) {
+  for (const part of parts.filter(entry => entry.ratePerKg === null)) {
     warnings.push({
       code: 'RATE_MISSING',
-      message: `No rate per kg on record for ${grade.label}, so this option cannot be costed or ranked. Add one under Reference data.`,
+      message: `No rate per kg on record for ${part.label}, so this option cannot be costed or ranked. Add one under Reference data.`,
       ref: 'Rates',
     });
   }
+  if (nanoGrade && (nanoGrade.densityGCm3 == null || nanoGrade.stackingFactor == null)) {
+    warnings.push({
+      code: 'UNCONFIRMED_SETTINGS',
+      message: `Nano's own density or stacking factor is not on record, so the steel figures (${nanoGrade.densityGCm3 ?? settings.steelDensity} g/cm³, ${nanoGrade.stackingFactor ?? settings.stackingFactor}) are used for its weight and cost. Enter them on the Nano grade under Reference data.`,
+      ref: 'Reference data',
+    });
+  }
+  const core: NanoCore | null = nanoRule && {
+    ...nanoRule, crgoGradeCode: nanoRule.kind === 'nano' ? null : grade.code, crgoGradeLabel: nanoRule.kind === 'nano' ? null : grade.label,
+    nanoWidthMm, crgoWidthMm: orderedWidthMm - nanoWidthMm, nanoWeightKg, crgoWeightKg, nanoCost, crgoCost,
+    casing: nanoCasing(geometry.coreIdMm, geometry.coreOdMm, nanoWidthMm, settings),
+  };
 
   warnings.push({
     code: 'PROVISIONAL_OUTPUTS',
@@ -479,7 +520,7 @@ export function solve(
 
   const result: SolveResult = {
     inputs,
-    gradeCode: grade.code,
+    gradeCode,
     swg: gauge.swg,
     ...(isCombo ? { wireCombination: combo, wireCombinationLabel: comboLabel } : {}),
     geometry,
@@ -509,6 +550,7 @@ export function solve(
     totalCost,
     provisional: true,
     ...(nano ? { nano } : {}),
+    ...(core ? { core } : {}),
     steps: [],
     warnings,
   };
@@ -527,7 +569,7 @@ function buildSteps(
   grade: SteelGrade,
   gauge: WireGauge,
   classPercent: number,
-  interp: InterpolationResult,
+  interp: InterpolationResult | null,
   denominator: number,
   k: number,
   windingBuild: WindingResult | null,
@@ -563,8 +605,16 @@ function buildSteps(
     { step: 9, key: 'h', label: 'Magnetising force', formula: 'H = AT loss / MML',
       substituted: `${f(r.atLoss, 4)} / ${f(orig.origMmlCm, 4)}`, value: r.h, unit: 'AT/cm',
       note: 'Not truncated before the lookup.' },
+    ...(r.core ? [
+      { step: 10, key: 'bRaw', label: 'Nano share', formula: 'Nano AT/cm at its working flux x 100 / allowed AT/cm',
+        substituted: `${r.core.nanoAtPerCm} x 100 / ${f(r.h, 4)}`, value: r.core.percent, unit: '%',
+        note: r.core.kind === 'nano' ? `Above the ${r.core.fullAbovePercent}% cut-off, so the core is 100% Nano.` : `Within the ${r.core.fullAbovePercent}% cut-off, so the core is composite: the rest is ${r.core.crgoGradeLabel}.` },
+      { step: 11, key: 'bUsed', label: 'Flux density used', formula: 'Nano working flux, from the process settings',
+        substituted: `${r.core.fluxT} T`, value: orig.sizingFluxT, unit: 'T',
+        note: 'A Nano or composite core is sized at Nano\'s working flux, not from a B-H curve.' },
+    ] : [
     { step: 10, key: 'bRaw', label: 'Flux density from the curve', formula: 'linear interpolation of the B-H curve',
-      substituted: interp.lower && interp.upper
+      substituted: interp?.lower && interp.upper
         ? `${interp.lower.teslaT} T @ ${interp.lower.hAtCm} + ${f(interp.fraction, 4)} x (${interp.upper.teslaT} - ${interp.lower.teslaT})`
         : `clamped to the end of the ${grade.label} curve`,
       value: r.bRawT, unit: 'T' },
@@ -574,6 +624,7 @@ function buildSteps(
         : `${f(r.bRawT, 4)} <= ${s.saturationTriggerTesla} -> uncapped`,
       value: orig.sizingFluxT, unit: 'T',
       note: 'The ceiling applies to every grade. It comes from the design, else the flux band for this primary current, else the process settings.' },
+    ]),
     { step: 12, key: 'area', label: 'Core area (converged)', formula: 'A = V / (4.44 x f x 1e-4 x N x B)',
       substituted: `${f(r.vTotal, 5)} / (${f(k, 5)} x ${g.turns} x ${f(orig.sizingFluxT, 4)}) = ${f(r.vTotal, 5)} / ${f(denominator, 6)}`,
       value: r.coreAreaCm2, unit: 'cm2',
@@ -590,7 +641,12 @@ function buildSteps(
       note: orig.shaped
         ? `Lower step taken for a better width : build-up (${f(r.orderedWidthMm / g.radialBuildMm, 2)} : 1). Core ID ${f(g.coreIdMm, 2)} mm and OD ${f(g.coreOdMm, 2)} mm are unchanged. Area becomes ${f(r.finalAreaCm2, 4)} cm², so flux rises from ${f(orig.sizingFluxT, 4)} to ${f(r.bUsedT, 4)} T.`
         : `OD adjusted from ${f(orig.origOdMm, 2)} to ${f(g.coreOdMm, 2)} mm (radial build ${f(orig.origRadialBuildMm, 2)} → ${f(g.radialBuildMm, 2)} mm) to preserve area ${f(r.coreAreaCm2, 4)} cm². Core ID stays ${f(g.coreIdMm, 2)} mm.` },
-    { step: 15, key: 'coreWeight', label: 'Core weight', formula: 'area x MML x density x stacking / 1000',
+    r.core
+      ? { step: 15, key: 'coreWeight', label: 'Core weight', formula: 'each part: its share of the width x area x MML x its density x its stacking / 1000',
+        substituted: `Nano ${f(r.core.nanoWidthMm, 0)} mm = ${f(r.core.nanoWeightKg, 4)} kg${r.core.crgoGradeLabel ? ` + ${r.core.crgoGradeLabel} ${f(r.core.crgoWidthMm, 0)} mm = ${f(r.core.crgoWeightKg, 4)} kg` : ''}`,
+        value: r.coreWeightKg, unit: 'kg', provisional: true,
+        note: r.core.kind === 'composite' ? `The Nano part is ${f(r.core.percent, 1)}% of the ${f(r.orderedWidthMm, 0)} mm width, taken up to the next whole mm so it is never less than its share.` : 'The whole width is Nano.' }
+      : { step: 15, key: 'coreWeight', label: 'Core weight', formula: 'area x MML x density x stacking / 1000',
       substituted: `${f(r.finalAreaCm2, 4)} x ${f(g.mmlCm, 4)} x ${grade.densityGCm3 ?? s.steelDensity} x ${grade.stackingFactor ?? s.stackingFactor} / 1000`,
       value: r.coreWeightKg, unit: 'kg', provisional: true },
     { step: 16, key: 'copperWeight', label: 'Copper weight', formula: 'wire length x g/m / 1000',
@@ -598,9 +654,11 @@ function buildSteps(
       note: comboLabel
         ? `Wire combination ${comboLabel}. Combined ${f(gauge.gramPerM, 2)} g/m. Wire length recomputed at the ordered slit width.`
         : 'Wire length is recomputed at the ordered slit width, including lead and crossover allowances.' },
-    { step: 17, key: 'cost', label: 'Material cost', formula: 'core kg x grade rate + copper kg x copper rate',
-      substituted: grade.ratePerKg === null
-        ? `no rate on record for ${grade.label}`
+    { step: 17, key: 'cost', label: 'Material cost', formula: r.core ? 'Nano kg x Nano rate + CRGO kg x its rate + copper kg x copper rate' : 'core kg x grade rate + copper kg x copper rate',
+      substituted: r.coreCost === null
+        ? 'a core rate is not on record'
+        : r.core
+        ? `${f(r.core.nanoCost ?? 0, 2)}${r.core.crgoGradeLabel ? ` + ${f(r.core.crgoCost ?? 0, 2)}` : ''} + ${f(r.copperWeightKg, 4)} x ${ref.copperRatePerKg}`
         : `${f(r.coreWeightKg, 4)} x ${grade.ratePerKg} + ${f(r.copperWeightKg, 4)} x ${ref.copperRatePerKg}`,
       value: r.totalCost ?? '-', unit: 'INR', provisional: true },
     ...(r.nano ? nanoSteps(r.nano, i.burdenVA / i.secondaryCurrent, k, g.turns) : []),

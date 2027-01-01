@@ -49,7 +49,7 @@ export function DetailPanel({ result, grade, gradeLabel, presentation = 'tabs', 
       <details className="calculation-report-curve">
         <summary>B–H curve and operating point</summary>
         <Suspense fallback={<Skeleton className="h-[320px] w-full" />}>
-          {grade ? <BhChart grade={grade} h={result.h} bRaw={result.bRawT} bUsed={result.bUsedT} capped={result.wasCapped} /> : <p>No curve on record for this grade.</p>}
+          {grade?.curve.length ? <BhChart grade={grade} h={result.h} bRaw={result.bRawT} bUsed={result.bUsedT} capped={result.wasCapped} /> : <p>No curve on record for this grade.</p>}
         </Suspense>
       </details>
     </div>

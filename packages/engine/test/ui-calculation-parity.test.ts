@@ -41,7 +41,10 @@ describe(`redesigned calculator parity with pre-redesign ${snapshot.baselineComm
     });
     it('preserves selected gauges, feasibility, rankings and total costs', () => {
       const options = optimise(fromForm(fixture.inputs, true), reference, settings).options;
-      expect(options.map(({gradeCode, swg, rank, isFeasible, totalCost}) => ({gradeCode, swg, rank, isFeasible, totalCost}))).toEqual(fixture.ranked);
+      // The Nano row is now a Nano or composite core, so only its place and state are compared: still one row, still not workable without a rate.
+      const plain = (rows: typeof fixture.ranked) => rows.filter(row => !row.gradeCode.startsWith('NANO'));
+      expect(plain(options.map(({gradeCode, swg, rank, isFeasible, totalCost}) => ({gradeCode, swg, rank, isFeasible, totalCost})))).toEqual(plain(fixture.ranked));
+      expect(options.filter(row => row.gradeCode.startsWith('NANO')).map(({rank, isFeasible, totalCost}) => ({rank, isFeasible, totalCost}))).toEqual([{rank: null, isFeasible: false, totalCost: null}]);
     });
     it('preserves the same values through the save/API JSON boundary', () => {
       const transported = designInputsSchema.parse(JSON.parse(JSON.stringify(fromForm(fixture.inputs, true)))) as DesignInputs;

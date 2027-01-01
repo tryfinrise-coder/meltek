@@ -1,4 +1,5 @@
 import { solve, virtualGaugeFromCombination } from './solve.js';
+import { NANO_CODE, compositeCode } from './nano.js';
 import { validateDesign } from './validate.js';
 import {
   EngineError,
@@ -10,6 +11,7 @@ import {
   type RankedOption,
   type ReferenceData,
   type SolveResult,
+  type SteelGrade,
 } from './types.js';
 
 /**
@@ -33,20 +35,21 @@ export function optimise(
   const isCombo = combo && combo.length > 0;
   const comboSwg = isCombo ? virtualGaugeFromCombination(combo, ref).gauge.swg : 0;
 
-  const solveOne = (grade: typeof ref.grades[0], gaugeSwg: number, gaugeAvailable: boolean) => {
+  // A core is one grade, or Nano beside a CRGO grade; `parts` are the materials that must be in stock and have a rate.
+  const solveOne = (code: string, label: string, parts: SteelGrade[], gaugeSwg: number, gaugeAvailable: boolean) => {
     let result: SolveResult;
     try {
-      result = solve(inputs, ref, settings, grade.code, gaugeSwg, { withSteps: false });
+      result = solve(inputs, ref, settings, code, gaugeSwg, { withSteps: false });
     } catch (err) {
       const reason =
         err instanceof EngineError ? err.message : 'This combination could not be calculated.';
-      options.push(infeasibleStub(inputs, grade.code, grade.label, gaugeSwg, reason));
+      options.push(infeasibleStub(inputs, code, label, gaugeSwg, reason));
       return;
     }
 
     const reasons: string[] = [...(result.engineering?.issues ?? [])];
 
-    if (!grade.isAvailable) reasons.push('Not in stock');
+    for (const part of parts) if (!part.isAvailable) reasons.push(parts.length > 1 ? `${part.label} not in stock` : 'Not in stock');
     if (!isCombo && !gaugeAvailable) reasons.push(`SWG ${gaugeSwg} not in stock`);
     if (isCombo) {
       for (const e of combo) {
@@ -54,7 +57,7 @@ export function optimise(
         if (g && !g.isAvailable) reasons.push(`SWG ${e.swg} not in stock`);
       }
     }
-    if (grade.ratePerKg === null) reasons.push(`No rate on record for ${grade.label}`);
+    for (const part of parts) if (part.ratePerKg === null) reasons.push(`No rate on record for ${part.label}`);
     if (!result.converged) reasons.push('Core size did not settle within the iteration limit');
     if (ref.slitWidthsMm.length && !ref.slitWidthsMm.includes(result.orderedWidthMm)) reasons.push('Ordered width does not match any stocked slit');
     if (ref.slitWidthsMm.length && Math.abs(result.orderedWidthMm - result.coreWidthMm) / result.coreWidthMm > 0.5) reasons.push('Nearest stocked slit differs from converged width by more than 50%');
@@ -81,7 +84,7 @@ export function optimise(
 
     options.push({
       ...result,
-      gradeLabel: grade.label,
+      gradeLabel: label,
       dieId: die?.id ?? null,
       dieNo: die?.dieNo ?? null,
       isFeasible: reasons.length === 0,
@@ -90,26 +93,29 @@ export function optimise(
     });
   };
 
-  if (isCombo) {
-    for (const grade of ref.grades) {
-      solveOne(grade, comboSwg, true);
+  // The Nano grade is one row: all Nano, or Nano beside the CRGO grade that costs least, whichever the works rule calls for.
+  const coresOf = (grade: SteelGrade) => [
+    { code: grade.code, label: grade.label, parts: [grade] },
+    ...(grade.code === NANO_CODE && !inputs.engineering
+      ? ref.grades.filter(crgo => crgo.code !== NANO_CODE && crgo.curve.length > 0)
+        .map(crgo => ({ code: compositeCode(crgo.code), label: `${grade.label} + ${crgo.label}`, parts: [grade, crgo] }))
+      : []),
+  ];
+  // Solve every grade × gauge, then keep only the cheapest per grade. A fixed wire combination is the only gauge.
+  const gauges = isCombo ? [{ swg: comboSwg, isAvailable: true }] : ref.gauges;
+  const allOptions: RankedOption[] = [];
+  for (const grade of ref.grades) {
+    const savedLen = options.length;
+    for (const core of coresOf(grade)) {
+      for (const gauge of gauges) solveOne(core.code, core.label, core.parts, gauge.swg, gauge.isAvailable);
     }
-  } else {
-    // Solve every grade × gauge, then keep only the cheapest gauge per grade.
-    const allOptions: RankedOption[] = [];
-    for (const grade of ref.grades) {
-      const gradeOptions: RankedOption[] = [];
-      const savedLen = options.length;
-      for (const gauge of ref.gauges) {
-        solveOne(grade, gauge.swg, gauge.isAvailable);
-      }
-      gradeOptions.push(...options.splice(savedLen));
-      const feasible = gradeOptions.filter(o => o.totalCost !== null && o.converged);
-      const best = feasible.sort((a, b) => (a.totalCost as number) - (b.totalCost as number))[0];
-      allOptions.push(best ?? gradeOptions[0]!);
-    }
-    options.push(...allOptions);
+    const gradeOptions = options.splice(savedLen);
+    const feasible = gradeOptions.filter(o => o.totalCost !== null && o.converged);
+    // Only the Nano row has several cores to pick from; there a workable one comes before a cheaper one that is not.
+    const best = feasible.sort((a, b) => (grade.code === NANO_CODE ? Number(b.isFeasible) - Number(a.isFeasible) : 0) || (a.totalCost as number) - (b.totalCost as number))[0];
+    allOptions.push(best ?? gradeOptions.find(o => o.core) ?? gradeOptions[0]!);
   }
+  options.push(...allOptions);
 
   // Rank by total material cost ascending. Infeasible options and uncostable ones are
   // returned too, unranked, to be shown greyed with their reason.

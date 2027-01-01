@@ -23,6 +23,41 @@ export interface NanoAdvice {
   casing: { label: string; coverMm: number; idMm: number; odMm: number; widthMm: number }[];
 }
 
+/** The Nano grade's code in the reference data. As a core it is all Nano; `NANO+M-4` is a composite of Nano and that CRGO grade. */
+export const NANO_CODE = 'NANO';
+export const compositeCode = (crgoCode: string) => `${NANO_CODE}+${crgoCode}`;
+/** Null for a plain grade; otherwise the CRGO grade beside the Nano, or null when the core is all Nano. */
+export const nanoCoreOf = (gradeCode: string): { crgoCode: string | null } | null =>
+  gradeCode === NANO_CODE ? { crgoCode: null } : gradeCode.startsWith(`${NANO_CODE}+`) ? { crgoCode: gradeCode.slice(NANO_CODE.length + 1) } : null;
+
+/** A calculated Nano or composite core: what each part is, weighs and costs. */
+export interface NanoCore {
+  kind: 'composite' | 'nano';
+  /** Share Nano has to carry by the works rule; its width is that share of the ordered width, taken up to a whole mm. */
+  percent: number;
+  fullAbovePercent: number;
+  fluxT: number;
+  nanoAtPerCm: number;
+  crgoGradeCode: string | null;
+  crgoGradeLabel: string | null;
+  nanoWidthMm: number;
+  crgoWidthMm: number;
+  nanoWeightKg: number;
+  crgoWeightKg: number;
+  nanoCost: number | null;
+  crgoCost: number | null;
+  /** The Nano part inside its casing, on the final core ID and OD. */
+  casing: NanoAdvice['casing'];
+}
+
+/** The Nano part inside its casing: the cover is added on every side. */
+export function nanoCasing(idMm: number, odMm: number, nanoWidthMm: number, settings: Pick<ProcessSettings, 'nanoCasingSsMm' | 'nanoCasingEpoxyMm'>): NanoAdvice['casing'] {
+  const cased = (label: string, coverMm: number | undefined) => (coverMm === undefined ? [] : [{
+    label, coverMm, idMm: idMm - 2 * coverMm, odMm: odMm + 2 * coverMm, widthMm: nanoWidthMm + 2 * coverMm,
+  }]);
+  return [...cased('SS casing', settings.nanoCasingSsMm), ...cased('Epoxy / PVC casing', settings.nanoCasingEpoxyMm)];
+}
+
 /**
  * The works rule for Nano: Nano carries (its AT/cm at the working flux × 100 ÷ allowed AT/cm) percent of the core,
  * the whole core is sized at Nano's working flux, and above the cut-off the core is all Nano.
@@ -46,13 +81,10 @@ export function nanoAdvice(
   // Both parts sit side by side on the same core ID and OD, so area splits as width does.
   const totalWidthMm = (totalAreaCm2 / ((core.coreOdMm - core.coreIdMm) / 20)) * 10;
   const nanoWidthMm = totalWidthMm * share;
-  const cased = (label: string, coverMm: number | undefined) => (coverMm === undefined ? [] : [{
-    label, coverMm, idMm: core.coreIdMm - 2 * coverMm, odMm: core.coreOdMm + 2 * coverMm, widthMm: nanoWidthMm + 2 * coverMm,
-  }]);
   return {
     ratio, limitRatio, allowedAtPerCm: core.allowedAtPerCm, nanoAtPerCm, fluxT, percent, fullAbovePercent, kind,
     totalAreaCm2, nanoAreaCm2: totalAreaCm2 * share, crgoAreaCm2: totalAreaCm2 * (1 - share),
     totalWidthMm, nanoWidthMm, crgoWidthMm: totalWidthMm - nanoWidthMm,
-    casing: [...cased('SS casing', settings.nanoCasingSsMm), ...cased('Epoxy / PVC casing', settings.nanoCasingEpoxyMm)],
+    casing: nanoCasing(core.coreIdMm, core.coreOdMm, nanoWidthMm, settings),
   };
 }

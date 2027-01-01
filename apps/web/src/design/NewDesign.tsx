@@ -623,7 +623,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 ); })()}
               </dl></Card>
 
-              <NanoCard result={selected} gradeLabel={selected.gradeLabel} />
+              <NanoCard result={selected} gradeLabel={selected.gradeLabel} offer={options.find(o => o.core)} onUse={o => setSelectedKey(`${o.gradeCode}:${o.swg}`)} />
 
               {grade && selected.converged && <CoreTestResults
                 result={selected} grade={grade} frequencyHz={reference.data?.settings.frequencyHz ?? 50}
@@ -656,7 +656,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 finishedIdMm={selected.inputs.finishedIdMm}
                 resinCoverMm={resinCoverForTurns(selected.geometry.turns, reference.data?.settings.resinCoverMm ?? 4)}
                 packingFactor={[selected.inputs.windingPackingFactor, reference.data?.settings.windingPackingFactor].find(v => v != null && v > 0 && v <= 1) ?? 0.95}
-                coreRatePerKg={grade?.ratePerKg ?? null}
+                coreRatePerKg={selected.core ? (selected.coreCost != null && selected.coreWeightKg > 0 ? selected.coreCost / selected.coreWeightKg : null) : grade?.ratePerKg ?? null}
                 copperRatePerKg={reference.data?.copperRatePerKg ?? null}
                 designCost={selected.totalCost}
                 coreIdMm={selected.geometry.coreIdMm}

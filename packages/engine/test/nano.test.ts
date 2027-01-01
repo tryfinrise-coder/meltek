@@ -58,3 +58,57 @@ describe('Nano / composite core proposal', () => {
     expect(optimise(inputs, reference, DEFAULT_SETTINGS).options.some(o => o.nano)).toBe(true);
   });
 });
+
+describe('Nano / composite as the chosen core', () => {
+  const inputs: DesignInputs = { primaryCurrent: 150, secondaryCurrent: 5, burdenVA: 5, accuracyClass: '0.5S', finishedIdMm: 35, finishedOdMm: 70, ctType: 'ring' };
+  // Nano is on record with no rate; these are test figures so it can be weighed and costed.
+  const stocked = { ...reference, grades: reference.grades.map(g => (g.code === 'NANO' ? { ...g, ratePerKg: 2000, densityGCm3: 7.2, stackingFactor: 0.8, isAvailable: true } : g)) };
+  const m4 = reference.grades.find(g => g.code === 'M-4')!;
+
+  it('a composite core is sized at the Nano flux, split by the Nano share, and each part weighed and costed at its own figures', () => {
+    const r = solve(inputs, stocked, DEFAULT_SETTINGS, 'NANO+M-4', 18);
+    expect(r.gradeCode).toBe('NANO+M-4');
+    expect(r.bUsedT).toBe(0.4);
+    expect(r.core!.kind).toBe('composite');
+    expect(r.core!.percent).toBeCloseTo(0.94 / r.h, 6);
+    expect(r.core!.nanoWidthMm).toBe(Math.ceil(r.orderedWidthMm * r.core!.percent / 100));
+    expect(r.core!.nanoWidthMm + r.core!.crgoWidthMm).toBe(r.orderedWidthMm);
+    const nanoVolume = r.coreVolumeCm3 * r.core!.nanoWidthMm / r.orderedWidthMm;
+    expect(r.core!.nanoWeightKg).toBeCloseTo(nanoVolume * 7.2 * 0.8 / 1000, 9);
+    expect(r.core!.crgoWeightKg).toBeCloseTo((r.coreVolumeCm3 - nanoVolume) * DEFAULT_SETTINGS.steelDensity * DEFAULT_SETTINGS.stackingFactor / 1000, 9);
+    expect(r.coreWeightKg).toBeCloseTo(r.core!.nanoWeightKg + r.core!.crgoWeightKg, 9);
+    expect(r.coreCost).toBeCloseTo(r.core!.nanoWeightKg * 2000 + r.core!.crgoWeightKg * m4.ratePerKg!, 6);
+    expect(r.totalCost).toBeCloseTo(r.coreCost! + r.copperCost, 6);
+    expect(r.nano).toBeUndefined();   // it is the Nano core already, so nothing more to propose
+    expect(r.steps.find(s => s.key === 'coreWeight')!.substituted).toContain('Nano');
+  });
+  it('the cut-off decides which of the two can be made', () => {
+    expect(() => solve(inputs, stocked, DEFAULT_SETTINGS, 'NANO', 18)).toThrow(/composite/);
+    const allNano = { ...DEFAULT_SETTINGS, nanoFullAbovePercent: 10 };
+    expect(() => solve(inputs, stocked, allNano, 'NANO+M-4', 18)).toThrow(/100% Nano/);
+    const r = solve(inputs, stocked, allNano, 'NANO', 18);
+    expect(r.core!.kind).toBe('nano');
+    expect(r.core!.nanoWidthMm).toBe(r.orderedWidthMm);
+    expect(r.core!.crgoWeightKg).toBe(0);
+    expect(r.coreCost).toBeCloseTo(r.coreWeightKg * 2000, 6);
+  });
+  it('without a Nano rate the core is weighed but not costed', () => {
+    const r = solve(inputs, reference, DEFAULT_SETTINGS, 'NANO+M-4', 18);
+    expect(r.coreWeightKg).toBeGreaterThan(0);
+    expect(r.totalCost).toBeNull();
+    expect(() => solve(inputs, reference, DEFAULT_SETTINGS, 'NANO+NANO', 18)).toThrow();
+  });
+  it('the options list gives Nano one row, ranked by cost once it has a rate and is in stock; the other rows do not move', () => {
+    const rows = (ref: typeof reference) => optimise(inputs, ref, DEFAULT_SETTINGS).options;
+    const nano = rows(stocked).filter(o => o.gradeCode.startsWith('NANO'));
+    expect(nano).toHaveLength(1);
+    expect(nano[0]!.core!.kind).toBe('composite');
+    expect(nano[0]!.isFeasible).toBe(true);
+    expect(nano[0]!.rank).not.toBeNull();
+    expect(nano[0]!.gradeLabel).toContain(' + ');
+    const before = rows(reference);
+    expect(before.find(o => o.gradeCode.startsWith('NANO'))!.infeasibleReasons.join(' ')).toMatch(/not in stock.*No rate on record/);
+    const plain = (list: typeof before) => list.filter(o => !o.gradeCode.startsWith('NANO')).map(({ gradeCode, swg, isFeasible, totalCost }) => ({ gradeCode, swg, isFeasible, totalCost }));
+    expect(plain(rows(stocked))).toEqual(expect.arrayContaining(plain(before)));
+  });
+});

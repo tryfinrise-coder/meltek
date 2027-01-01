@@ -6,7 +6,7 @@ import {
   HiOutlineDocumentDuplicate, HiOutlineExclamation, HiOutlinePencil, HiOutlinePlus, HiOutlinePrinter, HiOutlineShoppingCart, HiOutlineTrash, HiOutlineUserGroup, HiOutlineUserRemove,
 } from 'react-icons/hi';
 import {
-  PO_STATUS_LABEL, masterRefLabel, planLines, poReceived, poStatus, round, suggestedQty,
+  PO_STATUS_LABEL, masterRefLabel, poReceived, poStatus, round, suggestedQty,
   type GrnData, type MasterRecord, type PoData, type PoStatus,
 } from '@meltek/schema';
 import { api } from '../shared/api';
@@ -68,7 +68,7 @@ export function CompilationPage() {
   const vendors = useVendors();
   const pos = usePos();
   const stock = useQuery({ queryKey: ['stock'], queryFn: api.stock, enabled: usePermission('stock.view') });
-  const plans = useQuery({ queryKey: ['production', 'plans'], queryFn: api.plans, enabled: usePermission('production.view') });
+  const register = useQuery({ queryKey: ['stock', 'register'], queryFn: api.stockRegister, enabled: usePermission('stock.view') });
   const [search, setSearch] = useKept('search', '');
   const [picks, setPicks] = useState<Record<string, Partial<Pick>>>({});
   const [done, setDone] = useState<string[]>([]);
@@ -87,12 +87,8 @@ export function CompilationPage() {
         onOrder.set(line.itemId, round((onOrder.get(line.itemId) ?? 0) + left));
       }
     }
-    // Allocated: what open production plans still need.
-    const allocated = new Map<string, number>();
-    for (const plan of plans.data ?? []) {
-      if (['cancelled', 'completed'].includes(plan.data.status)) continue;
-      for (const line of planLines(plan.data)) allocated.set(line.itemId, round((allocated.get(line.itemId) ?? 0) + line.pending));
-    }
+    // Allocated: what open production plans still need, the same figure as the Stock Register's.
+    const allocated = new Map(Object.entries(register.data?.figures ?? {}).map(([id, figures]) => [id, figures.allocated]));
     return items.filter(item => item.kind === 'rm').flatMap(item => {
       const available = round((physical.get(item.id) ?? 0) + (onOrder.get(item.id) ?? 0) - (allocated.get(item.id) ?? 0));
       if (available >= 0) return [];
@@ -104,7 +100,7 @@ export function CompilationPage() {
         rate: offers[0]?.rate ?? lastRate.get(item.id) ?? (Number(item.data.basePrice) || 0), lastRate: lastRate.get(item.id) ?? null,
       }];
     });
-  }, [items, byId, vendors.list, pos.list, stock.data, plans.data]);
+  }, [items, byId, vendors.list, pos.list, stock.data, register.data]);
 
   const pickOf = (row: (typeof rows)[number]): Pick => ({
     qty: String(row.qty), vendorId: row.offers[0]?.vendor.id ?? '', rate: String(row.rate), due: row.offers[0]?.lead ? new Date(Date.now() + row.offers[0].lead * 864e5).toISOString().slice(0, 10) : '', on: false,

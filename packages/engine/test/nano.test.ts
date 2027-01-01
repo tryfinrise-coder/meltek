@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, nanoAdvice, optimise, seedReferenceData, solve, type DesignInputs } from '../src/index.js';
+import { readFileSync } from 'node:fs';
+import { DEFAULT_SETTINGS, combineLossCurves, nanoAdvice, optimise, seedReferenceData, solve, type DesignInputs } from '../src/index.js';
 
 const reference = seedReferenceData();
 // 10 mm radial build, 100 cm² asked for whatever the flux, so the split is easy to read.
@@ -110,5 +111,64 @@ describe('Nano / composite as the chosen core', () => {
     expect(before.find(o => o.gradeCode.startsWith('NANO'))!.infeasibleReasons.join(' ')).toMatch(/not in stock.*No rate on record/);
     const plain = (list: typeof before) => list.filter(o => !o.gradeCode.startsWith('NANO')).map(({ gradeCode, swg, isFeasible, totalCost }) => ({ gradeCode, swg, isFeasible, totalCost }));
     expect(plain(rows(stocked))).toEqual(expect.arrayContaining(plain(before)));
+  });
+});
+
+describe('Nano / composite core in engineering mode', () => {
+  const stocked = { ...reference, slitWidthsMm: Array.from({ length: 80 }, (_, i) => (i + 1) * 5), dies: [{ id: 't', dieNo: 'TEST', minOdMm: 1, maxOdMm: 500, maxWidthMm: 500, quantity: 1, isAvailable: true }],
+    grades: reference.grades.map(g => (g.code === 'NANO' ? { ...g, ratePerKg: 2000, densityGCm3: 7.2, stackingFactor: 0.8, isAvailable: true } : g)) };
+  const nano = [{ fluxT: 0.001, lossAtCm: 0.00001, magnetisingAtCm: 0.00002 }, { fluxT: 0.4, lossAtCm: 0.00564, magnetisingAtCm: 0.00752 }, { fluxT: 1, lossAtCm: 0.06, magnetisingAtCm: 0.08 }];
+  const crgo = [{ fluxT: 0.0005, lossAtCm: 0.00001, magnetisingAtCm: 0.00002 }, { fluxT: 0.2, lossAtCm: 0.018, magnetisingAtCm: 0.024 }, { fluxT: 1.5, lossAtCm: 0.12, magnetisingAtCm: 0.16 }];
+  const make = (allowedAtLoss: number) => {
+    const inputs = JSON.parse(readFileSync(new URL('../../../scripts/fixtures/engineering.json', import.meta.url), 'utf8').replace(/^\uFEFF/, '')) as DesignInputs;
+    const e = inputs.engineering!;
+    e.confirmed = true; e.allowedAtLoss = allowedAtLoss;
+    e.materials = [{ gradeCode: 'NANO', workingFluxT: 0.4, saturationFluxT: 1.2, kneeFluxT: null, lossCurve: nano }, { gradeCode: 'M-4', workingFluxT: 0.2, saturationFluxT: 1.8, kneeFluxT: 1.4, lossCurve: crgo }];
+    return inputs;
+  };
+
+  it('two cores under one winding: equal AT/cm, fluxes added by net area, nothing extrapolated', () => {
+    const size = (p: { lossAtCm: number; magnetisingAtCm: number }) => Math.hypot(p.lossAtCm, p.magnetisingAtCm);
+    const same = combineLossCurves(crgo, crgo, 0.3);
+    same.forEach((p, i) => expect(p.fluxT).toBeCloseTo(crgo[i]!.fluxT, 6));
+    const mixed = combineLossCurves(nano, crgo, 0.25);
+    const at = mixed.find(p => Math.abs(size(p) - 0.03) < 1e-9)!;      // M-4 at 0.2 T; Nano at the same 0.03 AT/cm is between 0.4 and 1 T
+    const nanoB = 0.4 + 0.6 * (0.03 - 0.0094) / (0.1 - 0.0094);
+    expect(at.fluxT).toBeCloseTo(0.25 * nanoB + 0.75 * 0.2, 6);        // both curves have the same loss angle here, so fluxes add directly
+    expect(Math.max(...mixed.map(size))).toBeLessThanOrEqual(0.1 + 1e-12);   // Nano's curve stops at 0.1 AT/cm
+    expect(() => combineLossCurves([crgo[1]!, { ...crgo[1]!, fluxT: 0.3 }], nano, 0.5)).toThrow(/rise with flux/);
+  });
+  it('a composite is split by the works rule from the allowed AT loss, and each part weighed and costed with waste', () => {
+    const inputs = make(1);
+    const r = solve(inputs, stocked, DEFAULT_SETTINGS, 'NANO+M-4', 17);
+    expect(r.core!.kind).toBe('composite');
+    expect(r.core!.nanoAtPerCm).toBe(0.0094);                          // from this design's own Nano curve at 0.4 T
+    expect(r.core!.percent).toBeCloseTo(0.94 / (1 / r.geometry.mmlCm), 6);
+    expect(r.core!.nanoWidthMm).toBe(Math.ceil(r.orderedWidthMm * r.core!.percent / 100));
+    const share = r.core!.nanoWidthMm / r.orderedWidthMm;
+    expect(r.engineering!.effectiveAreaCm2).toBeCloseTo(r.finalAreaCm2 * (share * 0.8 + (1 - share) * DEFAULT_SETTINGS.stackingFactor), 9);
+    expect(r.engineering!.operatingFluxT).toBeLessThanOrEqual(0.4 + 1e-9);
+    expect(r.coreCost).toBeCloseTo((r.core!.nanoWeightKg * 2000 + r.core!.crgoWeightKg * reference.grades.find(g => g.code === 'M-4')!.ratePerKg!) * 1.05, 6);
+    expect(r.engineering!.checks.every(c => c.ratioErrorPercent !== null)).toBe(true);
+    expect(r.steps.map(s => s.label)).toEqual(expect.arrayContaining(['Nano share', 'Nano width']));
+  });
+  it('the options list offers the one the cut-off calls for, in metering only', () => {
+    const row = (inputs: DesignInputs) => optimise(inputs, stocked, DEFAULT_SETTINGS).options.filter(o => o.gradeCode.startsWith('NANO'));
+    expect(row(make(1)).map(o => o.gradeCode)).toEqual(['NANO+M-4']);
+    const all = row(make(0.3));
+    expect(all.map(o => [o.gradeCode, o.core?.kind])).toEqual([['NANO', 'nano']]);
+    const ps = make(1); ps.accuracyClass = 'PS'; ps.engineering!.purpose = 'ps';
+    expect(() => solve(ps, stocked, DEFAULT_SETTINGS, 'NANO+M-4', 17)).toThrow(/metering only/);
+    const noLoss = make(1); noLoss.engineering!.allowedAtLoss = null;
+    expect(() => solve(noLoss, stocked, DEFAULT_SETTINGS, 'NANO+M-4', 17)).toThrow(/Allowed working AT loss/);
+  });
+  it('proposes Nano on a CRGO core over the limit without changing its figures', () => {
+    const inputs = make(1); inputs.finishedOdMm = 75;
+    const { nanoTriggerRatio: _, ...old } = DEFAULT_SETTINGS;
+    const r = solve(inputs, stocked, DEFAULT_SETTINGS, 'M-4', 17); const plain = solve(inputs, stocked, old, 'M-4', 17);
+    expect(r.orderedWidthMm / r.geometry.radialBuildMm).toBeGreaterThan(2);
+    expect(r.nano!.totalWidthMm).toBeGreaterThan(0);
+    expect(r.warnings.some(w => w.code === 'NANO_SUGGESTED')).toBe(true);
+    expect({ ...r, nano: undefined, warnings: [] }).toEqual({ ...plain, nano: undefined, warnings: [] });
   });
 });

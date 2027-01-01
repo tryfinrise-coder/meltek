@@ -24,6 +24,8 @@ Copper length and mass include all parallel strands; equivalent resistance accou
 
 Metering ratio and phase results use sinusoidal, small-error excitation estimates. Protection composite error is estimated from excitation at the configured accuracy-limit operating point; it is not a waveform or transient fault simulation. PS knee voltage is derived from supplied characterized knee flux, not independently determined from a measured knee-point test. The resistance-based PS formula is explicitly configured and applies to resistive burden. User confirmation does not constitute standards certification.
 
+A Nano or composite (Nano + CRGO) core is offered for metering when the design carries magnetic data for Nano. The Nano share is Nano's AT/cm at its working flux x 100 / (allowed working AT loss / magnetic length); above the cut-off in Settings the core is all Nano. The design's own Nano curve and working flux are used first, the Settings figures otherwise. Both parts of a composite sit under one winding and see the same AT/cm, so their curves are combined at equal AT/cm, fluxes added as phasors by net area, over the range both curves cover. Protection and PS designs do not offer a composite, and apply no Nano share rule.
+
 Ranked options must pass the configured checks and have the required reference data. The cheapest option is cheapest among those evaluated, at the selected material/manufacturing cost basis. Manufacturing cost adds entered insulation, resin, labour and overhead; taxes, margin and other unentered expenses are not implied.
 
 The diagram and rotatable/exportable 3D model follow the selected calculated dimensions. They are conceptual geometry, not fabrication-ready CAD or a substitute for dielectric, thermal, accuracy and fault testing.

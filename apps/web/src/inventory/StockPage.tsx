@@ -375,7 +375,7 @@ function Behind({ figure, item, data }: { figure: Figure; item: MasterRecord; da
       <div><dt>{figure === 'mip' ? 'Open POs' : 'Open Plans'}</dt><dd className="num">{list.length}</dd></div>
       <div className="hold"><dt>{figure === 'mip' ? 'Next Expected Delivery' : 'Next Due'}</dt><dd className="num">{day(list[0]?.due ?? null)}</dd></div>
     </dl>
-    {figure === 'alloc' && <p className="plan-tip"><HiOutlineInformationCircle aria-hidden="true" /><span><b>Each plan holds only what is issued straight to it.</b> Material for an SFG inside the item is held by that SFG's own plan, which gets its own line here once it is saved.</span></p>}
+    {figure === 'alloc' && <p className="plan-tip"><HiOutlineInformationCircle aria-hidden="true" /><span><b>Each plan holds everything it needs, including the material to make its SFGs.</b> Once an SFG is in stock or has its own plan, its material moves off this plan, so nothing is counted twice.</span></p>}
     <div className="ux-card overflow-x-auto"><table className="m-table cpo-inner">
       {figure === 'mip' ? <>
         <thead><tr>{mTh('PO Number')}{mTh('Vendor')}{mTh('Expected')}{mTh('Planned', 'right')}{mTh('Received', 'right')}{mTh('Still to come', 'right')}{mTh('Created')}</tr></thead>
@@ -387,7 +387,8 @@ function Behind({ figure, item, data }: { figure: Figure; item: MasterRecord; da
         <thead><tr>{mTh('Plan')}{mTh('Making')}{mTh('For Order')}{mTh('Due')}{mTh('Plan needs', 'right')}{mTh('Issued', 'right')}{mTh('Still held', 'right')}</tr></thead>
         <tbody>{alloc.map((line, i) => (
           <tr key={i}><td><span className="m-code">{line.plan}</span><small className="st-dim block">{PLAN_STATUS_LABEL[line.status]}</small></td>
-            <td className="wrap"><b>{fmt(line.qty)} × {line.makes}</b><small className="st-dim block">{line.makesName}</small>{line.qty > 0 && <small className="st-dim block num">{fmt(round(line.required / line.qty))} {uomOf(item)} in each</small>}</td><td>{line.order || 'For stock'}</td>{due(line.due)}
+            <td className="wrap"><b>{fmt(line.qty)} × {line.makes}</b><small className="st-dim block">{line.makesName}</small>{line.inside > 0 ? <small className="st-dim block num">{line.pending > line.inside && `${fmt(round(line.pending - line.inside))} straight into it + `}{fmt(line.inside)} for its SFGs</small>
+              : line.qty > 0 && <small className="st-dim block num">{fmt(round(line.required / line.qty))} {uomOf(item)} in each</small>}</td><td>{line.order || 'For stock'}</td>{due(line.due)}
             <td className="right num">{fmt(line.required)}</td><td className="right num">{fmt(line.issued)}</td><td className="right num rg-indigo"><b>{fmt(line.pending)}</b></td></tr>
         ))}</tbody>
       </>}

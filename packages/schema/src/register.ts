@@ -8,7 +8,7 @@ import { round, type GrnData, type StockMove } from './stock.js';
 export interface ItemFigures {
   /** Material in purchase: still to come on approved, open POs, in the stock UOM; and its value at the PO rate. */
   mip: number; mipValue: number;
-  /** What open production plans still have to be issued. */
+  /** What open production plans still need: for the item itself and for making the SFGs inside it. */
   allocated: number;
   /** On the shop floor beyond what its plan needs; it can go back to physical. */
   excess: number;
@@ -20,8 +20,8 @@ export interface ItemFigures {
 }
 /** One open PO line behind an item's MIP, in the stock UOM. */
 export interface MipLine { itemId: string; po: string; vendor: string; due: string | null; planned: number; received: number; pending: number; createdAt: string }
-/** One open plan still waiting for an item, behind the item's Allocated. `order` is the customer order it is made for. */
-export interface AllocLine { itemId: string; plan: string; makes: string; makesName: string; qty: number; order: string; status: PlanData['status']; due: string | null; required: number; issued: number; pending: number }
+/** One open plan still waiting for an item, behind the item's Allocated. `order` is the customer order it is made for; `inside` is the part of `pending` that goes into its SFGs. */
+export interface AllocLine { itemId: string; plan: string; makes: string; makesName: string; qty: number; order: string; status: PlanData['status']; due: string | null; required: number; issued: number; pending: number; inside: number }
 export const NO_FIGURES: ItemFigures = { mip: 0, mipValue: 0, allocated: 0, excess: 0, jobwork: 0, made: 0, opening: null };
 
 /** Stock units in one purchase unit: 1 when both UOMs match, else the RM master's Base Qty (as the old system converts). */
@@ -38,23 +38,46 @@ export function floorExcess(plan: PlanData): Map<string, number> {
   return new Map(planLines(plan).map(line => [line.itemId, Math.max(0, Math.min(line.balance, round(line.issued - line.returned - line.required)))] as const).filter(([, qty]) => qty > 0));
 }
 
-export function registerFigures({ plans, pos, grns, opening, factor, vendor, item, order }: {
+/** What one piece of an SFG or FG is made of, by its master as it is now. */
+export type BomOf = (itemId: string) => { itemId: string; perUnit: number }[];
+export function bomsOf(items: readonly Pick<MasterRecord, 'id' | 'code' | 'kind' | 'data'>[]): BomOf {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const byCode = new Map(items.map(item => [item.code, item.id]));
+  return id => {
+    const item = byId.get(id);
+    if (!item || item.kind === 'rm' || !Array.isArray(item.data.components)) return [];
+    return (item.data.components as { item?: unknown; quantity?: unknown }[]).flatMap(part => {
+      const itemId = byCode.get(String(part.item ?? ''));
+      return itemId ? [{ itemId, perUnit: Number(part.quantity) || 0 }] : [];
+    });
+  };
+}
+
+/** Adds the material to make `qty` of an item, down to the last raw material. What `spare` has of a made item, ready or already planned, is used first and taken from it. */
+export function addInside(itemId: string, qty: number, bomOf: BomOf, spare: Map<string, number>, add: (itemId: string, qty: number) => void, path: readonly string[] = []): void {
+  const parts = bomOf(itemId);
+  if (!parts.length || path.includes(itemId)) return;
+  const ready = Math.min(qty, Math.max(0, spare.get(itemId) ?? 0));
+  if (ready > 0) spare.set(itemId, round(spare.get(itemId)! - ready));
+  const make = qty - ready;
+  if (make <= 0) return;
+  for (const part of parts) {
+    add(part.itemId, part.perUnit * make);
+    addInside(part.itemId, part.perUnit * make, bomOf, spare, add, [...path, itemId]);
+  }
+}
+
+export function registerFigures({ plans, pos, grns, opening, bomOf, ready, factor, vendor, item, order }: {
   plans: readonly { code: string | null; data: PlanData }[]; pos: readonly { id: string; code: string | null; createdAt: string; data: PoData }[]; grns: readonly { data: GrnData }[];
-  opening: readonly StockMove[]; factor: (itemId: string) => number; vendor: (id: string) => string;
+  opening: readonly StockMove[]; bomOf: BomOf;
+  /** Pieces of a made item in the store or in quality check that no customer order holds. */
+  ready: ReadonlyMap<string, number>; factor: (itemId: string) => number; vendor: (id: string) => string;
   item: (id: string) => { code: string; name: string }; order: (id: string) => string;
-}): { figures: Map<string, ItemFigures>; mip: MipLine[]; alloc: AllocLine[] } {
+}): { figures: Map<string, ItemFigures>; mip: MipLine[]; alloc: AllocLine[]; spare: Map<string, number> } {
   const figures = new Map<string, ItemFigures>();
   const of = (id: string) => { const found = figures.get(id) ?? { ...NO_FIGURES }; figures.set(id, found); return found; };
-  const alloc: AllocLine[] = [];
-  for (const { code, data: plan } of plans) {
-    const open = !['completed', 'cancelled'].includes(plan.status);
+  for (const { data: plan } of plans) {
     for (const line of planLines(plan)) {
-      if (open && line.pending > 0) {
-        of(line.itemId).allocated = round(of(line.itemId).allocated + line.pending);
-        const makes = item(plan.itemId);
-        alloc.push({ itemId: line.itemId, plan: code ?? '', makes: makes.code, makesName: makes.name, qty: plan.qty, order: plan.cpo ? order(plan.cpo.id) : '', status: plan.status, due: plan.dueDate,
-          required: line.required, issued: line.issued, pending: line.pending });
-      }
       if (plan.jobOrder?.type === 'jobwork') of(line.itemId).jobwork = round(of(line.itemId).jobwork + line.balance);
     }
     for (const [id, qty] of floorExcess(plan)) of(id).excess = round(of(id).excess + qty);
@@ -75,8 +98,32 @@ export function registerFigures({ plans, pos, grns, opening, factor, vendor, ite
       mip.push({ itemId: line.itemId, po: po.code ?? '', vendor: vendor(po.data.vendorId), due: po.data.dueDate, planned: round(line.qty * each), received: round(got * each), pending, createdAt: po.createdAt });
     }
   }
+  // Made items no open plan has to make again: ready, on order, or still to come from a plan. Goods planned for a customer's order go to the customer.
+  const spare = new Map(ready);
+  const more = (id: string, qty: number) => spare.set(id, round((spare.get(id) ?? 0) + qty));
+  for (const line of mip) more(line.itemId, line.pending);
+  for (const { data: plan } of plans) if (plan.status !== 'cancelled') more(plan.itemId, plan.cpo ? -planOutput(plan).waiting : planOutput(plan).left);
+  const alloc: AllocLine[] = [];
+  // The oldest plan takes what is ready first.
+  for (const { code, data: plan } of [...plans].sort((a, b) => (a.code ?? '').localeCompare(b.code ?? ''))) {
+    if (['completed', 'cancelled'].includes(plan.status)) continue;
+    const lines = planLines(plan);
+    const inside = new Map<string, number>();
+    const add = (id: string, qty: number) => { inside.set(id, (inside.get(id) ?? 0) + qty); };
+    for (const line of lines) if (line.pending > 0) addInside(line.itemId, line.pending, bomOf, spare, add, [plan.itemId]);
+    for (const id of new Set([...lines.map(line => line.itemId), ...inside.keys()])) {
+      const line = lines.find(entry => entry.itemId === id);
+      const within = round(inside.get(id) ?? 0);
+      const pending = round((line?.pending ?? 0) + within);
+      if (pending <= 0) continue;
+      of(id).allocated = round(of(id).allocated + pending);
+      const makes = item(plan.itemId);
+      alloc.push({ itemId: id, plan: code ?? '', makes: makes.code, makesName: makes.name, qty: plan.qty, order: plan.cpo ? order(plan.cpo.id) : '', status: plan.status, due: plan.dueDate,
+        required: round((line?.required ?? 0) + within), issued: line?.issued ?? 0, pending, inside: within });
+    }
+  }
   for (const move of opening) if (move.type === 'opening' && move.bucket === 'physical') of(move.itemId).opening = { qty: move.qty, at: move.at };
-  return { figures, mip, alloc };
+  return { figures, mip, alloc, spare };
 }
 
 export const excessReturnSchema = z.object({

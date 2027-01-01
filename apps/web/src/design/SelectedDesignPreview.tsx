@@ -20,6 +20,19 @@ function download(data: string, name: string, type: string) {
 const WIRE_COLORS_3D = [0xf0a45e, 0xe06070, 0x60c080, 0x6098d8, 0xd8a060];
 const WIRE_COLORS_SVG = ['#f0a45e', '#e06070', '#60c080', '#6098d8', '#d8a060'];
 
+/** What the core is made of across its width, left to right: one steel, or Nano beside CRGO. Offsets are from the core's centre. */
+function coreParts(option: RankedOption) {
+  const core = option.core;
+  const parts = !core
+    ? [{ label: 'Steel core', width: option.orderedWidthMm, color: 0x75b7b4, fill: '#65c7b9' }]
+    : [
+      { label: 'Nano', width: core.nanoWidthMm, color: 0x3f8fe8, fill: '#257de0' },
+      { label: core.crgoGradeLabel ?? 'CRGO', width: core.crgoWidthMm, color: 0xf08a50, fill: '#f47230' },
+    ].filter(part => part.width > 0);
+  let start = -option.orderedWidthMm / 2;
+  return parts.map(part => { const at = start; start += part.width; return { ...part, start: at, centre: at + part.width / 2 }; });
+}
+
 /** Annular rectangular steel section, in millimetres. */
 function coreGeometry(inner: number, outer: number, width: number) {
   const shape = new THREE.Shape();
@@ -95,6 +108,7 @@ function openPrintSheet(option: RankedOption, money: (v: number | null) => strin
   const sideScale = Math.min(svgScale, 110 / width);
   const sideW = width * sideScale;
   const sideH = outer * sideScale;
+  const parts = coreParts(option);
 
   // Wire cross-section circles in front view
   const wireRadius = Math.min((ro - ri) * 0.12, 4);
@@ -126,7 +140,7 @@ function openPrintSheet(option: RankedOption, money: (v: number | null) => strin
       <circle cx="145" cy="165" r="${ri}" fill="#9eb7bf" fill-opacity=".1" stroke-width="1.5"/>
       <g stroke-dasharray="4 4" opacity=".45"><circle cx="145" cy="165" r="${fo}"/><circle cx="145" cy="165" r="${fi}"/></g>
       <path d="M45 165H245 M145 65V265" stroke-dasharray="8 4 2 4" opacity=".4"/>
-      <rect x="${365 - sideW / 2}" y="${165 - sideH / 2}" width="${sideW}" height="${sideH}" fill="#65c7b9" fill-opacity=".18" stroke-width="1.5"/>
+      ${parts.map(part => `<rect x="${365 + part.start * sideScale}" y="${165 - sideH / 2}" width="${part.width * sideScale}" height="${sideH}" fill="${part.fill}" fill-opacity="${option.core ? '.3' : '.18'}" stroke-width="1.5"/>`).join('')}
       <path d="M${365 - sideW / 2} ${165 - inner * sideScale / 2}h${sideW} M${365 - sideW / 2} ${165 + inner * sideScale / 2}h${sideW}" stroke-dasharray="4 4"/>
     </g>
     ${wireCirclesSvg}
@@ -145,7 +159,7 @@ function openPrintSheet(option: RankedOption, money: (v: number | null) => strin
     <g fill="currentColor" font-family="system-ui, sans-serif" font-size="11" text-anchor="middle">
       <text x="145" y="277">FRONT VIEW</text><text x="365" y="277">SIDE VIEW · CORE</text>
       <text x="260" y="305">Finished ID / OD: ${mm(option.inputs.finishedIdMm)} / ${mm(option.inputs.finishedOdMm)} mm (dashed)</text>
-      <text x="260" y="325">All dimensions in mm · Width is the ordered slit width</text>
+      <text x="260" y="325">All dimensions in mm · ${option.core ? esc(`Width: ${parts.map(part => `${part.label} ${mm(part.width)}`).join(' + ')}`) : 'Width is the ordered slit width'}</text>
     </g>
   </svg>`;
 
@@ -326,6 +340,8 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
   const windingLayers = option.engineering?.layers ?? option.geometry.windingLayers ?? 1;
   const turnsPerLayer = option.engineering?.turnsPerLayer ?? option.geometry.turnsPerLayer ?? option.geometry.turns;
   const wireSignature = JSON.stringify(wireEntries);
+  const parts = coreParts(option);
+  const partSignature = JSON.stringify(parts);
 
   useEffect(() => {
     const host = container.current;
@@ -375,13 +391,20 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       if (tapeVisible && coreCover > 0) addCover(coreCover, coreCover, 0xf4e9bb, .22, 1);
       if (resinVisible && resinCover > 0) addCover(coreCover + windingBuildMm + resinCover, resinCover, 0x72a9f8, .42,Math.max(1, windingLayers) * 2 + 2);
     }
-    const steel = new THREE.MeshStandardMaterial({ color: 0x75b7b4, metalness: .55, roughness: .3, clippingPlanes, side: THREE.DoubleSide });
-    const steelMesh = new THREE.Mesh(coreGeometry(inner, outer, width), steel);
-    steelMesh.visible = steelVisible;
-    model.add(steelMesh);
+    // The exploded view also draws the Nano part away from the CRGO.
+    const pulled = (centre: number) => (parts.length > 1 && centre === parts[0]!.centre ? -explodeStep : 0);
+    for (const part of parts) {
+      const steel = new THREE.MeshStandardMaterial({ color: part.color, metalness: .55, roughness: .3, clippingPlanes, side: THREE.DoubleSide });
+      const steelMesh = new THREE.Mesh(coreGeometry(inner, outer, part.width), steel);
+      steelMesh.position.z = part.centre + pulled(part.centre);
+      steelMesh.visible = steelVisible;
+      model.add(steelMesh);
+    }
     const lineMaterial = new THREE.LineBasicMaterial({ color: 0x235253, transparent: true, opacity: .42, clippingPlanes });
     for (let n = 1; steelVisible && n < 12; n++) {
-      const points = Array.from({ length: 129 }, (_, i) => new THREE.Vector3(outer / 2 * Math.cos(i / 128 * Math.PI * 2), outer / 2 * Math.sin(i / 128 * Math.PI * 2), -width / 2 + width * n / 12));
+      const at = -width / 2 + width * n / 12;
+      const z = at + pulled(parts.find(part => at <= part.start + part.width)?.centre ?? 0);
+      const points = Array.from({ length: 129 }, (_, i) => new THREE.Vector3(outer / 2 * Math.cos(i / 128 * Math.PI * 2), outer / 2 * Math.sin(i / 128 * Math.PI * 2), z));
       model.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), lineMaterial));
     }
     if (windings) {
@@ -529,7 +552,7 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [inner, outer, width, turns, windings, covers, steelVisible, resinVisible, tapeVisible, exploded, section, selectedLayer, valid, wireCount, wireSignature, coreCover, windingBuildMm, resinCover, tapeThickness, windingLayers, turnsPerLayer, filename]);
+  }, [inner, outer, width, turns, windings, covers, steelVisible, resinVisible, tapeVisible, exploded, section, selectedLayer, valid, wireCount, wireSignature, partSignature, coreCover, windingBuildMm, resinCover, tapeThickness, windingLayers, turnsPerLayer, filename]);
 
   if (!valid) return null;
   const scale = 152 / Math.max(option.inputs.finishedOdMm, outer);
@@ -575,7 +598,7 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
             <g strokeDasharray="4 4" opacity=".45"><circle cx="145" cy="155" r={fo}/><circle cx="145" cy="155" r={fi}/></g>
             <path d="M45 155H245 M145 55V255" strokeDasharray="8 4 2 4" opacity=".4"/>
             {/* Side view */}
-            <rect x={365-sideW/2} y={155-sideH/2} width={sideW} height={sideH} fill="#65c7b9" fillOpacity=".18" strokeWidth="1.5"/>
+            {parts.map(part => <rect key={part.label} x={365+part.start*sideScale} y={155-sideH/2} width={part.width*sideScale} height={sideH} fill={part.fill} fillOpacity={option.core ? .3 : .18} strokeWidth="1.5"/>)}
             <path d={`M${365-sideW/2} ${155-inner*sideScale/2}h${sideW} M${365-sideW/2} ${155+inner*sideScale/2}h${sideW}`} strokeDasharray="4 4"/>
           </g>
           {/* Wire cross-sections in the annulus for wire combinations */}
@@ -602,7 +625,7 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
           <g fill="currentColor" fontFamily="system-ui, sans-serif" fontSize="11" textAnchor="middle">
             <text x="145" y="268">FRONT VIEW</text><text x="365" y="268">SIDE VIEW · CORE</text>
             <text x="260" y="288" fontSize="10">Finished ID / OD: {mm(option.inputs.finishedIdMm)} / {mm(option.inputs.finishedOdMm)} mm (dashed)</text>
-            <text x="260" y="302" fontSize="10">All dimensions in mm · Width is the ordered slit width</text>
+            <text x="260" y="302" fontSize="10">All dimensions in mm · {option.core ? `Width: ${parts.map(part => `${part.label} ${mm(part.width)}`).join(' + ')}` : 'Width is the ordered slit width'}</text>
           </g>
           {/* ━━━ Bore cross-section detail (exaggerated scale) ━━━ */}
           {(() => {
@@ -715,6 +738,16 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       </div>
       {(exploded || section) && <p className="px-4 pb-3 text-xs text-[var(--text-2)]">{exploded ? 'Exploded spacing is illustrative; use assembled view for the finished envelope. ' : ''}{section ? 'Half-section clips the surfaces to expose the interior; cut faces are open. ' : ''}Right-drag to pan; reset restores the fitted view.</p>}
       <p className="px-4 pb-2 text-xs text-[var(--text-2)]">Blue: resin / outer cover ({mm(resinCover)} mm per side). Cream: core insulation ({mm(coreCover)} mm per side) and inter-layer tape envelopes. Covers are translucent to reveal the winding; hide covers to inspect the wires.</p>
+      {option.core && steelVisible && (
+        <div className="flex flex-wrap items-center gap-3 px-4 pb-2 text-xs">
+          {parts.map(part => (
+            <span key={part.label} className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-sm" style={{ background: part.fill }}/>
+              {part.label} {mm(part.width)} mm
+            </span>
+          ))}
+        </div>
+      )}
       {/* Wire color legend for 3D model */}
       {wireCount > 1 && windings && (
         <div className="flex items-center gap-3 px-4 pb-2 text-xs">

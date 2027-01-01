@@ -96,8 +96,8 @@ export function optimise(
   // The Nano grade is one row: all Nano, or Nano beside the CRGO grade that costs least, whichever the works rule calls for.
   const coresOf = (grade: SteelGrade) => [
     { code: grade.code, label: grade.label, parts: [grade] },
-    ...(grade.code === NANO_CODE && !inputs.engineering
-      ? ref.grades.filter(crgo => crgo.code !== NANO_CODE && crgo.curve.length > 0)
+    ...(grade.code === NANO_CODE && (inputs.engineering?.purpose ?? 'metering') === 'metering'
+      ? ref.grades.filter(crgo => crgo.code !== NANO_CODE && (inputs.engineering ? inputs.engineering.materials.some(m => m.gradeCode === crgo.code) : crgo.curve.length > 0))
         .map(crgo => ({ code: compositeCode(crgo.code), label: `${grade.label} + ${crgo.label}`, parts: [grade, crgo] }))
       : []),
   ];
@@ -113,7 +113,9 @@ export function optimise(
     const feasible = gradeOptions.filter(o => o.totalCost !== null && o.converged);
     // Only the Nano row has several cores to pick from; there a workable one comes before a cheaper one that is not.
     const best = feasible.sort((a, b) => (grade.code === NANO_CODE ? Number(b.isFeasible) - Number(a.isFeasible) : 0) || (a.totalCost as number) - (b.totalCost as number))[0];
-    allOptions.push(best ?? gradeOptions.find(o => o.core) ?? gradeOptions[0]!);
+    // With no Nano rate yet, the Nano row shows its lightest core rather than whichever gauge comes first.
+    const lightest = gradeOptions.filter(o => o.core && o.converged).sort((a, b) => a.coreWeightKg + a.copperWeightKg - b.coreWeightKg - b.copperWeightKg)[0];
+    allOptions.push(best ?? lightest ?? gradeOptions[0]!);
   }
   options.push(...allOptions);
 

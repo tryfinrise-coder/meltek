@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableOf, floorExcess, planLines, registerFigures, returnExcess, type GrnData, type PlanData, type PoData, type StockMove } from '@meltek/schema';
+import { addInside, availableOf, bomsOf, floorExcess, planLines, registerFigures, returnExcess, type GrnData, type PlanData, type PoData, type StockMove } from '@meltek/schema';
 
 const plan = (over: Partial<PlanData> = {}) => ({
   itemId: 'sfg', qty: 10, status: 'progress', bom: [{ itemId: 'a', perUnit: 2 }, { itemId: 'b', perUnit: 1 }], returned: {}, consumed: {}, produced: null, jobOrder: { type: 'jobwork' },
@@ -8,7 +8,7 @@ const plan = (over: Partial<PlanData> = {}) => ({
 const po = (over: Partial<PoData> = {}) => ({ id: 'p1', code: 'PO/1', createdAt: '2026-12-01', data: {
   vendorId: 'v', dueDate: '2027-01-05', status: 'partial', lines: [{ itemId: 'a', qty: 100, rate: 5, status: 'approved' }, { itemId: 'b', qty: 9, rate: 1, status: 'rejected' }], ...over } as unknown as PoData });
 const grn = (receivedQty: number, cancelled = false) => ({ data: { poId: 'p1', cancelled: cancelled || undefined, lines: [{ itemId: 'a', receivedQty }] } as unknown as GrnData });
-const figures = (input: Partial<Parameters<typeof registerFigures>[0]>) => registerFigures({ plans: [], pos: [], grns: [], opening: [], factor: () => 1, vendor: id => id, item: id => ({ code: id, name: id }), order: id => id, ...input });
+const figures = (input: Partial<Parameters<typeof registerFigures>[0]>) => registerFigures({ plans: [], pos: [], grns: [], opening: [], bomOf: () => [], ready: new Map(), factor: () => 1, vendor: id => id, item: id => ({ code: id, name: id }), order: id => id, ...input });
 
 describe('Stock Register figures', () => {
   it('MIP is what approved lines of open POs still bring, in the stock UOM', () => {
@@ -27,7 +27,50 @@ describe('Stock Register figures', () => {
   });
   it('allocated names the open plans still waiting for the item', () => {
     const { alloc } = figures({ plans: [{ code: 'PRD-1', data: plan({ dueDate: '2027-01-05', cpo: { id: 'c', key: 'k' } }) }, { code: 'PRD-2', data: plan({ status: 'cancelled' }) }] });
-    expect(alloc).toEqual([{ itemId: 'b', plan: 'PRD-1', makes: 'sfg', makesName: 'sfg', qty: 10, order: 'c', status: 'progress', due: '2027-01-05', required: 10, issued: 4, pending: 6 }]);
+    expect(alloc).toEqual([{ itemId: 'b', plan: 'PRD-1', makes: 'sfg', makesName: 'sfg', qty: 10, order: 'c', status: 'progress', due: '2027-01-05', required: 10, issued: 4, pending: 6, inside: 0 }]);
+  });
+  describe('the material for SFGs inside the item', () => {
+    // FG: 0.1 glue, 3 × S. S: 0.05 glue, 1 × T. T: 0.028 glue. Ten FG need 1 + 1.5 + 0.84 = 3.34 glue.
+    const part = (item: string, quantity: number) => ({ item, quantity });
+    const bomOf = bomsOf([
+      { id: 'fg', code: 'FG', kind: 'fg', data: { components: [part('GLUE', 0.1), part('S', 3)] } }, { id: 's', code: 'S', kind: 'sfg', data: { components: [part('GLUE', 0.05), part('T', 1)] } },
+      { id: 't', code: 'T', kind: 'sfg', data: { components: [part('GLUE', 0.028)] } }, { id: 'glue', code: 'GLUE', kind: 'rm', data: {} },
+    ] as unknown as Parameters<typeof bomsOf>[0]);
+    const make = (code: string, itemId: string, qty: number, over: Partial<PlanData> = {}) => ({ code, data: plan({ itemId, qty, status: 'pending', bom: bomOf(itemId), issues: [], jobOrder: null, ...over }) });
+    const glue = (plans: ReturnType<typeof make>[], ready: [string, number][] = [], more = {}) => figures({ plans, bomOf, ready: new Map(ready), ...more }).figures.get('glue')?.allocated;
+    const order = make('PRD-1', 'fg', 10);
+    it('is held by the plan, and named apart from what goes straight in', () => {
+      expect(glue([order])).toBe(3.34);
+      expect(figures({ plans: [order], bomOf }).alloc.find(line => line.itemId === 'glue')).toMatchObject({ required: 3.34, issued: 0, pending: 3.34, inside: 2.34 });
+      expect(glue([make('PRD-1', 'fg', 10, { status: 'completed' }), make('PRD-2', 'fg', 10, { status: 'cancelled' })])).toBeUndefined();
+    });
+    it('stays the same total when the SFGs get their own plans, in any order', () => {
+      expect(glue([order, make('PRD-2', 's', 30)])).toBe(3.34);
+      expect(glue([make('PRD-0', 't', 30), make('PRD-2', 's', 30), order])).toBe(3.34);
+      const { alloc } = figures({ plans: [order, make('PRD-2', 's', 30)], bomOf });
+      expect(alloc.filter(line => line.itemId === 'glue').map(line => [line.plan, line.pending, line.inside])).toEqual([['PRD-1', 1, 0], ['PRD-2', 2.34, 0.84]]);
+      // Made for a customer's own order, those pieces are not for this plan.
+      expect(glue([order, make('PRD-2', 's', 30, { cpo: { id: 'c', key: 'k' } })])).toBe(5.68);
+    });
+    it('leaves out SFGs that are ready or on order, once, the oldest plan first', () => {
+      expect(glue([order], [['s', 30]])).toBe(1);
+      expect(glue([order], [['s', 10], ['t', 5]])).toBe(2.42);
+      expect(glue([order], [['s', -4]])).toBe(3.34);
+      expect(glue([order], [], { pos: [po({ lines: [{ itemId: 's', qty: 30, rate: 1, status: 'approved' }] } as unknown as Partial<PoData>)] })).toBe(1);
+      const two = figures({ plans: [make('PRD-2', 'fg', 10), order], bomOf, ready: new Map([['s', 30]]) });
+      expect(two.alloc.filter(line => line.itemId === 'glue').map(line => [line.plan, line.pending])).toEqual([['PRD-1', 1], ['PRD-2', 3.34]]);
+      expect(two.spare.get('s')).toBe(0);
+    });
+    it('goes down as the material and the SFGs are issued', () => {
+      const issue = (itemId: string, qty: number) => ({ issues: [{ at: 't', by: 'x', note: null, lines: [{ itemId, qty }] }] });
+      expect(glue([make('PRD-1', 'fg', 10, issue('glue', 1))])).toBe(2.34);
+      expect(glue([make('PRD-1', 'fg', 10, issue('s', 30))])).toBe(1);
+    });
+    it('a BOM that contains itself does not hang', () => {
+      const got = new Map<string, number>();
+      addInside('a', 2, id => (id === 'a' ? [{ itemId: 'b', perUnit: 1 }] : [{ itemId: 'a', perUnit: 1 }]), new Map(), (id, qty) => got.set(id, (got.get(id) ?? 0) + qty));
+      expect([...got]).toEqual([['b', 2], ['a', 2]]);
+    });
   });
   it('available matches the old register (RM-1153, RM-059)', () => {
     expect(availableOf(159.87, { mip: 546.13, excess: 2, allocated: 651 })).toBe(57);

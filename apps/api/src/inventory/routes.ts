@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import {
   STOCK_BUCKETS, isStockKind, reconMoves, round, stockReconSchema, stockRows,
-  factorOf, registerFigures, type GrnData, type MasterKind, type MasterRecord, type PlanData, type PoData, type StockBucket, type StockKind, type StockMove, masterInScope,
+  bomsOf, cpoPendency, factorOf, registerFigures, type CpoDoc, type CustomerReturnData, type DispatchData, type GrnData, type MasterKind, type MasterRecord, type PlanData, type PoData, type StockBucket, type StockKind, type StockMove, masterInScope,
 } from '@meltek/schema';
 import { requirePermission } from '../auth/middleware.js';
 import { actorOf, audit, companiesOf, store_, wrap } from '../http.js';
@@ -25,20 +25,28 @@ export function buildStockRouter(): Router {
     const store = store_(req);
     const { scope } = companiesOf(req);
     const docs = <T>(kind: string) => store.listMaster(kind as unknown as MasterKind) as unknown as Promise<(Omit<MasterRecord, 'data'> & { data: T })[]>;
-    const [rm, sfg, fg, vendors, plans, pos, grns, opening, orders] = await Promise.all([
+    const [rm, sfg, fg, vendors, plans, pos, grns, opening, orders, dispatches, returns, balances] = await Promise.all([
       store.listMaster('rm'), store.listMaster('sfg'), store.listMaster('fg'), store.listMaster('vendor'),
-      docs<PlanData>('plan'), docs<PoData>('po'), docs<GrnData>('grn'), store.listStockMoves({ refPrefix: 'SR-' }), docs<unknown>('cpo'),
+      docs<PlanData>('plan'), docs<PoData>('po'), docs<GrnData>('grn'), store.listStockMoves({ refPrefix: 'SR-' }), docs<CpoDoc['data']>('cpo'),
+      docs<DispatchData>('dispatch'), docs<CustomerReturnData>('creturn'), store.stockBalances(),
     ]);
     const items = new Map([...rm, ...sfg, ...fg].map(item => [item.id, item]));
     const names = new Map(vendors.map(vendor => [vendor.id, String(vendor.data.name ?? '')]));
     const orderCodes = new Map(orders.map(order => [order.id, order.code ?? '']));
-    const { figures, mip, alloc } = registerFigures({
-      plans, pos, grns, opening,
+    // SFGs and FGs free for production: in the store or in quality check, less what customer orders hold.
+    const made = new Set([...sfg, ...fg].map(item => item.id));
+    const ready = new Map<string, number>();
+    const count = (id: string, qty: number) => { if (made.has(id)) ready.set(id, round((ready.get(id) ?? 0) + qty)); };
+    for (const { itemId, bucket, qty } of balances) if (bucket === 'physical' || bucket === 'inspection') count(itemId, qty);
+    for (const row of cpoPendency(orders.map(order => ({ ...order, code: order.code ?? '' })), plans.map(plan => plan.data), dispatches.map(entry => entry.data), returns.map(entry => entry.data))) count(row.itemId, -row.allocated);
+    const { figures, mip, alloc, spare } = registerFigures({
+      plans, pos, grns, opening, ready, bomOf: bomsOf([...items.values()]),
       factor: id => { const item = items.get(id); return item ? factorOf(item) : 1; }, vendor: id => names.get(id) ?? '',
       item: id => ({ code: items.get(id)?.code ?? '', name: String(items.get(id)?.data.itemName ?? '') }), order: id => orderCodes.get(id) ?? '',
     });
     const visible = (id: string) => { const item = items.get(id); return Boolean(item && masterInScope(item, scope)); };
-    res.json({ figures: Object.fromEntries([...figures].filter(([id]) => visible(id))), mip: mip.filter(line => visible(line.itemId)), alloc: alloc.filter(line => visible(line.itemId)) });
+    res.json({ figures: Object.fromEntries([...figures].filter(([id]) => visible(id))), mip: mip.filter(line => visible(line.itemId)), alloc: alloc.filter(line => visible(line.itemId)),
+      spare: Object.fromEntries([...spare].filter(([id, qty]) => qty > 0 && made.has(id) && visible(id))) });
   }));
 
   /** The ledger, newest first: one item's movements, or the recent ones across all items. */

@@ -154,12 +154,12 @@ button,a,input,select,summary { -webkit-tap-highlight-color:transparent; }
 /* ── Glass chrome: the side menu and top bar are frosted panels floating over a soft ambient glow. ── */
 .app-shell.reference-shell {
   --glass-edge:#ffffffb3;--glass-shadow:0 18px 44px -18px #10182840,0 2px 6px -2px #1018281a;
-  background:
-    radial-gradient(520px 420px at 0% 100%,color-mix(in srgb,var(--brand) 26%,transparent),transparent 70%),
-    radial-gradient(620px 460px at 4% 8%,color-mix(in srgb,#4f8cff 16%,transparent),transparent 70%),
-    radial-gradient(900px 520px at 100% 0%,color-mix(in srgb,var(--brand) 9%,transparent),transparent 70%),
-    var(--bg);
-  background-attachment:fixed;
+  --shell-bg:
+    radial-gradient(520px 420px at 0% 100%,color-mix(in srgb,var(--brand) 26%,transparent),transparent 70%) fixed,
+    radial-gradient(620px 460px at 4% 8%,color-mix(in srgb,#4f8cff 16%,transparent),transparent 70%) fixed,
+    radial-gradient(900px 520px at 100% 0%,color-mix(in srgb,var(--brand) 9%,transparent),transparent 70%) fixed,
+    var(--bg) fixed;
+  background:var(--shell-bg);
 }
 :root[data-theme='dark'] .app-shell.reference-shell {--glass-edge:#ffffff24;--glass-shadow:0 18px 44px -18px #000000b3,0 2px 6px -2px #00000066;}
 .app-shell.reference-shell .glossy-rail {

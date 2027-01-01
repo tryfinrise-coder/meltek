@@ -240,7 +240,7 @@ export const api = {
   /* ── inventory ── */
 
   stock: () => request<{ rows: StockRow[] }>('/stock'),
-  stockRegister: () => request<{ figures: Record<string, ItemFigures>; mip: MipLine[]; alloc: AllocLine[] }>('/stock/register'),
+  stockRegister: () => request<{ figures: Record<string, ItemFigures>; mip: MipLine[]; alloc: AllocLine[]; spare: Record<string, number> }>('/stock/register'),
   returnExcess: (body: { itemId: string; qty: number }) => request<{ returned: number }>('/stock/excess/return', { method: 'POST', body: JSON.stringify(body) }),
   stockMoves: (filter: { itemId?: string; refPrefix?: string; from?: string; to?: string; limit?: number }) =>
     request<StockMove[]>(`/stock/moves?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`),

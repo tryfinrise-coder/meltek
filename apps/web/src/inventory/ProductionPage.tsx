@@ -146,7 +146,7 @@ function NewPlanDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id
   const bom = Array.isArray(item?.data.components) ? (item!.data.components as { item?: string; quantity?: number }[]) : [];
   const save = useMutation({
     mutationFn: () => api.createPlan({ itemId, qty: Number(qty), customerId: customerId || null, customerPo: customerPo.trim() || null, startDate: startDate || null, dueDate: dueDate || null, note: note.trim() || null }),
-    onSuccess: plan => { void qc.invalidateQueries({ queryKey: ['production'] }); onSaved(plan.id); },
+    onSuccess: plan => { void qc.invalidateQueries({ queryKey: ['production'] }); void qc.invalidateQueries({ queryKey: ['stock'] }); onSaved(plan.id); },
   });
   const options = useMemo(() => items.filter(record => record.kind === 'sfg' || record.kind === 'fg').map(record => ({ value: record.id, label: `${masterRefLabel(record)} (${record.kind.toUpperCase()})` })), [items]);
   const customerOptions = useMemo(() => customers.list.map(customer => ({ value: customer.id, label: `${customer.code ?? ''} — ${text(customer.data.name)}` })), [customers.list]);

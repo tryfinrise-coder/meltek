@@ -11,7 +11,7 @@ import {
   MdOutlineBusiness, MdOutlineCategory, MdOutlineDescription, MdOutlineEditCalendar, MdOutlineEvent, MdOutlineEventAvailable, MdOutlineFactCheck, MdOutlineFlag, MdOutlineInventory2,
   MdOutlineLocalShipping, MdOutlinePlayCircle, MdOutlinePrecisionManufacturing, MdOutlineReceiptLong, MdOutlineRestartAlt, MdOutlineSave, MdOutlineShoppingCart, MdOutlineTag,
 } from 'react-icons/md';
-import { CPO_TYPE_LABEL, round } from '@meltek/schema';
+import { CPO_TYPE_LABEL, addInside, bomsOf, round } from '@meltek/schema';
 import { api } from '../shared/api';
 import { DateInput } from '../shared/DateInput';
 import { useKept } from '../shared/useKept';
@@ -79,8 +79,8 @@ function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]
     box.style.top = `${Math.max(12, Math.min(at.bottom + 8, window.innerHeight - box.offsetHeight - 12))}px`;
   };
   const says: Record<Step, ReactNode> = {
-    direct: <><p>Only the parts that go straight into <b>{code}</b>.{parts && <> {parts} {sfgs.length > 1 ? 'are' : 'is'} counted as ready-made.</>}</p><p className="use">Use it when the SFGs are already in stock.</p><p>Saving the plan holds exactly this list in the Stock Register.</p></>,
-    all: parts ? <><p>The same parts, <b>plus the material to make {parts}</b>, down to the last raw material.</p><p className="use">Use it when the SFGs still have to be made.</p><p>The extra material is held by each SFG's own plan, not by this one.</p></>
+    direct: <><p>Only the parts that go straight into <b>{code}</b>.{parts && <> {parts} {sfgs.length > 1 ? 'are' : 'is'} counted as ready-made.</>}</p><p className="use">Use it when the SFGs are already in stock.</p><p>{parts ? 'Saving the plan also holds the material to make them: see the full breakdown.' : 'Saving the plan holds exactly this list in the Stock Register.'}</p></>,
+    all: parts ? <><p>The same parts, <b>plus the material to make {parts}</b>, down to the last raw material.</p><p className="use">Use it when the SFGs still have to be made.</p><p>Saving the plan holds all of this in the Stock Register, less the material of SFGs that are ready or already have a plan.</p></>
       : <p>{code} has no SFG inside it, so both lists are the same.</p>,
   };
   return <>
@@ -111,14 +111,16 @@ export function CpoPlanPage() {
   // The store's stock, for what is short; without the right to see it the page shows only what is required.
   const canStock = usePermission('stock.view');
   const store = useQuery({ queryKey: ['stock'], queryFn: api.stock, enabled: canPlan && canStock });
+  const register = useQuery({ queryKey: ['stock', 'register'], queryFn: api.stockRegister, enabled: canPlan && canStock });
   const inStore = useMemo(() => new Map((store.data?.rows ?? []).map(entry => [entry.itemId, entry.qty.physical])), [store.data]);
-  const [view, setView] = useKept<'direct' | 'all'>('view', 'direct');
+  const [view, setView] = useKept<'direct' | 'all'>('view', 'all');
   const [kind, setKind] = useKept<Kind | ''>(`kind:${cpo}:${key}`, '');
   const [onlyShort, setOnlyShort] = useKept(`short:${cpo}:${key}`, false);
   const [find, setFind] = useKept(`find:${cpo}:${key}`, '');
   const [open, setOpen] = useState<string | null>(null);
   const item = byId.get(plan.data?.row.itemId ?? '');
   const needed = useMemo(() => (item ? materials(item, items) : []), [item, items]);
+  const bomOf = useMemo(() => bomsOf(items), [items]);
 
   const [produce, setProduce] = useState<string | null>(null);
   const [allocate, setAllocate] = useState('0');
@@ -147,6 +149,7 @@ export function CpoPlanPage() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['cpo'] });
       void qc.invalidateQueries({ queryKey: ['production'] });
+      void qc.invalidateQueries({ queryKey: ['stock'] });
       void navigate({ to: '/customer-order/pendency' });
     },
     onSettled: () => setAsking(false),
@@ -170,15 +173,20 @@ export function CpoPlanPage() {
   const known = Boolean(store.data);
   const isDirect = (line: Material) => line.usedIn.some(use => use.level === 0);
   const direct = needed.filter(isDirect);
+  // What saving adds to Alloc. Qty, worked out as the Stock Register does: SFGs that are ready or already planned need no material.
+  const spare = new Map(Object.entries(register.data?.spare ?? {}));
+  const held = new Map<string, number>();
+  const hold = (id: string, qty: number) => { held.set(id, (held.get(id) ?? 0) + qty); };
+  if (item) for (const part of bomOf(item.id)) { hold(part.itemId, part.perUnit * made); addInside(part.itemId, part.perUnit * made, bomOf, spare, hold, [item.id]); }
   const lines = (view === 'all' ? needed : direct).map(line => {
     const perUnit = view === 'all' ? line.need : line.direct;
     const need = round(perUnit * made);
     const have = line.item ? inStore.get(line.item.id) ?? 0 : 0;
-    return { ...line, perUnit, required: need, here: round(line.direct * made), have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
+    return { ...line, perUnit, required: need, holds: round(held.get(line.item?.id ?? '') ?? 0), have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
   });
-  // What saving holds in the Stock Register is the final assembly only; the items made inside it have their own plans.
   const sfgs = direct.filter(line => line.item?.kind !== 'rm').map(line => line.code);
-  const split = view === 'all' && needed.some(line => round(line.need - line.direct) > 0);
+  // Some of its SFGs are ready or already planned, so the plan holds less than the full breakdown.
+  const split = view === 'all' && lines.some(line => line.holds < line.required);
   const canMake = direct.length ? Math.min(...direct.map(line => (line.direct > 0 ? Math.floor(round(Math.max(0, line.item ? inStore.get(line.item.id) ?? 0 : 0) / line.direct)) : Infinity))) : 0;
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matching = lines.filter(line => (!onlyShort || !known || line.short > 0) && words.every(word => `${line.code} ${line.item ? nameOf(line.item) : ''} ${text(line.item?.data.description)}`.toLowerCase().includes(word)));
@@ -188,8 +196,11 @@ export function CpoPlanPage() {
   const unit = item ? uomOf(item) || 'units' : 'units';
   const due = delivery ?? row.lastDelDate ?? '';
   const late = due && start && due < start ? 'Expected delivery is before the start date.' : due && end && due < end ? 'Expected delivery is before the end date.' : null;
-  const dateField = (Icon: IconType, label: string, value: string, set: (value: string) => void, min?: string) => (
-    <label className="ux-field"><span><span className="plan-lab"><Icon aria-hidden="true" />{label}</span></span><DateInput value={value} min={min} onChange={set} /></label>
+  const box = (Icon: IconType, tone: string, on: boolean, field: ReactNode) => (
+    <span className="plan-box" data-on={on || undefined} style={{ '--tone': tone } as React.CSSProperties}><span className="plan-box-ico"><Icon aria-hidden="true" /></span>{field}</span>
+  );
+  const dateField = (Icon: IconType, tone: string, label: string, value: string, set: (value: string) => void, min?: string) => (
+    <label className="ux-field"><span>{label}</span>{box(Icon, tone, Boolean(value), <DateInput value={value} min={min} onChange={set} />)}</label>
   );
   const fact = (Icon: IconType, tone: string, label: string, value: ReactNode, title?: string, wide?: boolean) => (
     <li className={wide ? 'wide' : undefined}><span className="plan-ico" style={{ '--tone': tone } as React.CSSProperties}><Icon aria-hidden="true" /></span><small>{label}</small><b title={title}>{value}</b></li>
@@ -222,17 +233,17 @@ export function CpoPlanPage() {
             <span className="cpo-totals"><span className="plan-chip">Pending <b className="num">{fmt(row.pending)}</b> {unit}</span>
               <span className="plan-chip">After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered<i className="plan-meter" aria-hidden="true"><i style={{ width: `${row.schedule > 0 ? Math.min(100, ((row.schedule - uncovered) / row.schedule) * 100) : 0}%` }} /></i></span></span></header>
           <div className="plan-body">
-            <label className="ux-field"><span><span className="plan-lab"><MdOutlinePrecisionManufacturing aria-hidden="true" />Production Qty</span><button type="button" onClick={() => setProduce(null)}>All pending</button></span>
-              <span className="plan-unit"><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></span>
+            <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
+              {box(MdOutlinePrecisionManufacturing, '#e30613', made > 0, <><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></>)}
               <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && direct.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
-            <label className="ux-field"><span><span className="plan-lab"><MdOutlineInventory2 aria-hidden="true" />Allocate from Stock</span>{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
-              <span className="plan-unit"><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></span>
+            <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
+              {box(MdOutlineInventory2, '#0d9488', fromStock > 0, <><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></>)}
               <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
-            {dateField(MdOutlinePlayCircle, 'Start', start, setStart)}
-            {dateField(MdOutlineFlag, 'End', end, setEnd, start || undefined)}
-            {dateField(MdOutlineFactCheck, 'Inspection', inspection, setInspection, start || undefined)}
-            {dateField(MdOutlineLocalShipping, 'Dispatch', dispatch, setDispatch, start || undefined)}
-            {dateField(MdOutlineEventAvailable, 'Expected Delivery', due, setDelivery)}
+            {dateField(MdOutlinePlayCircle, '#15803d', 'Start', start, setStart)}
+            {dateField(MdOutlineFlag, '#4f46e5', 'End', end, setEnd, start || undefined)}
+            {dateField(MdOutlineFactCheck, '#7c3aed', 'Inspection', inspection, setInspection, start || undefined)}
+            {dateField(MdOutlineLocalShipping, '#2563eb', 'Dispatch', dispatch, setDispatch, start || undefined)}
+            {dateField(MdOutlineEventAvailable, '#b45309', 'Expected Delivery', due, setDelivery)}
             <div className="ux-field plan-actions"><span aria-hidden="true">&nbsp;</span>
               <div>
                 <button type="button" className="ux-tool" disabled={!dirty || save.isPending} title="Put the quantities and dates back as they were" onClick={reset}><MdOutlineRestartAlt aria-hidden="true" />Reset</button>
@@ -260,13 +271,14 @@ export function CpoPlanPage() {
           </>}
         </header>
         {needed.length > 0 && <p className="plan-tip"><HiOutlineInformationCircle aria-hidden="true" /><span>{split
-          ? <><b>For {fmt(made)} {unit} = This plan holds + To make its SFGs.</b> Saving this plan holds only the first part in the Stock Register. The second part is held when the plans for {few(sfgs)} are saved.</>
-          : <>Saving this plan <b>holds exactly these quantities</b> in the Stock Register (Alloc. Qty).{sfgs.length > 0 && <> The material to make {few(sfgs)} is held by {sfgs.length > 1 ? 'their own plans' : 'its own plan'}.</>}</>}</span></p>}
+          ? <>Saving this plan adds the <b>This plan holds</b> column to Alloc. Qty in the Stock Register. It is less than the full need where SFGs are already in stock or already have their own plan.</>
+          : view === 'all' || !sfgs.length ? <>Saving this plan adds <b>exactly these quantities</b> to Alloc. Qty in the Stock Register.{sfgs.length > 0 && ' The material to make its SFGs is included.'}</>
+            : <>These are only the parts for final assembly. Saving the plan <b>also holds the material to make {few(sfgs)}</b>: see Full breakdown for the total.</>}</span></p>}
         {shown.length > 0 && <div className="overflow-x-auto plan-rows" key={`${view}|${kind}`}>
           <table className="m-table cpo-dense">
-            <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{split && <>{mTh('This plan holds', 'right')}{mTh('To make its SFGs', 'right')}</>}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
+            <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{split && mTh('This plan holds', 'right')}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
             <tbody>
-              {shown.map(({ item: component, code, perUnit, required, here, usedIn, have, short, share }, index) => (
+              {shown.map(({ item: component, code, perUnit, required, holds, usedIn, have, short, share }, index) => (
                 <Fragment key={`${view}-${code}`}>
                   <tr className={open === code ? 'cpo-open' : undefined} style={{ '--i': Math.min(index, 14) } as React.CSSProperties}>
                     <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === code} aria-label={`Details of ${code}`} title="Description and where it is needed" onClick={() => setOpen(open === code ? null : code)}><HiOutlineChevronRight aria-hidden="true" /></button></td>
@@ -278,7 +290,7 @@ export function CpoPlanPage() {
                     <td>{component ? uomOf(component) : '—'}</td>
                     <td className="right num">{fmt(round(perUnit))}</td>
                     <td className="right num"><b>{fmt(required)}</b></td>
-                    {split && <><td className={`right num ${here > 0 ? 'rg-indigo' : 'st-zero'}`}>{here > 0 ? fmt(here) : '—'}</td><td className={`right num ${required > here ? '' : 'st-zero'}`}>{required > here ? fmt(round(required - here)) : '—'}</td></>}
+                    {split && <td className={`right num ${holds > 0 ? 'rg-indigo' : 'st-zero'}`}>{holds > 0 ? fmt(holds) : '—'}</td>}
                     {known && <><td className={`right num ${have < 0 ? 'st-neg' : ''}`}>{fmt(have)}</td>
                       <td className={`right num ${short > 0 ? 'st-neg' : 'st-zero'}`}>{short > 0 ? <b>{fmt(short)}</b> : '—'}</td>
                       <td><span className="cpo-cover"><span className="cpo-bar" role="img" aria-label={`${share}% available`}><i className={short > 0 ? 'p' : 'd'} style={{ width: `${share}%` }} /></span><small className="num">{share}%</small></span></td></>}
@@ -289,12 +301,11 @@ export function CpoPlanPage() {
                         <p>{text(component?.data.description) || 'No description in the master.'}</p></section>
                       <section className="cpo-panel"><header><HiOutlineTemplate aria-hidden="true" /><h4>Where it is needed<span className="m-count">{usedIn.length}</span></h4></header>
                         <div className="master-scroll"><table className="m-table cpo-inner">
-                          <thead><tr>{mTh('Goes into')}{mTh('Type')}{mTh('In each', 'right')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{mTh('Held by')}</tr></thead>
+                          <thead><tr>{mTh('Goes into')}{mTh('Type')}{mTh('In each', 'right')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}</tr></thead>
                           <tbody>{usedIn.map(use => (
                             <tr key={use.record.id}>
                               <td className="wrap"><span className="cpo-item"><span className="m-code">{use.record.code}</span><span>{nameOf(use.record)}{use.level === 0 && <small className="st-dim"> · this item</small>}</span></span></td>
                               <td><span className="m-chip">{use.record.kind.toUpperCase()}</span></td><td className="right num">{fmt(round(use.per))}</td><td className="right num">{fmt(round(use.need))}</td><td className="right num"><b>{fmt(round(use.need * made))}</b></td>
-                              <td>{use.level === 0 ? <b className="plan-held">This plan</b> : <span className="st-dim">Plan for {use.record.code}</span>}</td>
                             </tr>
                           ))}</tbody>
                         </table></div></section>
@@ -308,12 +319,12 @@ export function CpoPlanPage() {
         {needed.length > 0 && shown.length === 0 && <p className="st-empty">{view === 'direct' && kind && !matching.some(line => line.item?.kind === kind) && needed.some(line => line.item?.kind === kind)
           ? <>No {kind.toUpperCase()} to show here. <button type="button" className="m-btn quiet" onClick={() => setView('all')}>See {kind.toUpperCase()} in the full breakdown</button></> : 'No component matches.'}</p>}
         {needed.length === 0 && <p className="st-empty">{item ? `${item.code} has no consumed components. Add its BOM in the ${item.kind.toUpperCase()} master before planning production.` : 'Loading items…'}</p>}
-        {needed.length > 0 && (known || view === 'all') && <p className="plan-note">{view === 'all' && 'Full breakdown counts making every SFG and FG from the start; ready ones in stock are not taken off. '}{known && 'In Stock is the whole store. Material needed by other open plans is not taken off.'}</p>}
+        {needed.length > 0 && (known || view === 'all') && <p className="plan-note">{view === 'all' && 'Full breakdown counts making every SFG and FG from the start. '}{known && 'In Stock is the whole store. Material needed by other open plans is not taken off.'}</p>}
       </section>
 
       <ConfirmDialog open={asking} onClose={() => setAsking(false)} tone="primary" confirmLabel="Save" busy={save.isPending} title={`Save the plan for ${row.code}?`} onConfirm={() => save.mutate()}>
         <p>{made > 0 && <>A production plan for <strong>{fmt(made)}</strong>{fromStock > 0 ? ' and ' : '.'}</>}{fromStock > 0 && <><strong>{fmt(fromStock)}</strong> set aside from stock.</>}</p>
-        {made > 0 && <p className="st-dim">It holds the Final assembly quantities in the Stock Register.{sfgs.length > 0 && <> {few(sfgs)} {sfgs.length > 1 ? 'need their own plans' : 'needs its own plan'} for {sfgs.length > 1 ? 'their' : 'its'} material to be held.</>}</p>}
+        {made > 0 && <p className="st-dim">It holds its material in the Stock Register (Alloc. Qty){sfgs.length > 0 && <>, including what is needed to make {few(sfgs)}. {sfgs.length > 1 ? 'They still need their own plans' : 'It still needs its own plan'} to be made; the material is not counted twice</>}.</p>}
       </ConfirmDialog>
     </div>
   );

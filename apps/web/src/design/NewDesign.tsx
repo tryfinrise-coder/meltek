@@ -602,6 +602,22 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                   : []),
               ]} />
 
+              <Card
+                title="Ranked options"
+                actions={<CoreWidthRounding onPendingChange={setRoundingPending} />}
+                subtitle={wireCombination ? 'Each grade ranked by cost for your wire combination.' : 'Each grade ranked by cheapest gauge. Infeasible rows stay visible with their reason.'}
+              >
+                <OptionsTable
+                  referenceFormat
+                  options={options}
+                  selectedKey={selectedKey}
+                  onSelect={(o) => setSelectedKey(`${o.gradeCode}:${o.swg}`)}
+                  showAll={showAll || !best}
+                  onToggleShowAll={() => setShowAll((v) => !v)}
+                  hideWire={!!wireCombination}
+                />
+              </Card>
+
               <Card title="Selected design · key values" subtitle={`${selected.gradeLabel} · ${selected.wireCombinationLabel || `SWG ${selected.swg}`}`} actions={<CurrencyPicker />}><dl className="calculator-value-list">
                 <div><dt>Core width (calc)<Hint label="Core width (calc)">Exact core strip width calculated from the required cross-sectional area and the radial build <code>(OD − ID) / 2</code>.<br/><br/><strong>Formula:</strong> Area ÷ radial build.{example('width')}</Hint></dt><dd><AnimatedNumber value={selected.coreWidthMm} dp={2} suffix=" mm" /></dd></div>
                 <div><dt>Rounded core width<Hint label="Rounded core width">Core width rounded up to the nearest available slit width from your steel stock.<br/><br/>This is the width you actually order. The rounding step can be configured under Reference data → Slit step.{example('orderedWidth')}</Hint></dt><dd><AnimatedNumber value={selected.orderedWidthMm} dp={2} suffix=" mm" /></dd></div>
@@ -629,22 +645,6 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 result={selected} grade={grade} frequencyHz={reference.data?.settings.frequencyHz ?? 50}
                 onPendingChange={setTestDataPending}
               />}
-
-              <Card
-                title="Ranked options"
-                actions={<CoreWidthRounding onPendingChange={setRoundingPending} />}
-                subtitle={wireCombination ? 'Each grade ranked by cost for your wire combination.' : 'Each grade ranked by cheapest gauge. Infeasible rows stay visible with their reason.'}
-              >
-                <OptionsTable
-                  referenceFormat
-                  options={options}
-                  selectedKey={selectedKey}
-                  onSelect={(o) => setSelectedKey(`${o.gradeCode}:${o.swg}`)}
-                  showAll={showAll || !best}
-                  onToggleShowAll={() => setShowAll((v) => !v)}
-                  hideWire={!!wireCombination}
-                />
-              </Card>
 
               <div className="workflow-heading"><span>•</span><div><h2>Winding analysis</h2><p>Layer-by-layer mean turn length for {selected.gradeLabel} · {selected.wireCombinationLabel || `SWG ${selected.swg}`}</p></div></div>
               <WindingAnalysis

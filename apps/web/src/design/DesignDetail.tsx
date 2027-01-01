@@ -12,6 +12,7 @@ import { useDetail, useReference } from './useCalculator';
 import { useCurrentUser, usePermission } from '../auth/session';
 import { OptionsTable, type OptionRow } from './OptionsTable';
 import { DetailPanel, WarningStrip } from './DetailPanel';
+import { NanoCard } from './NanoCard';
 import {
   Badge, Button, Callout, Card, EmptyState, ProvisionalMark, Skeleton, StatTile,
 } from '../shared/primitives';
@@ -240,6 +241,7 @@ export function DesignDetail() {
       )}
 
       {detail && <WarningStrip warnings={detail.warnings} />}
+      {detail && chosen && <NanoCard result={detail} gradeLabel={chosen.gradeLabel} />}
 
       {options.length === 0 ? (
         <Card><EmptyState title="No options calculated yet">

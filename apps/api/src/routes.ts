@@ -8,7 +8,7 @@ import {
 import {
   approveSchema, calculateRequestSchema, createDesignSchema, customerUpdateSchema,
   dieUpsertSchema, gaugeUpsertSchema, gradeUpsertSchema, manufacturedResultSchema,
-  patchDesignSchema, ratesSchema, selectOptionSchema, slitWidthsSchema, fluxBandsSchema,
+  patchDesignSchema, processSettingsSchema, ratesSchema, selectOptionSchema, slitWidthsSchema, fluxBandsSchema,
 } from '@meltek/schema';
 import type {
   Customer, Design, DesignFilter, Store, StoredDesignInputs, StoredOption,
@@ -662,6 +662,7 @@ export function buildRouter(): Router {
     if (!row) return res.status(404).json({ error: `No process setting "${param(req, 'key')}".` });
     if (row.key === 'coreWidthRoundingTolerancePercent') z.number().finite().min(0).max(100).parse(value);
     if (row.key === 'minSaturationFactor') z.number().finite().min(1).max(20).parse(value);
+    if (row.key.startsWith('nano')) processSettingsSchema.shape[row.key as 'nanoTriggerRatio'].parse(value);
     await store.saveSetting(row.key, value, actorOf(req));
     await audit(store, 'process_setting', row.key, 'update', actorOf(req), row.value, value);
     return res.json({ settings: await store.getSettings(), settingRows: await store.getSettingRows() });

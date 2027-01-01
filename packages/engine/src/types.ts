@@ -1,4 +1,5 @@
 import type { EngineeringSpec, EngineeringReport } from './engineeringTypes.js';
+import type { NanoAdvice } from './nano.js';
 /**
  * @meltek/engine — types
  *
@@ -64,6 +65,17 @@ export interface ProcessSettings {
   coreInsulationMm: number; // 1
   /** Saturation voltage ÷ working voltage must reach this. Absent in older snapshots, which used 2.5. */
   minSaturationFactor?: number;
+  /** Nano / composite core. Absent in older snapshots, which then get no Nano proposal. */
+  /** Width : build-up above which a Nano or composite core is proposed. */
+  nanoTriggerRatio?: number; // 2
+  /** Flux the Nano / composite core is sized at, and the AT/cm Nano takes there (from its B-H curve). */
+  nanoWorkingFluxT?: number; // 0.4
+  nanoAtPerCm?: number; // 0.0094
+  /** Above this Nano share the core is made all Nano instead of composite. */
+  nanoFullAbovePercent?: number; // 40
+  /** Cover a casing adds on every side of the Nano core, mm. */
+  nanoCasingSsMm?: number; // 5
+  nanoCasingEpoxyMm?: number; // 3
 }
 
 /** Flux ceiling for a primary current range, both ends included. */
@@ -140,6 +152,7 @@ export interface ReferenceData {
 export type WarningCode =
   | 'FLUX_CEILING_APPLIED'
   | 'WIDTH_SHAPED'
+  | 'NANO_SUGGESTED'
   | 'H_BELOW_CURVE'
   | 'H_ABOVE_CURVE'
   | 'CLASS_NOT_PER_IS'
@@ -262,6 +275,8 @@ export interface SolveResult {
   copperCost: number;
   totalCost: number | null;
   provisional: true;
+  /** Present when the core is over the width : build-up limit: the Nano or composite core proposed instead. */
+  nano?: NanoAdvice;
   steps: CalcStep[];
   warnings: EngineWarning[];
 }

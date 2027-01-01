@@ -3,9 +3,14 @@ import { motion, useReducedMotion } from 'motion/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
-  HiOutlineArrowLeft, HiOutlineCalendar, HiOutlineChevronRight, HiOutlineChip, HiOutlineCollection, HiOutlineDocumentText,
-  HiOutlineExclamation, HiOutlineInformationCircle, HiOutlineRefresh, HiOutlineSave, HiOutlineSearch, HiOutlineTemplate,
+  HiOutlineArrowLeft, HiOutlineChevronRight, HiOutlineChip, HiOutlineCollection,
+  HiOutlineExclamation, HiOutlineInformationCircle, HiOutlineRefresh, HiOutlineSearch, HiOutlineTemplate,
 } from 'react-icons/hi';
+import type { IconType } from 'react-icons';
+import {
+  MdOutlineBusiness, MdOutlineCategory, MdOutlineDescription, MdOutlineEditCalendar, MdOutlineEvent, MdOutlineEventAvailable, MdOutlineFactCheck, MdOutlineFlag, MdOutlineInventory2,
+  MdOutlineLocalShipping, MdOutlinePlayCircle, MdOutlinePrecisionManufacturing, MdOutlineReceiptLong, MdOutlineRestartAlt, MdOutlineSave, MdOutlineShoppingCart, MdOutlineTag,
+} from 'react-icons/md';
 import { CPO_TYPE_LABEL, round } from '@meltek/schema';
 import { api } from '../shared/api';
 import { DateInput } from '../shared/DateInput';
@@ -183,8 +188,11 @@ export function CpoPlanPage() {
   const unit = item ? uomOf(item) || 'units' : 'units';
   const due = delivery ?? row.lastDelDate ?? '';
   const late = due && start && due < start ? 'Expected delivery is before the start date.' : due && end && due < end ? 'Expected delivery is before the end date.' : null;
-  const dateField = (label: string, value: string, set: (value: string) => void, min?: string) => (
-    <label className="ux-field"><span>{label}</span><DateInput value={value} min={min} onChange={set} /></label>
+  const dateField = (Icon: IconType, label: string, value: string, set: (value: string) => void, min?: string) => (
+    <label className="ux-field"><span><span className="plan-lab"><Icon aria-hidden="true" />{label}</span></span><DateInput value={value} min={min} onChange={set} /></label>
+  );
+  const fact = (Icon: IconType, tone: string, label: string, value: ReactNode, title?: string, wide?: boolean) => (
+    <li className={wide ? 'wide' : undefined}><span className="plan-ico" style={{ '--tone': tone } as React.CSSProperties}><Icon aria-hidden="true" /></span><small>{label}</small><b title={title}>{value}</b></li>
   );
   const uncovered = Math.max(0, round(row.pending - made - fromStock));
   const dirty = produce !== null || allocate !== '0' || start !== today() || Boolean(end || inspection || dispatch) || delivery !== null;
@@ -197,37 +205,38 @@ export function CpoPlanPage() {
         <Link to="/customer-order/pendency" className="ux-tool"><HiOutlineArrowLeft className="mr-1 inline h-4 w-4" aria-hidden="true" />Back</Link>
       </InvHero>
       <section className="cpo-detail-in plan-top">
-        <div className="cpo-panel plan-strip">
-          <span className="plan-strip-icon"><HiOutlineDocumentText aria-hidden="true" /></span>
-          <dl aria-label="Order line">
-            <div><dt>POR No.</dt><dd><OrderLink id={row.cpoId} code={row.code} />{row.roNo && ` / ${row.roNo}`}</dd></div>
-            <div><dt>PO/RC No.</dt><dd>{row.poNo}</dd></div>
-            <div className="wide"><dt>Customer</dt><dd title={text(customer?.data.name)}>{text(customer?.data.name) || '—'}</dd></div>
-            <div className="wide"><dt>Item</dt><dd title={nameOf(item)}>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</dd></div>
-            <div><dt>Last Del. Date</dt><dd>{day(row.lastDelDate)}</dd></div>
-            <div><dt>Order Qty</dt><dd>{fmt(row.schedule)} {unit}</dd></div>
-          </dl>
+        <div className="cpo-panel">
+          <header><span className="plan-ico"><MdOutlineDescription aria-hidden="true" /></span><h4>Order line</h4></header>
+          <ul className="plan-facts">
+            {fact(MdOutlineReceiptLong, '#e30613', 'POR No.', <><OrderLink id={row.cpoId} code={row.code} />{row.roNo && ` / ${row.roNo}`}</>)}
+            {fact(MdOutlineTag, '#4f46e5', 'PO/RC No.', row.poNo, row.poNo)}
+            {fact(MdOutlineBusiness, '#2563eb', 'Customer', text(customer?.data.name) || '—', text(customer?.data.name), true)}
+            {fact(MdOutlineCategory, '#7c3aed', 'Item', <>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</>, nameOf(item), true)}
+            {fact(MdOutlineEvent, '#b45309', 'Last Del. Date', day(row.lastDelDate))}
+            {fact(MdOutlineShoppingCart, '#15803d', 'Order Qty', `${fmt(row.schedule)} ${unit}`)}
+          </ul>
         </div>
         <div className="cpo-panel plan-form st-form">
-          <header><HiOutlineCalendar aria-hidden="true" /><h4>Plan</h4>
+          <header><span className="plan-ico"><MdOutlineEditCalendar aria-hidden="true" /></span><h4>Plan</h4>
             <span role="status">{(problem ?? late) && <span className="plan-hint" data-bad={problem ? true : undefined}><HiOutlineExclamation aria-hidden="true" />{problem ?? late}</span>}</span>
-            <span className="cpo-totals"><span>Pending <b className="num">{fmt(row.pending)}</b> {unit}</span><span>After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered</span></span></header>
+            <span className="cpo-totals"><span className="plan-chip">Pending <b className="num">{fmt(row.pending)}</b> {unit}</span>
+              <span className="plan-chip">After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered<i className="plan-meter" aria-hidden="true"><i style={{ width: `${row.schedule > 0 ? Math.min(100, ((row.schedule - uncovered) / row.schedule) * 100) : 0}%` }} /></i></span></span></header>
           <div className="plan-body">
-            <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
+            <label className="ux-field"><span><span className="plan-lab"><MdOutlinePrecisionManufacturing aria-hidden="true" />Production Qty</span><button type="button" onClick={() => setProduce(null)}>All pending</button></span>
               <span className="plan-unit"><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></span>
               <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && direct.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
-            <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
+            <label className="ux-field"><span><span className="plan-lab"><MdOutlineInventory2 aria-hidden="true" />Allocate from Stock</span>{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
               <span className="plan-unit"><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></span>
               <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
-            {dateField('Start', start, setStart)}
-            {dateField('End', end, setEnd, start || undefined)}
-            {dateField('Inspection', inspection, setInspection, start || undefined)}
-            {dateField('Dispatch', dispatch, setDispatch, start || undefined)}
-            <label className="ux-field"><span>Expected Delivery</span><DateInput value={due} onChange={setDelivery} /></label>
+            {dateField(MdOutlinePlayCircle, 'Start', start, setStart)}
+            {dateField(MdOutlineFlag, 'End', end, setEnd, start || undefined)}
+            {dateField(MdOutlineFactCheck, 'Inspection', inspection, setInspection, start || undefined)}
+            {dateField(MdOutlineLocalShipping, 'Dispatch', dispatch, setDispatch, start || undefined)}
+            {dateField(MdOutlineEventAvailable, 'Expected Delivery', due, setDelivery)}
             <div className="ux-field plan-actions"><span aria-hidden="true">&nbsp;</span>
               <div>
-                <button type="button" className="ux-tool" disabled={!dirty || save.isPending} title="Put the quantities and dates back as they were" onClick={reset}><HiOutlineRefresh aria-hidden="true" />Reset</button>
-                <button type="button" className="plan-go" disabled={Boolean(problem) || save.isPending} onClick={() => setAsking(true)}><HiOutlineSave aria-hidden="true" />{save.isPending ? 'Saving…' : 'Save plan'}</button>
+                <button type="button" className="ux-tool" disabled={!dirty || save.isPending} title="Put the quantities and dates back as they were" onClick={reset}><MdOutlineRestartAlt aria-hidden="true" />Reset</button>
+                <button type="button" className="plan-go" disabled={Boolean(problem) || save.isPending} onClick={() => setAsking(true)}><MdOutlineSave aria-hidden="true" />{save.isPending ? 'Saving…' : 'Save plan'}</button>
               </div></div>
           </div>
         </div>

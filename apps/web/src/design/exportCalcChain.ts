@@ -5,6 +5,7 @@ const SECTIONS: { title: string; keys: string[] }[] = [
   { title: 'GEOMETRY & INPUTS', keys: ['turns', 'allowance', 'coreId', 'coreOd', 'radialBuild'] },
   { title: 'ELECTRICAL CALCULATION', keys: ['burdenVoltage', 'atLoss', 'mml', 'h', 'bRaw', 'bUsed', 'area', 'width'] },
   { title: 'COSTING ESTIMATES', keys: ['orderedWidth', 'coreWeight', 'copperWeight', 'cost'] },
+  { title: 'NANO / COMPOSITE CORE', keys: ['nanoRatio', 'nanoShare', 'nanoArea', 'nanoSplit', 'nanoCasing'] },
 ];
 
 /** Plain-language meaning of each calculation step, shown beside the numbers. */

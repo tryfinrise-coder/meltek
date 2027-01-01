@@ -122,6 +122,10 @@ const SECTIONS: { title: string; keys: string[]; color: string; bg: string }[] =
     keys: ['orderedWidth', 'coreWeight', 'copperWeight', 'cost'],
     color: 'var(--chain-costing)',
     bg: 'var(--chain-costing-bg)' },
+  { title: 'Nano / Composite Core',
+    keys: ['nanoRatio', 'nanoShare', 'nanoArea', 'nanoSplit', 'nanoCasing'],
+    color: 'var(--chain-electrical)',
+    bg: 'var(--chain-electrical-bg)' },
 ];
 
 function Chain({ result, reduce }: { result: SolveResult; reduce: boolean }) {
@@ -301,7 +305,7 @@ export function WarningStrip({ warnings, collapsible = false }: { warnings: { co
       {unique.map((w) => (
         <Callout
           key={`${w.code}:${w.message}`}
-          tone={w.code === 'PROVISIONAL_OUTPUTS' ? 'provisional' : w.code === 'FLUX_CEILING_APPLIED' || w.code === 'WIDTH_SHAPED' ? 'info' : 'warn'}
+          tone={w.code === 'PROVISIONAL_OUTPUTS' ? 'provisional' : w.code === 'FLUX_CEILING_APPLIED' || w.code === 'WIDTH_SHAPED' || w.code === 'NANO_SUGGESTED' ? 'info' : 'warn'}
           title={
             <span className="flex items-center gap-2">
               {titleFor(w.code)}
@@ -330,6 +334,7 @@ function titleFor(code: string): string {
   switch (code) {
     case 'FLUX_CEILING_APPLIED': return 'Flux ceiling applied';
     case 'WIDTH_SHAPED': return 'Narrower width chosen for shape';
+    case 'NANO_SUGGESTED': return 'Go with a Nano core';
     case 'H_BELOW_CURVE':
     case 'H_ABOVE_CURVE': return 'Outside the characterised range';
     case 'CLASS_NOT_PER_IS': return 'In-house error budget';

@@ -3,6 +3,7 @@ import { roundToSlitWidth } from './slitWidth.js';
 export { roundToSlitWidth } from './slitWidth.js';
 import { interpolateB, type InterpolationResult } from './interpolate.js';
 import { solveEngineering } from './engineering.js';
+import { nanoAdvice } from './nano.js';
 import { computeWindingAllowance, fitLayers, type WindingResult } from './winding.js';
 import { positive, validateDesign } from './validate.js';
 import {
@@ -338,36 +339,42 @@ export function solve(
 
   /* Steps 8-12 - the convergence loop */
   const k = transformerConstant(settings.frequencyHz);
-  const denominator = k * N * bUsedT;
-  if (!(denominator > 0)) {
-    throw new EngineError('INVALID_INPUT', 'Flux density resolved to zero - the core area cannot be computed.');
-  }
+  // Sizes the core on the unrounded core ID and OD at a given flux; also used to size a Nano core at its own flux.
+  const idOdMm = geometry.coreOdMm - geometry.coreIdMm;
+  const buildCm = geometry.radialBuildCm;
+  const sizeAt = (fluxT: number) => {
+    const denominator = k * N * fluxT;
+    if (!(denominator > 0)) {
+      throw new EngineError('INVALID_INPUT', 'Flux density resolved to zero - the core area cannot be computed.');
+    }
 
-  const iterations: Iteration[] = [];
-  let V = burdenVoltage;
-  let areaCm2 = 0;
-  let widthCm = 0;
-  let lengthM = 0;
-  let resistanceOhm = 0;
-  let vDrop = 0;
-  let converged = false;
+    const iterations: Iteration[] = [];
+    let V = burdenVoltage;
+    let areaCm2 = 0;
+    let widthCm = 0;
+    let lengthM = 0;
+    let resistanceOhm = 0;
+    let vDrop = 0;
+    let converged = false;
 
-  for (let pass = 1; pass <= settings.maxIterations; pass++) {
-    areaCm2 = V / denominator;
-    widthCm = areaCm2 / geometry.radialBuildCm;
-    const perTurnMm =
-      ((geometry.coreOdMm - geometry.coreIdMm) + 2 * widthCm * 10) * settings.lengthFactor;
-    lengthM = (perTurnMm * N + settings.leadWireMm) / 1000;
-    resistanceOhm = lengthM * gauge.ohmPerM20c;
-    vDrop = inputs.secondaryCurrent * resistanceOhm;
-    const vNext = burdenVoltage + vDrop;
-    const delta = Math.abs(vNext - V);
+    for (let pass = 1; pass <= settings.maxIterations; pass++) {
+      areaCm2 = V / denominator;
+      widthCm = areaCm2 / buildCm;
+      const perTurnMm = (idOdMm + 2 * widthCm * 10) * settings.lengthFactor;
+      lengthM = (perTurnMm * N + settings.leadWireMm) / 1000;
+      resistanceOhm = lengthM * gauge.ohmPerM20c;
+      vDrop = inputs.secondaryCurrent * resistanceOhm;
+      const vNext = burdenVoltage + vDrop;
+      const delta = Math.abs(vNext - V);
 
-    iterations.push({ pass, areaCm2, widthCm, perTurnMm, lengthM, resistanceOhm, vDrop, vIn: V, vNext, delta });
+      iterations.push({ pass, areaCm2, widthCm, perTurnMm, lengthM, resistanceOhm, vDrop, vIn: V, vNext, delta });
 
-    if (delta < settings.convergenceTolerance) { converged = true; V = vNext; break; }
-    V = vNext;
-  }
+      if (delta < settings.convergenceTolerance) { converged = true; V = vNext; break; }
+      V = vNext;
+    }
+    return { denominator, iterations, V, areaCm2, widthCm, lengthM, resistanceOhm, vDrop, converged };
+  };
+  const { denominator, iterations, V, areaCm2, widthCm, lengthM, resistanceOhm, vDrop, converged } = sizeAt(bUsedT);
 
   if (!converged) {
     warnings.push({
@@ -418,6 +425,19 @@ export function solve(
   geometry.radialBuildMm = newRadialBuildMm;
   geometry.radialBuildCm = newRadialBuildCm;
   geometry.mmlCm = (Math.PI * ((geometry.coreIdMm + geometry.coreOdMm) / 2)) / 10;
+
+  // Too wide for its build-up: propose a Nano or composite core on the same unrounded core ID and OD.
+  const nano = nanoAdvice({
+    widthMm: orderedWidthMm, radialBuildMm: newRadialBuildMm, allowedAtPerCm: h, coreIdMm: geometry.coreIdMm, coreOdMm: origOdMm,
+    areaCm2At: fluxT => sizeAt(fluxT).areaCm2,
+  }, settings);
+  if (nano) {
+    warnings.push({
+      code: 'NANO_SUGGESTED',
+      message: `Width : build-up is ${f(nano.ratio, 2)} : 1, above the ${nano.limitRatio} : 1 limit, so go with ${nano.kind === 'nano' ? 'a 100% Nano core' : `a composite core: ${f(nano.percent, 1)}% Nano and ${f(100 - nano.percent, 1)}% CRGO`}. Nano share = ${nano.nanoAtPerCm} × 100 ÷ ${f(nano.allowedAtPerCm, 4)} AT/cm = ${f(nano.percent, 1)}%${nano.kind === 'nano' ? `, above the ${nano.fullAbovePercent}% cut-off` : ''}. Sized at ${nano.fluxT} T the core needs ${f(nano.totalAreaCm2, 3)} cm²${nano.kind === 'nano' ? '' : ` (Nano ${f(nano.nanoAreaCm2, 3)} cm², CRGO ${f(nano.crgoAreaCm2, 3)} cm²)`}, ${f(nano.totalWidthMm, 1)} mm wide on the same core ID and OD against ${f(coreWidthMm, 1)} mm for ${grade.label}.${nano.totalWidthMm >= coreWidthMm ? ` That is not narrower: ${grade.label} already works at ${f(bUsedT, 2)} T here, above Nano's ${nano.fluxT} T.` : ''} Weight and cost below are still for the CRGO core.`,
+      ref: 'Core material',
+    });
+  }
 
   // Cost the winding actually ordered, while retaining converged intermediates.
   const orderedWireLengthM = (((geometry.coreOdMm - geometry.coreIdMm + 2 * orderedWidthMm) * settings.lengthFactor * N) + settings.leadWireMm) / 1000;
@@ -488,6 +508,7 @@ export function solve(
     copperCost,
     totalCost,
     provisional: true,
+    ...(nano ? { nano } : {}),
     steps: [],
     warnings,
   };
@@ -582,5 +603,28 @@ function buildSteps(
         ? `no rate on record for ${grade.label}`
         : `${f(r.coreWeightKg, 4)} x ${grade.ratePerKg} + ${f(r.copperWeightKg, 4)} x ${ref.copperRatePerKg}`,
       value: r.totalCost ?? '-', unit: 'INR', provisional: true },
+    ...(r.nano ? nanoSteps(r.nano, i.burdenVA / i.secondaryCurrent, k, g.turns) : []),
+  ];
+}
+
+/** The Nano / composite proposal, worked step by step. */
+function nanoSteps(n: NonNullable<SolveResult['nano']>, burdenVoltage: number, k: number, turns: number): CalcStep[] {
+  const all = n.kind === 'nano';
+  return [
+    { step: 18, key: 'nanoRatio', label: 'Width : build-up', formula: `rounded core width / radial build; above ${n.limitRatio} : 1 a Nano core is proposed`,
+      substituted: `${f(n.ratio, 2)} : 1 > ${n.limitRatio} : 1`, value: n.ratio, unit: ': 1', provisional: true },
+    { step: 19, key: 'nanoShare', label: 'Nano share', formula: 'Nano AT/cm at its working flux x 100 / allowed AT/cm',
+      substituted: `${n.nanoAtPerCm} x 100 / ${f(n.allowedAtPerCm, 4)}`, value: n.percent, unit: '%', provisional: true,
+      note: all ? `Above the ${n.fullAbovePercent}% cut-off, so the core is 100% Nano.` : `At or below the ${n.fullAbovePercent}% cut-off, so the core is composite: ${f(n.percent, 1)}% Nano and ${f(100 - n.percent, 1)}% CRGO.` },
+    { step: 20, key: 'nanoArea', label: `Total core area at ${n.fluxT} T`, formula: 'A = V / (4.44 x f x 1e-4 x N x B)',
+      substituted: `V / (${f(k, 5)} x ${turns} x ${n.fluxT})`, value: n.totalAreaCm2, unit: 'cm2', provisional: true,
+      note: `V is the burden voltage ${f(burdenVoltage, 4)} V plus the winding drop, settled the same way as the CRGO core. On the same core ID and OD this is ${f(n.totalWidthMm, 1)} mm wide.` },
+    { step: 21, key: 'nanoSplit', label: all ? 'Nano core' : 'Nano part / CRGO part', formula: all ? 'the whole area is Nano' : 'Nano = share x total area; CRGO = the rest',
+      substituted: all ? `${f(n.nanoAreaCm2, 4)} cm2, ${f(n.nanoWidthMm, 1)} mm wide` : `Nano ${f(n.nanoAreaCm2, 4)} cm2 (${f(n.nanoWidthMm, 1)} mm) + CRGO ${f(n.crgoAreaCm2, 4)} cm2 (${f(n.crgoWidthMm, 1)} mm)`,
+      value: n.nanoWidthMm, unit: 'mm Nano', provisional: true,
+      note: 'Widths are as calculated, not rounded to a stocked size. The Nano part must not be less than its share.' },
+    ...(n.casing.length ? [{ step: 22, key: 'nanoCasing', label: 'Nano core in its casing', formula: 'casing cover added on every side',
+      substituted: n.casing.map(c => `${c.label} (${c.coverMm} mm): ID ${f(c.idMm, 1)} x OD ${f(c.odMm, 1)} x W ${f(c.widthMm, 1)} mm`).join('; '),
+      value: n.casing[0]!.widthMm, unit: 'mm wide', provisional: true }] : []),
   ];
 }

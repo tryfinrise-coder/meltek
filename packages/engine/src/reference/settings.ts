@@ -27,6 +27,12 @@ export const DEFAULT_SETTINGS: ProcessSettings = {
   windingPackingFactor: 0.95,
   coreInsulationMm: 1,
   minSaturationFactor: 3,
+  nanoTriggerRatio: 2,
+  nanoWorkingFluxT: 0.4,
+  nanoAtPerCm: 0.0094,
+  nanoFullAbovePercent: 40,
+  nanoCasingSsMm: 5,
+  nanoCasingEpoxyMm: 3,
 };
 
 export interface SettingMeta {
@@ -82,4 +88,16 @@ export const SETTING_META: readonly SettingMeta[] = [
     sourceNote: 'How tightly the wire packs in each layer — 1.0 is perfect packing, 0.9 allows 10% extra space for crossover and irregularity.' },
   { key: 'coreInsulationMm', unit: 'mm', label: 'Core insulation (blister cap)', isConfirmed: true,
     sourceNote: 'Insulation between the secondary winding and the steel core. A diameter quantity — 1 mm means 0.5 mm radial thickness each side.' },
+  { key: 'nanoTriggerRatio', unit: ': 1', label: 'Nano: width : build-up limit', isConfirmed: false,
+    sourceNote: 'When the rounded core width is more than this many times the radial build, the calculator proposes a Nano or composite (Nano + CRGO) core and works out the Nano share. 2 matches the 2 : 1 shape target; confirm the figure your works uses.' },
+  { key: 'nanoWorkingFluxT', unit: 'T', label: 'Nano: working flux', isConfirmed: true,
+    sourceNote: 'Flux density the Nano or composite core is sized at. Nano saturates above 0.9 to 1 T, so it normally works between 0.3 and 0.5 T.' },
+  { key: 'nanoAtPerCm', unit: 'AT/cm', label: 'Nano: AT/cm at working flux', isConfirmed: true,
+    sourceNote: 'From the Nano B-H curve: 0.0083 at 0.3 T, 0.0094 at 0.4 T, 0.0105 at 0.5 T. Change it together with the working flux. Nano share % = this × 100 ÷ allowed AT/cm.' },
+  { key: 'nanoFullAbovePercent', unit: '%', label: 'Nano: all-Nano cut-off', isConfirmed: true,
+    sourceNote: 'When the Nano share works out above this, the core is made 100% Nano. At or below it the core is composite: that share Nano and the rest CRGO.' },
+  { key: 'nanoCasingSsMm', unit: 'mm', label: 'Nano: SS casing cover', isConfirmed: true,
+    sourceNote: 'An SS casing covers the Nano core by this much on every side. Used for the cased core dimensions.' },
+  { key: 'nanoCasingEpoxyMm', unit: 'mm', label: 'Nano: epoxy / PVC casing cover', isConfirmed: false,
+    sourceNote: 'An epoxy or PVC casing covers the Nano core by 2 to 3 mm on every side. Used for the cased core dimensions.' },
 ];

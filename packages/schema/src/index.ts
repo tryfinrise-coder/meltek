@@ -61,6 +61,12 @@ export const processSettingsSchema = z.object({
   coreWidthRoundingTolerancePercent: z.number().finite().min(0).max(100).optional(),
   plusFiveAbove400A: z.boolean(),
   minSaturationFactor: z.number().min(1).max(20).optional(),
+  nanoTriggerRatio: z.number().positive().max(100).optional(),
+  nanoWorkingFluxT: z.number().positive().max(2).optional(),
+  nanoAtPerCm: z.number().positive().max(10).optional(),
+  nanoFullAbovePercent: z.number().min(0).max(100).optional(),
+  nanoCasingSsMm: z.number().min(0).max(50).optional(),
+  nanoCasingEpoxyMm: z.number().min(0).max(50).optional(),
 });
 
 export const calculateRequestSchema = z.object({

@@ -5,20 +5,17 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  HiChevronDoubleLeft, HiChevronRight, HiLogout, HiOutlineCog, HiOutlineUser, HiMenu, HiOutlineBell, HiOutlineMoon, HiOutlineSun,
-  HiOutlineCollection, HiOutlineDatabase, HiOutlineHome, HiOutlinePlusCircle, HiOutlineUsers, HiOutlineViewGrid,
-  HiX, HiCheck, HiChevronDown, HiOutlineOfficeBuilding, HiOutlineArchive,
-  HiOutlineTruck, HiOutlineBadgeCheck, HiOutlineTrendingUp, HiOutlineClipboardList,
-  HiOutlineChip, HiOutlineLogout, HiOutlineDocumentText, HiOutlineUserGroup,
-  HiOutlineCalculator, HiOutlineClipboardCheck, HiOutlineDocumentDuplicate, HiOutlineChartBar,
-  HiOutlineShoppingCart, HiOutlineDocumentReport, HiOutlineDocumentAdd,
+  HiCheck, HiChevronDown, HiChevronRight, HiLogout, HiMenu, HiOutlineArchive, HiOutlineBell,
+  HiOutlineChip, HiOutlineCog, HiOutlineCollection, HiOutlineDatabase, HiOutlineDocumentReport, HiOutlineHome, HiOutlineMoon,
+  HiOutlineOfficeBuilding, HiOutlineSearch, HiOutlineShoppingCart, HiOutlineSun, HiOutlineUser, HiOutlineViewList, HiX,
 } from 'react-icons/hi';
+import { TbLayoutSidebar } from 'react-icons/tb';
 import { useQueryClient } from '@tanstack/react-query';
 import { setCompany, useCompany } from './company';
 import { useCompanies } from './useCompanies';
 import { Avatar } from './Avatar';
 import type { IconType } from 'react-icons';
-import { MASTER_ICON } from '../master/icons';
+import { IS_MAC, modKey } from '../master/shortcuts';
 import { CalculatorStatusContext, type CalculatorStatus } from './CalculatorStatus';
 import { MASTERS, ROLE_LABEL, isMasterKind, masterPermission, type MasterKind, type Permission } from '@meltek/schema';
 
@@ -39,23 +36,23 @@ function initialsOf(name: string): string {
 }
 
 interface NavItem {
-  to: string; label: string; icon: IconType;
+  to: string; label: string;
   params?: Record<string, string>; search?: Record<string, string>;
   match: (path: string, tab: unknown) => boolean;
   /** Hidden from accounts without it. */
   permission?: Permission;
 }
 const masterItem = (kind: MasterKind, label: string): NavItem =>
-  ({ to: '/master/$kind', params: { kind }, label, icon: MASTER_ICON[kind], match: p => p === `/master/${kind}`, permission: masterPermission(kind, 'view') });
+  ({ to: '/master/$kind', params: { kind }, label, match: p => p === `/master/${kind}`, permission: masterPermission(kind, 'view') });
 
 /** Master sits on top; the design calculator's own pages are grouped below it. */
-const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
-  { title: 'Dashboard', icon: HiOutlineHome, items: [
-    { to: '/dashboard', label: 'MMS Dashboard', icon: HiOutlineHome, match: p => p === '/dashboard' },
+const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[]; /** One page, shown by itself without a heading. */ single?: true }[] = [
+  { title: 'Dashboard', icon: HiOutlineHome, single: true, items: [
+    { to: '/dashboard', label: 'MMS Dashboard', match: p => p === '/dashboard' },
   ] },
   { title: 'Master', icon: HiOutlineDatabase, items: [
-    { to: '/master', label: 'Overview', icon: HiOutlineViewGrid, match: p => p === '/master' },
-    { to: '/users', label: 'Users', icon: HiOutlineUsers, match: p => p === '/users', permission: 'users.manage' },
+    { to: '/master', label: 'Overview', match: p => p === '/master' },
+    { to: '/users', label: 'Users', match: p => p === '/users', permission: 'users.manage' },
     masterItem('rm', 'RM Master'),
     masterItem('uom', 'UOM Master'),
     masterItem('sfg', 'SFG Master'),
@@ -66,40 +63,40 @@ const NAV_GROUPS: { title: string; icon: IconType; items: NavItem[] }[] = [
     masterItem('vertical', 'Vertical Master'),
   ] },
   { title: 'Inventory', icon: HiOutlineArchive, items: [
-    { to: '/inventory/stock', label: 'Stock Register', icon: HiOutlineArchive, match: p => p === '/inventory/stock', permission: 'stock.view' },
-    { to: '/inventory/recon', label: 'Stock Recon.', icon: HiOutlineClipboardCheck, match: p => p === '/inventory/recon' || p === '/inventory/returns', permission: 'stock.view' },
-    { to: '/inventory/inward', label: 'Material Inward', icon: HiOutlineTruck, match: p => p === '/inventory/inward', permission: 'inward.view' },
-    { to: '/inventory/issue', label: 'Material Issue', icon: HiOutlineLogout, match: p => p === '/inventory/issue', permission: 'production.view' },
-    { to: '/inventory/issued', label: 'Mat. Issued History', icon: HiOutlineDocumentText, match: p => p === '/inventory/issued', permission: 'production.view' },
-    { to: '/inventory/iqc', label: 'IQC', icon: HiOutlineBadgeCheck, match: p => p === '/inventory/iqc', permission: 'inward.view' },
-    { to: '/inventory/jobwork', label: 'Job Work Stock', icon: HiOutlineUserGroup, match: p => p === '/inventory/jobwork', permission: 'production.view' },
-    { to: '/inventory/excess', label: 'Vendor Excess', icon: HiOutlineTrendingUp, match: p => p === '/inventory/excess', permission: 'inward.view' },
-    { to: '/inventory/indent', label: 'Consumable Indent', icon: HiOutlineClipboardList, match: p => p === '/inventory/indent', permission: 'indent.view' },
+    { to: '/inventory/stock', label: 'Stock Register', match: p => p === '/inventory/stock', permission: 'stock.view' },
+    { to: '/inventory/recon', label: 'Stock Recon.', match: p => p === '/inventory/recon' || p === '/inventory/returns', permission: 'stock.view' },
+    { to: '/inventory/inward', label: 'Material Inward', match: p => p === '/inventory/inward', permission: 'inward.view' },
+    { to: '/inventory/issue', label: 'Material Issue', match: p => p === '/inventory/issue', permission: 'production.view' },
+    { to: '/inventory/issued', label: 'Mat. Issued History', match: p => p === '/inventory/issued', permission: 'production.view' },
+    { to: '/inventory/iqc', label: 'IQC', match: p => p === '/inventory/iqc', permission: 'inward.view' },
+    { to: '/inventory/jobwork', label: 'Job Work Stock', match: p => p === '/inventory/jobwork', permission: 'production.view' },
+    { to: '/inventory/excess', label: 'Vendor Excess', match: p => p === '/inventory/excess', permission: 'inward.view' },
+    { to: '/inventory/indent', label: 'Consumable Indent', match: p => p === '/inventory/indent', permission: 'indent.view' },
   ] },
   { title: 'Customer Order', icon: HiOutlineDocumentReport, items: [
-    { to: '/customer-order', label: 'CPO Registration', icon: HiOutlineDocumentAdd, match: p => p === '/customer-order' || p === '/customer-order/order', permission: 'cpo.view' },
-    { to: '/customer-order/pendency', label: 'CPO Pendency', icon: HiOutlineClipboardList, match: p => p === '/customer-order/pendency', permission: 'cpo.view' },
-    { to: '/customer-order/production', label: 'Production List', icon: HiOutlineChip, match: p => p.startsWith('/customer-order/production'), permission: 'production.view' },
-    { to: '/customer-order/dispatch', label: 'Dispatch Order', icon: HiOutlineTruck, match: p => p === '/customer-order/dispatch', permission: 'cpo.view' },
+    { to: '/customer-order', label: 'CPO Registration', match: p => p === '/customer-order' || p === '/customer-order/order', permission: 'cpo.view' },
+    { to: '/customer-order/pendency', label: 'CPO Pendency', match: p => p === '/customer-order/pendency' || p === '/customer-order/plan', permission: 'cpo.view' },
+    { to: '/customer-order/production', label: 'Production List', match: p => p.startsWith('/customer-order/production'), permission: 'production.view' },
+    { to: '/customer-order/dispatch', label: 'Dispatch Order', match: p => p === '/customer-order/dispatch', permission: 'cpo.view' },
   ] },
   { title: 'Purchase', icon: HiOutlineShoppingCart, items: [
-    { to: '/purchase/compilation', label: 'Compilation', icon: HiOutlineCalculator, match: p => p === '/purchase/compilation', permission: 'purchase.view' },
-    { to: '/purchase/draft', label: 'Draft PO', icon: HiOutlineClipboardCheck, match: p => p === '/purchase/draft', permission: 'purchase.view' },
-    { to: '/purchase/orders', label: 'PO management', icon: HiOutlineDocumentDuplicate, match: p => p === '/purchase/orders', permission: 'purchase.view' },
-    { to: '/purchase/pendency', label: 'PO pendency', icon: HiOutlineChartBar, match: p => p === '/purchase/pendency', permission: 'purchase.view' },
+    { to: '/purchase/compilation', label: 'Compilation', match: p => p === '/purchase/compilation', permission: 'purchase.view' },
+    { to: '/purchase/draft', label: 'Draft PO', match: p => p === '/purchase/draft', permission: 'purchase.view' },
+    { to: '/purchase/orders', label: 'PO management', match: p => p === '/purchase/orders', permission: 'purchase.view' },
+    { to: '/purchase/pendency', label: 'PO pendency', match: p => p === '/purchase/pendency', permission: 'purchase.view' },
   ] },
   { title: 'Production', icon: HiOutlineChip, items: [
-    { to: '/production/job-order', label: 'Job Order', icon: HiOutlineDocumentAdd, match: p => p === '/production/job-order', permission: 'production.view' },
-    { to: '/production/job-register', label: 'Job Work Register', icon: HiOutlineClipboardList, match: p => p === '/production/job-register', permission: 'production.view' },
-    { to: '/production/job-receipt', label: 'Job Work Mat. Receipt', icon: HiOutlineTruck, match: p => p === '/production/job-receipt', permission: 'production.view' },
-    { to: '/production/inward', label: 'Production Inward', icon: HiOutlineClipboardCheck, match: p => p === '/production/inward', permission: 'production.view' },
-    { to: '/production/plans', label: 'Production plans', icon: HiOutlineChip, match: p => p === '/production/plans', permission: 'production.view' },
+    { to: '/production/job-order', label: 'Job Order', match: p => p === '/production/job-order', permission: 'production.view' },
+    { to: '/production/job-register', label: 'Job Work Register', match: p => p === '/production/job-register', permission: 'production.view' },
+    { to: '/production/job-receipt', label: 'Job Work Mat. Receipt', match: p => p === '/production/job-receipt', permission: 'production.view' },
+    { to: '/production/inward', label: 'Production Inward', match: p => p === '/production/inward', permission: 'production.view' },
+    { to: '/production/plans', label: 'Production plans', match: p => p === '/production/plans', permission: 'production.view' },
   ] },
   { title: 'Designs', icon: HiOutlineCollection, items: [
-    { to: '/design', label: 'Design home', icon: HiOutlineHome, match: p => p === '/design', permission: 'designs.view' },
-    { to: '/design/new', label: 'New design', icon: HiOutlinePlusCircle, match: p => p === '/design/new', permission: 'designs.create' },
-    { to: '/register', label: 'Designs', icon: HiOutlineCollection, match: p => p.startsWith('/register') || p.startsWith('/designs'), permission: 'designs.view' },
-    { to: '/admin', label: 'Reference data', icon: HiOutlineDatabase, match: p => p.startsWith('/admin'), permission: 'reference.view' },
+    { to: '/design', label: 'Design home', match: p => p === '/design', permission: 'designs.view' },
+    { to: '/design/new', label: 'New design', match: p => p === '/design/new', permission: 'designs.create' },
+    { to: '/register', label: 'Designs', match: p => p.startsWith('/register') || p.startsWith('/designs'), permission: 'designs.view' },
+    { to: '/admin', label: 'Reference data', match: p => p.startsWith('/admin'), permission: 'reference.view' },
   ] },
 ];
 
@@ -164,16 +161,44 @@ export function Shell({ children }: { children: ReactNode }) {
   const [hovering, setHovering] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // The one menu group the user opened (all start folded), remembered on this device. Opening one folds the others.
+  // The menu groups the user opened (all start folded), remembered on this device.
   const [unfolded, setUnfolded] = useState<string[]>(() => {
-    try { return (JSON.parse(localStorage.getItem('meltek-nav-open') ?? '[]') as string[]).slice(-1); } catch { return []; }
+    try { return (JSON.parse(localStorage.getItem('meltek-nav-open') ?? '[]') as string[]); } catch { return []; }
   });
   const toggleGroup = (title: string) => setUnfolded(previous => {
-    const next = previous.includes(title) ? [] : [title];
+    const next = previous.includes(title) ? previous.filter(entry => entry !== title) : [...previous, title];
     try { localStorage.setItem('meltek-nav-open', JSON.stringify(next)); } catch { /* private mode */ }
     return next;
   });
+  // The group of the page on screen opens by itself.
+  useEffect(() => {
+    const group = NAV_GROUPS.find(entry => !entry.single && entry.items.some(item => item.match(path, undefined)));
+    if (group) setUnfolded(previous => (previous.includes(group.title) ? previous : [...previous, group.title]));
+  }, [path]);
   const sidebarRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = NAV_GROUPS.map(group => ({ ...group, items: group.items.filter(item => (!item.permission || permissions.includes(item.permission))
+    && words.every(word => `${group.title} ${item.label}`.toLowerCase().includes(word))) })).filter(group => group.items.length > 0);
+  // Ctrl+B goes to the menu search; focusing it also opens the folded sidebar.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!modKey(event) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'b') return;
+      event.preventDefault();
+      if (isDrawer) setDrawerOpen(true);
+      // After the drawer has opened: a closed one takes no focus.
+      setTimeout(() => searchRef.current?.focus(), 60);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isDrawer]);
+  /** A page was chosen from the search: clear it and go on in the page. */
+  const leaveSearch = () => {
+    if (!query) return;
+    setQuery(''); setKeyboardFocus(false);
+    document.getElementById('workspace-content')?.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     if (!isDrawer || !drawerOpen) return;
@@ -238,7 +263,7 @@ export function Shell({ children }: { children: ReactNode }) {
         inert={isDrawer && !drawerOpen}
         onFocusCapture={e => { if (!isDrawer && e.target.matches(':focus-visible')) setKeyboardFocus(true); }}
         onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setKeyboardFocus(false); }}
-        onKeyDown={e => { if (e.key === 'Escape') { setDrawerOpen(false); setHovering(false); setKeyboardFocus(false); } }}
+        onKeyDown={e => { if (e.key === 'Escape') { setQuery(''); setDrawerOpen(false); setHovering(false); setKeyboardFocus(false); } }}
         onMouseEnter={() => !isDrawer && autoCollapsed && setHovering(true)}
         onMouseLeave={() => setHovering(false)}
         initial={false}
@@ -248,103 +273,94 @@ export function Shell({ children }: { children: ReactNode }) {
         }}
         transition={reduce ? { duration: 0 } : { duration: duration.base, ease: ease.out }}
       >
-        <div className="flex h-[56px] shrink-0 items-center justify-between gap-2 px-3">
-          <Link to="/" className="flex items-center gap-2.5 overflow-hidden">
-            <img src="/meltek-logo.png" alt="" width={34} height={34} className="h-[34px] w-[34px] shrink-0 rounded-[9px]" />
-            {expanded && (
-              <span className="flex flex-col leading-tight">
-                <span className="text-[13px] font-semibold tracking-wide" style={{ color: 'var(--sidebar-text)' }}>MELTEK</span>
-                <span className="text-[10px]" style={{ color: 'var(--sidebar-text-2)' }}>CT design calculator</span>
-              </span>
-            )}
+        <div className="sb-top">
+          <Link to="/" className="sb-brand">
+            <img src="/meltek-logo.png" alt="" width={30} height={30} />
+            {expanded ? <b>MELTEK</b> : <span className="sr-only">Meltek home</span>}
           </Link>
           {expanded && (
             <button
               type="button"
+              className="sb-pin"
               onClick={() => (isDrawer ? setDrawerOpen(false) : togglePin())}
-              className="rounded-[6px] p-1 transition-colors hover:bg-white/10"
-              style={{ color: 'var(--sidebar-text-2)' }}
-              aria-label={isDrawer ? 'Close menu' : pinned ? 'Use hover to expand sidebar' : 'Keep the sidebar open'}
+              aria-pressed={isDrawer ? undefined : pinned}
+              aria-label={isDrawer ? 'Close menu' : 'Keep the sidebar open'}
+              title={isDrawer ? undefined : pinned ? 'Fold the sidebar when not in use' : 'Keep the sidebar open'}
             >
-              {isDrawer ? <HiX className="h-4 w-4" /> : <HiChevronDoubleLeft className="h-4 w-4" />}
+              {isDrawer ? <HiX aria-hidden="true" /> : <TbLayoutSidebar aria-hidden="true" />}
             </button>
           )}
         </div>
 
+        <label className="sb-search" title={expanded ? undefined : 'Search the menu'}>
+          <HiOutlineSearch aria-hidden="true" />
+          <input ref={searchRef} type="text" placeholder="Search…" aria-label="Search the menu" aria-keyshortcuts={IS_MAC ? 'Meta+B' : 'Control+B'} autoComplete="off" value={query}
+            onChange={event => setQuery(event.target.value)}
+            onKeyDown={event => {
+              // Enter opens the first page found.
+              if (event.key === 'Enter' && words.length) sidebarRef.current?.querySelector<HTMLElement>('.rail-scroll .sb-link')?.click();
+            }} />
+          <kbd aria-hidden="true">{IS_MAC ? '⌘' : 'Ctrl'} B</kbd>
+        </label>
+
         <div className="rail-scroll min-h-0 flex-1 overflow-y-auto px-2">
-          <nav className="flex flex-col gap-0.5" aria-label="Main navigation">
-            {NAV_GROUPS.map(group => ({ ...group, items: group.items.filter(item => !item.permission || permissions.includes(item.permission)) }))
-              .filter(group => group.items.length > 0).map(group => {
-              const open = !expanded || unfolded.includes(group.title);
+          <nav aria-label="Main navigation">
+            {groups.map(group => {
+              const open = expanded && (words.length > 0 || unfolded.includes(group.title));
               const holdsCurrent = group.items.some(item => item.match(path, tab));
+              const listId = `menu-${group.title.toLowerCase().replace(/\W+/g, '-')}`;
+              const link = (item: NavItem, icon?: ReactNode) => {
+                const active = item.match(path, tab);
+                return (
+                  <Link
+                    to={item.to}
+                    {...(item.params ? { params: item.params } : {})}
+                    {...(item.search ? { search: item.search } : {})}
+                    className={icon ? 'sb-link sb-single' : 'sb-link'}
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
+                    activeOptions={{ exact: true, includeSearch: false }} // else /customer-order is also marked current on its sub-pages
+                    onClick={leaveSearch}
+                  >
+                    {icon}{expanded && <span>{item.label}</span>}
+                  </Link>
+                );
+              };
+              if (group.single) return <div key={group.title}>{link(group.items[0]!, <group.icon aria-hidden="true" />)}</div>;
               return (
-              <div key={group.title} className="flex flex-col gap-0.5">
-                {expanded
-                  ? (
-                    <button type="button" className="nav-group-head" data-current={holdsCurrent || undefined} aria-expanded={open} onClick={() => toggleGroup(group.title)}>
-                      <b className="nav-group-icon"><group.icon aria-hidden="true" /></b>
-                      <span>{group.title}</span>
-                      {!open && holdsCurrent && <i className="nav-group-dot" aria-label="Current page is in here" />}
-                      {!open && <em className="nav-group-count">{group.items.length}</em>}
-                      <HiChevronDown className="nav-group-chev" aria-hidden="true" />
-                    </button>
-                  )
-                  : <div className="mx-2 my-2" style={{ borderTop: '1px solid var(--sidebar-line)' }} aria-hidden="true" />}
-                {open && group.items.map(item => {
-                  const active = item.match(path, tab);
-                  const inner = (
-                    <Link
-                      key={item.label}
-                      to={item.to}
-                      {...(item.params ? { params: item.params } : {})}
-                      {...(item.search ? { search: item.search } : {})}
-                      aria-label={item.label}
-                      className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors"
-                      style={{
-                        background: active ? 'var(--sidebar-active)' : undefined,
-                        color: active ? '#fff' : 'var(--sidebar-text)',
-                      }}
-                      aria-current={active ? 'page' : undefined}
-                      data-nav-current={active ? '' : undefined}
-                    >
-                      <item.icon className={`h-[18px] w-[18px] flex-none ${expanded ? '' : 'mx-auto'}`} aria-hidden="true" />
-                      {expanded && <span>{item.label}</span>}
-                    </Link>
-                  );
-                  return expanded ? inner : <Tooltip key={item.label} content={item.label} placement="right">{inner}</Tooltip>;
-                })}
-              </div>
+                <div key={group.title}>
+                  <button type="button" className="sb-head" data-current={holdsCurrent || undefined} aria-label={group.title} aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => toggleGroup(group.title)}>
+                    <group.icon aria-hidden="true" />
+                    {expanded && <><span>{group.title}</span><HiChevronDown className="sb-chev" aria-hidden="true" /></>}
+                  </button>
+                  <AnimatePresence initial={false}>
+                    {open && (
+                      <motion.ul id={listId} className="sb-list" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+                        transition={reduce ? { duration: 0 } : { duration: duration.base, ease: ease.out }}>
+                        {group.items.map(item => <li key={item.label}>{link(item)}</li>)}
+                      </motion.ul>
+                    )}
+                  </AnimatePresence>
+                </div>
               );
             })}
+            {expanded && words.length > 0 && groups.length === 0 && <p className="sb-none" role="status">No page matches “{query.trim()}”.</p>}
           </nav>
 
-          {isCalculatorRoute && (
-            <>
-              {expanded && <div className="mb-1 mt-5 px-2 text-[10px] font-medium uppercase tracking-[0.12em]" style={{ color: 'var(--sidebar-text-2)' }}>On this page</div>}
-              {!expanded && <div className="my-3 mx-2" style={{ borderTop: '1px solid var(--sidebar-line)' }} />}
-              <nav className="flex flex-col gap-0.5" aria-label="Page sections">
+          {isCalculatorRoute && words.length === 0 && (
+            <nav aria-label="Page sections">
+              <div className="sb-head"><HiOutlineViewList aria-hidden="true" />{expanded && <span>On this page</span>}</div>
+              {expanded && <ul className="sb-list">
                 {[
-                  ['calculator-inputs', '01', 'Inputs'],
-                  ['calculator-calculation', '02', 'Calculation'],
-                  ['calculator-results', '03', 'Results'],
-                  ['calculator-model', '04', '3D model'],
-                ].map(([id, num, label]) => {
-                  const btn = (
-                    <button
-                      key={num}
-                      type="button"
-                      className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-white/8"
-                      style={{ color: 'var(--sidebar-text-2)' }}
-                      onClick={() => document.getElementById(id!)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-                    >
-                      <span className="grid h-[24px] w-[24px] shrink-0 place-items-center rounded-full text-[11px] font-medium" style={{ background: 'var(--brand)', color: '#fff', fontFamily: "'Inter', sans-serif" }}>{num}</span>
-                      {expanded && <span className="text-[13px]">{label}</span>}
-                    </button>
-                  );
-                  return expanded ? btn : <Tooltip key={num} content={label} placement="right">{btn}</Tooltip>;
-                })}
-              </nav>
-            </>
+                  ['calculator-inputs', 'Inputs'],
+                  ['calculator-calculation', 'Calculation'],
+                  ['calculator-results', 'Results'],
+                  ['calculator-model', '3D model'],
+                ].map(([id, label]) => (
+                  <li key={id}><button type="button" className="sb-link" onClick={() => document.getElementById(id!)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}><span>{label}</span></button></li>
+                ))}
+              </ul>}
+            </nav>
           )}
         </div>
 

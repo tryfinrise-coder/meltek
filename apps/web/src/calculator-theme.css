@@ -27,10 +27,6 @@
 .reference-shell .reference-main { max-width: 1280px; padding: 36px 32px 128px; }
 .reference-shell .glossy-bar { height: 64px; background: var(--surface-1); border-bottom: 1px solid var(--line); padding-inline: 32px; }
 .reference-shell .glossy-rail { background: var(--sidebar-bg); }
-.reference-shell .glossy-rail > div:first-child { height: 64px; padding-inline: 16px; border-bottom: 1px solid var(--sidebar-line); }
-.reference-shell .glossy-rail nav[aria-label='Main navigation'] a { min-height: 40px; border-radius: 6px; }
-.reference-shell .glossy-rail nav[aria-label='Page sections'] button { min-height: 40px; }
-.reference-shell .glossy-rail nav[aria-label='Page sections'] button > span:first-child { background: none !important; color: #e4574d !important; }
 .reference-shell .workspace-ct-tabs { display: flex; align-items: stretch; align-self: stretch; gap: 0; margin-left: 10px; }
 .reference-shell .workspace-ct-tabs > button { position: relative; border: 0; background: none; padding: 0 8px 0 16px; font-size: 14px; color: var(--text); }
 .reference-shell .workspace-ct-tabs > button::after { content: ''; position: absolute; left: 8px; right: 0; bottom: -1px; height: 3px; background: var(--brand); border-radius: 2px 2px 0 0; }

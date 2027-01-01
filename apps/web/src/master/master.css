@@ -823,14 +823,12 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .plan-top > .cpo-panel > header { min-height: 44px; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 5%, var(--surface-1)), var(--surface-1)); }
 .plan-ico { --tone: var(--brand); flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--tone) 12%, transparent); color: color-mix(in srgb, var(--tone) 82%, var(--text)); }
 .plan-ico svg { width: 17px; height: 17px; }
-.plan-facts { display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; gap: 6px 8px; height: calc(100% - 44px); margin: 0; padding: 8px 12px; list-style: none; }
-/* Each detail is a box like the Plan fields beside it, with the same coloured end piece. */
-.plan-facts li { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; min-height: 36px; padding-right: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-1); overflow: hidden; transition: border-color .15s ease; }
-.plan-facts li:hover { border-color: color-mix(in srgb, var(--brand) 40%, var(--line-strong)); }
+.plan-facts { display: grid; grid-template-columns: 1fr 1fr; align-content: space-evenly; gap: 8px 16px; height: calc(100% - 44px); margin: 0; padding: 10px 16px; list-style: none; }
+.plan-facts li { min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 12px; align-items: center; }
 .plan-facts li.wide { grid-column: 1 / -1; }
-.plan-facts .plan-box-ico { grid-row: 1 / 3; align-self: stretch; background: color-mix(in srgb, var(--brand) 9%, var(--surface-1)); color: color-mix(in srgb, var(--brand) 82%, var(--text)); }
-.plan-facts small { align-self: end; font-size: 10.5px; line-height: 13px; color: var(--text-2); }
-.plan-facts b { align-self: start; font-size: 13px; font-weight: 600; line-height: 19px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-facts svg { grid-row: 1 / 3; width: 20px; height: 20px; color: var(--brand); }
+.plan-facts small { font-size: 11px; line-height: 14px; color: var(--text-2); }
+.plan-facts b { font-size: 13.5px; font-weight: 600; line-height: 20px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plan-form .cpo-totals { flex-wrap: wrap; gap: 8px; }
 .plan-chip { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 11px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); white-space: nowrap; }
 .plan-meter { display: block; width: 54px; height: 6px; margin-left: 3px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
@@ -844,7 +842,7 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .plan-body .ux-field > span:first-child button:hover { background: var(--brand); color: var(--brand-ink, #fff); }
 .plan-body .ux-field small { font-size: 11px; line-height: 1.3; }
 /* A field: its icon in a coloured end piece, pale until the field is filled; the whole box lights up in that colour. */
-.plan-box { --h: 32px; --tone: var(--brand); position: relative; display: flex; align-items: stretch; height: var(--h); border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface-1); overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease; }
+.plan-box { --h: 32px; --tone: var(--brand); position: relative; display: flex; align-items: stretch; height: var(--h); border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface-1); overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease; }
 .plan-box-ico { flex: none; display: grid; place-items: center; width: 32px; background: var(--surface-2); color: var(--text-3); transition: background .2s ease, color .2s ease; }
 .plan-box-ico svg { width: 17px; height: 17px; }
 .plan-box[data-on] .plan-box-ico, .plan-box:focus-within .plan-box-ico { background: color-mix(in srgb, var(--tone) 13%, var(--surface-1)); color: color-mix(in srgb, var(--tone) 82%, var(--text)); }
@@ -857,13 +855,13 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .app-shell .plan-box .date-in .st-in.st-in { padding-right: 32px; }
 .plan-box > i { flex: none; display: grid; place-items: center; padding: 0 11px; border-left: 1px solid var(--line); background: var(--surface-2); font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
 @media (pointer: coarse) { .plan-box { --h: 40px; } .app-shell .plan-box .st-in.st-in { font-size: 16px; } .app-shell .plan-actions :is(.ux-tool, .plan-go) { height: 40px; } }
-@media (prefers-reduced-motion: reduce) { .plan-box, .plan-box-ico, .plan-facts li { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .plan-box, .plan-box-ico { transition: none; } }
 .plan-unit { position: relative; display: block; }
 .plan-unit .st-in { padding-right: 56px; font-weight: 650; text-align: left; }
 .plan-unit i { position: absolute; right: 12px; top: 50%; translate: 0 -50%; font-style: normal; font-size: 12px; color: var(--text-2); pointer-events: none; }
 .plan-actions > div { display: flex; gap: 8px; } .plan-actions > div > * { flex: 1; } .app-shell .plan-actions .plan-go { flex: 2; padding: 0 10px; } .plan-actions .ux-tool { padding: 0 8px; }
-.plan-actions .ux-tool { height: 32px; min-height: 0; border-radius: 9px; font-size: 12.5px; font-weight: 600; }
-.app-shell .plan-go { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; min-height: 0; padding: 0 16px; border: 0; border-radius: 9px; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 86%, #fff), var(--brand)); color: var(--brand-ink, #fff); font-size: 13px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; cursor: pointer; transition: transform .15s ease, filter .15s ease; }
+.plan-actions .ux-tool { height: 32px; min-height: 0; border-radius: 5px; font-size: 12.5px; font-weight: 600; }
+.app-shell .plan-go { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 32px; min-height: 0; padding: 0 16px; border: 0; border-radius: 5px; background: linear-gradient(180deg, color-mix(in srgb, var(--brand) 86%, #fff), var(--brand)); color: var(--brand-ink, #fff); font-size: 13px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; cursor: pointer; transition: transform .15s ease, filter .15s ease; }
 .plan-go svg { width: 16px; height: 16px; }
 .app-shell .plan-go:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
 .app-shell .plan-go:active:not(:disabled) { transform: scale(.97); }

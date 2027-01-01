@@ -58,7 +58,7 @@ function LevelsScene({ step, code, sfgs, materialCount }: { step: Step; code: st
 }
 
 /** The i button beside the two component lists: what each one counts, played out with the item on screen. */
-function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]; count: number; total: number }) {
+function LevelsHelp({ code, sfgs, count, total, tip }: { code: string; sfgs: string[]; count: number; total: number; tip: string }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>('direct');
@@ -84,7 +84,7 @@ function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]
       : <p>{code} has no SFG inside it, so both lists are the same.</p>,
   };
   return <>
-    <button ref={button} type="button" className="plan-i" popoverTarget="levels-help" aria-label="What do Final assembly and Full breakdown mean?" title="Click to see what these mean">i</button>
+    <button ref={button} type="button" className="plan-i" popoverTarget="levels-help" aria-label="What do Final assembly and Full breakdown mean?" title={`${tip}\n\nClick to see how it works.`}>i</button>
     <div id="levels-help" popover="auto" className="plan-help" role="dialog" aria-label="Final assembly and Full breakdown"
       onToggle={event => { const shown = event.newState === 'open'; if (shown) { place(event.currentTarget); replay(); } setOpen(shown); }}>
       <div className="uz-section" role="group" aria-label="Explain">
@@ -187,6 +187,10 @@ export function CpoPlanPage() {
   const sfgs = direct.filter(line => line.item?.kind !== 'rm').map(line => line.code);
   // Some of its SFGs are ready or already planned, so the plan holds less than the full breakdown.
   const split = view === 'all' && lines.some(line => line.holds < line.required);
+  // Shown on the i button: what saving holds, for the list on screen.
+  const tip = split ? 'Saving this plan adds the "This plan holds" column to Alloc. Qty in the Stock Register. It is less than the full need where SFGs are already in stock or already have their own plan.'
+    : view === 'all' || !sfgs.length ? `Saving this plan adds exactly these quantities to Alloc. Qty in the Stock Register.${sfgs.length > 0 ? ' The material to make its SFGs is included.' : ''}`
+      : `These are only the parts for final assembly. Saving the plan also holds the material to make ${few(sfgs)}: see Full breakdown for the total.`;
   const canMake = direct.length ? Math.min(...direct.map(line => (line.direct > 0 ? Math.floor(round(Math.max(0, line.item ? inStore.get(line.item.id) ?? 0 : 0) / line.direct)) : Infinity))) : 0;
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matching = lines.filter(line => (!onlyShort || !known || line.short > 0) && words.every(word => `${line.code} ${line.item ? nameOf(line.item) : ''} ${text(line.item?.data.description)}`.toLowerCase().includes(word)));
@@ -203,7 +207,7 @@ export function CpoPlanPage() {
     <label className="ux-field"><span>{label}</span>{box(Icon, Boolean(value), <DateInput value={value} min={min} onChange={set} />)}</label>
   );
   const fact = (Icon: IconType, label: string, value: ReactNode, title?: string, wide?: boolean) => (
-    <li className={wide ? 'wide' : undefined}><span className="plan-box-ico"><Icon aria-hidden="true" /></span><small>{label}</small><b title={title}>{value}</b></li>
+    <li className={wide ? 'wide' : undefined}><Icon aria-hidden="true" /><small>{label}</small><b title={title}>{value}</b></li>
   );
   const uncovered = Math.max(0, round(row.pending - made - fromStock));
   const dirty = produce !== null || allocate !== '0' || start !== today() || Boolean(end || inspection || dispatch) || delivery !== null;
@@ -261,7 +265,7 @@ export function CpoPlanPage() {
               <button type="button" role="tab" aria-selected={view === 'direct'} title="Parts to assemble this item, with its SFGs ready-made" onClick={() => setView('direct')}>Final assembly<span>{direct.length}</span></button>
               <button type="button" role="tab" aria-selected={view === 'all'} title="Also the material to make its SFGs, down to the last raw material" onClick={() => setView('all')}>Full breakdown<span>{needed.length}</span></button>
             </div>
-            {item && <LevelsHelp code={item.code ?? ''} sfgs={sfgs} count={direct.length} total={needed.length} />}
+            {item && <LevelsHelp code={item.code ?? ''} sfgs={sfgs} count={direct.length} total={needed.length} tip={tip} />}
             <div className="uz-section" role="tablist" aria-label="Item type">
               <button type="button" role="tab" aria-selected={!kind} onClick={() => setKind('')}>All<span>{matching.length}</span></button>
               {KINDS.map(entry => <button key={entry} type="button" role="tab" aria-selected={kind === entry} onClick={() => setKind(entry)}>{entry.toUpperCase()}<span>{matching.filter(line => line.item?.kind === entry).length}</span></button>)}
@@ -270,10 +274,6 @@ export function CpoPlanPage() {
             <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Find a component…" aria-label="Find a component" value={find} onChange={event => setFind(event.target.value)} /></label>
           </>}
         </header>
-        {needed.length > 0 && <p className="plan-tip"><HiOutlineInformationCircle aria-hidden="true" /><span>{split
-          ? <>Saving this plan adds the <b>This plan holds</b> column to Alloc. Qty in the Stock Register. It is less than the full need where SFGs are already in stock or already have their own plan.</>
-          : view === 'all' || !sfgs.length ? <>Saving this plan adds <b>exactly these quantities</b> to Alloc. Qty in the Stock Register.{sfgs.length > 0 && ' The material to make its SFGs is included.'}</>
-            : <>These are only the parts for final assembly. Saving the plan <b>also holds the material to make {few(sfgs)}</b>: see Full breakdown for the total.</>}</span></p>}
         {shown.length > 0 && <div className="overflow-x-auto plan-rows" key={`${view}|${kind}`}>
           <table className="m-table cpo-dense">
             <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{split && mTh('This plan holds', 'right')}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>

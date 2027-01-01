@@ -196,14 +196,14 @@ export function CpoPlanPage() {
   const unit = item ? uomOf(item) || 'units' : 'units';
   const due = delivery ?? row.lastDelDate ?? '';
   const late = due && start && due < start ? 'Expected delivery is before the start date.' : due && end && due < end ? 'Expected delivery is before the end date.' : null;
-  const box = (Icon: IconType, tone: string, on: boolean, field: ReactNode) => (
-    <span className="plan-box" data-on={on || undefined} style={{ '--tone': tone } as React.CSSProperties}><span className="plan-box-ico"><Icon aria-hidden="true" /></span>{field}</span>
+  const box = (Icon: IconType, on: boolean, field: ReactNode) => (
+    <span className="plan-box" data-on={on || undefined}><span className="plan-box-ico"><Icon aria-hidden="true" /></span>{field}</span>
   );
-  const dateField = (Icon: IconType, tone: string, label: string, value: string, set: (value: string) => void, min?: string) => (
-    <label className="ux-field"><span>{label}</span>{box(Icon, tone, Boolean(value), <DateInput value={value} min={min} onChange={set} />)}</label>
+  const dateField = (Icon: IconType, label: string, value: string, set: (value: string) => void, min?: string) => (
+    <label className="ux-field"><span>{label}</span>{box(Icon, Boolean(value), <DateInput value={value} min={min} onChange={set} />)}</label>
   );
-  const fact = (Icon: IconType, tone: string, label: string, value: ReactNode, title?: string, wide?: boolean) => (
-    <li className={wide ? 'wide' : undefined}><span className="plan-ico" style={{ '--tone': tone } as React.CSSProperties}><Icon aria-hidden="true" /></span><small>{label}</small><b title={title}>{value}</b></li>
+  const fact = (Icon: IconType, label: string, value: ReactNode, title?: string, wide?: boolean) => (
+    <li className={wide ? 'wide' : undefined}><span className="plan-box-ico"><Icon aria-hidden="true" /></span><small>{label}</small><b title={title}>{value}</b></li>
   );
   const uncovered = Math.max(0, round(row.pending - made - fromStock));
   const dirty = produce !== null || allocate !== '0' || start !== today() || Boolean(end || inspection || dispatch) || delivery !== null;
@@ -219,12 +219,12 @@ export function CpoPlanPage() {
         <div className="cpo-panel">
           <header><span className="plan-ico"><MdOutlineDescription aria-hidden="true" /></span><h4>Order line</h4></header>
           <ul className="plan-facts">
-            {fact(MdOutlineReceiptLong, '#e30613', 'POR No.', <><OrderLink id={row.cpoId} code={row.code} />{row.roNo && ` / ${row.roNo}`}</>)}
-            {fact(MdOutlineTag, '#4f46e5', 'PO/RC No.', row.poNo, row.poNo)}
-            {fact(MdOutlineBusiness, '#2563eb', 'Customer', text(customer?.data.name) || '—', text(customer?.data.name), true)}
-            {fact(MdOutlineCategory, '#7c3aed', 'Item', <>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</>, nameOf(item), true)}
-            {fact(MdOutlineEvent, '#b45309', 'Last Del. Date', day(row.lastDelDate))}
-            {fact(MdOutlineShoppingCart, '#15803d', 'Order Qty', `${fmt(row.schedule)} ${unit}`)}
+            {fact(MdOutlineReceiptLong, 'POR No.', <><OrderLink id={row.cpoId} code={row.code} />{row.roNo && ` / ${row.roNo}`}</>)}
+            {fact(MdOutlineTag, 'PO/RC No.', row.poNo, row.poNo)}
+            {fact(MdOutlineBusiness, 'Customer', text(customer?.data.name) || '—', text(customer?.data.name), true)}
+            {fact(MdOutlineCategory, 'Item', <>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</>, nameOf(item), true)}
+            {fact(MdOutlineEvent, 'Last Del. Date', <span className="whitespace-nowrap">{day(row.lastDelDate)}</span>)}
+            {fact(MdOutlineShoppingCart, 'Order Qty', `${fmt(row.schedule)} ${unit}`)}
           </ul>
         </div>
         <div className="cpo-panel plan-form st-form">
@@ -234,16 +234,16 @@ export function CpoPlanPage() {
               <span className="plan-chip">After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered<i className="plan-meter" aria-hidden="true"><i style={{ width: `${row.schedule > 0 ? Math.min(100, ((row.schedule - uncovered) / row.schedule) * 100) : 0}%` }} /></i></span></span></header>
           <div className="plan-body">
             <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
-              {box(MdOutlinePrecisionManufacturing, '#e30613', made > 0, <><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></>)}
+              {box(MdOutlinePrecisionManufacturing, made > 0, <><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></>)}
               <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && direct.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
             <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
-              {box(MdOutlineInventory2, '#0d9488', fromStock > 0, <><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></>)}
+              {box(MdOutlineInventory2, fromStock > 0, <><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></>)}
               <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
-            {dateField(MdOutlinePlayCircle, '#15803d', 'Start', start, setStart)}
-            {dateField(MdOutlineFlag, '#4f46e5', 'End', end, setEnd, start || undefined)}
-            {dateField(MdOutlineFactCheck, '#7c3aed', 'Inspection', inspection, setInspection, start || undefined)}
-            {dateField(MdOutlineLocalShipping, '#2563eb', 'Dispatch', dispatch, setDispatch, start || undefined)}
-            {dateField(MdOutlineEventAvailable, '#b45309', 'Expected Delivery', due, setDelivery)}
+            {dateField(MdOutlinePlayCircle, 'Start', start, setStart)}
+            {dateField(MdOutlineFlag, 'End', end, setEnd, start || undefined)}
+            {dateField(MdOutlineFactCheck, 'Inspection', inspection, setInspection, start || undefined)}
+            {dateField(MdOutlineLocalShipping, 'Dispatch', dispatch, setDispatch, start || undefined)}
+            {dateField(MdOutlineEventAvailable, 'Expected Delivery', due, setDelivery)}
             <div className="ux-field plan-actions"><span aria-hidden="true">&nbsp;</span>
               <div>
                 <button type="button" className="ux-tool" disabled={!dirty || save.isPending} title="Put the quantities and dates back as they were" onClick={reset}><MdOutlineRestartAlt aria-hidden="true" />Reset</button>

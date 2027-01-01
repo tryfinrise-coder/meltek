@@ -13,7 +13,7 @@ import { useKept } from '../shared/useKept';
 import { materials, type Material } from '../master/BomSheet';
 import { usePermission } from '../auth/session';
 import { ConfirmDialog } from '../shared/ConfirmDialog';
-import { Button, Callout, Skeleton } from '../shared/primitives';
+import { Callout, Skeleton } from '../shared/primitives';
 import { InvHero, NoAccess, OrderLink, QtyInput, Tag, day, errorText, fmt, mTh, nameOf, text, today, uomOf, useItems } from './common';
 
 type Kind = 'fg' | 'sfg' | 'rm';
@@ -21,6 +21,8 @@ const KINDS: Kind[] = ['fg', 'sfg', 'rm'];
 const TYPE_TONE = { single: 'approved', scatter: 'partial', rc: 'pending' } as const;
 
 type Step = 'direct' | 'all';
+/** A few codes as words: the first two, then how many more. */
+const few = (codes: string[]) => (codes.length > 2 ? `${codes.slice(0, 2).join(', ')} and ${codes.length - 2} more` : codes.join(' and '));
 /** Parts moving into the item: first what is assembled into it, then also what its SFGs are made of. */
 function LevelsScene({ step, code, sfgs, materialCount }: { step: Step; code: string; sfgs: string[]; materialCount: number }) {
   const reduce = useReducedMotion();
@@ -64,7 +66,7 @@ function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]
     return () => clearTimeout(timer);
   }, [open, play, reduce]);
   const replay = () => { setStep('direct'); setPlay(play + 1); };
-  const parts = sfgs.length > 2 ? `${sfgs.slice(0, 2).join(', ')} and ${sfgs.length - 2} more` : sfgs.join(' and ');
+  const parts = few(sfgs);
   // Under the button, kept inside the window.
   const place = (box: HTMLElement) => {
     const at = button.current!.getBoundingClientRect();
@@ -72,8 +74,8 @@ function LevelsHelp({ code, sfgs, count, total }: { code: string; sfgs: string[]
     box.style.top = `${Math.max(12, Math.min(at.bottom + 8, window.innerHeight - box.offsetHeight - 12))}px`;
   };
   const says: Record<Step, ReactNode> = {
-    direct: <><p>Only the parts that go straight into <b>{code}</b>.{parts && <> {parts} {sfgs.length > 1 ? 'are' : 'is'} counted as ready-made.</>}</p><p className="use">Use it when the SFGs are already in stock.</p></>,
-    all: parts ? <><p>The same parts, <b>plus the material to make {parts}</b>, down to the last raw material.</p><p className="use">Use it when the SFGs still have to be made.</p></>
+    direct: <><p>Only the parts that go straight into <b>{code}</b>.{parts && <> {parts} {sfgs.length > 1 ? 'are' : 'is'} counted as ready-made.</>}</p><p className="use">Use it when the SFGs are already in stock.</p><p>Saving the plan holds exactly this list in the Stock Register.</p></>,
+    all: parts ? <><p>The same parts, <b>plus the material to make {parts}</b>, down to the last raw material.</p><p className="use">Use it when the SFGs still have to be made.</p><p>The extra material is held by each SFG's own plan, not by this one.</p></>
       : <p>{code} has no SFG inside it, so both lists are the same.</p>,
   };
   return <>
@@ -167,8 +169,11 @@ export function CpoPlanPage() {
     const perUnit = view === 'all' ? line.need : line.direct;
     const need = round(perUnit * made);
     const have = line.item ? inStore.get(line.item.id) ?? 0 : 0;
-    return { ...line, perUnit, required: need, have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
+    return { ...line, perUnit, required: need, here: round(line.direct * made), have, short: Math.max(0, round(need - Math.max(0, have))), share: need > 0 ? Math.min(100, Math.floor((Math.max(0, have) / need) * 100)) : 100 };
   });
+  // What saving holds in the Stock Register is the final assembly only; the items made inside it have their own plans.
+  const sfgs = direct.filter(line => line.item?.kind !== 'rm').map(line => line.code);
+  const split = view === 'all' && needed.some(line => round(line.need - line.direct) > 0);
   const canMake = direct.length ? Math.min(...direct.map(line => (line.direct > 0 ? Math.floor(round(Math.max(0, line.item ? inStore.get(line.item.id) ?? 0 : 0) / line.direct)) : Infinity))) : 0;
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const matching = lines.filter(line => (!onlyShort || !known || line.short > 0) && words.every(word => `${line.code} ${line.item ? nameOf(line.item) : ''} ${text(line.item?.data.description)}`.toLowerCase().includes(word)));
@@ -182,6 +187,8 @@ export function CpoPlanPage() {
     <label className="ux-field"><span>{label}</span><DateInput value={value} min={min} onChange={set} /></label>
   );
   const uncovered = Math.max(0, round(row.pending - made - fromStock));
+  const dirty = produce !== null || allocate !== '0' || start !== today() || Boolean(end || inspection || dispatch) || delivery !== null;
+  const reset = () => { setProduce(null); setAllocate('0'); setStart(today()); setEnd(''); setInspection(''); setDispatch(''); setDelivery(null); };
 
   return (
     <div className="cpo-page plan-page flex flex-col gap-2">
@@ -190,13 +197,13 @@ export function CpoPlanPage() {
         <Link to="/customer-order/pendency" className="ux-tool"><HiOutlineArrowLeft className="mr-1 inline h-4 w-4" aria-hidden="true" />Back</Link>
       </InvHero>
       <section className="cpo-detail-in plan-top">
-        <div className="cpo-panel">
-          <header><HiOutlineDocumentText aria-hidden="true" /><h4>Order line</h4></header>
-          <dl className="cpo-facts plan-facts">
+        <div className="cpo-panel plan-strip">
+          <span className="plan-strip-icon"><HiOutlineDocumentText aria-hidden="true" /></span>
+          <dl aria-label="Order line">
             <div><dt>POR No.</dt><dd><OrderLink id={row.cpoId} code={row.code} />{row.roNo && ` / ${row.roNo}`}</dd></div>
             <div><dt>PO/RC No.</dt><dd>{row.poNo}</dd></div>
-            <div className="wide"><dt>Customer</dt><dd>{text(customer?.data.name) || '—'}</dd></div>
-            <div className="wide"><dt>Item</dt><dd>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</dd></div>
+            <div className="wide"><dt>Customer</dt><dd title={text(customer?.data.name)}>{text(customer?.data.name) || '—'}</dd></div>
+            <div className="wide"><dt>Item</dt><dd title={nameOf(item)}>{item && <span className="m-code">{item.code}</span>} {nameOf(item)}</dd></div>
             <div><dt>Last Del. Date</dt><dd>{day(row.lastDelDate)}</dd></div>
             <div><dt>Order Qty</dt><dd>{fmt(row.schedule)} {unit}</dd></div>
           </dl>
@@ -206,23 +213,22 @@ export function CpoPlanPage() {
             <span role="status">{(problem ?? late) && <span className="plan-hint" data-bad={problem ? true : undefined}><HiOutlineExclamation aria-hidden="true" />{problem ?? late}</span>}</span>
             <span className="cpo-totals"><span>Pending <b className="num">{fmt(row.pending)}</b> {unit}</span><span>After saving <b className="num">{fmt(round(row.schedule - uncovered))} of {fmt(row.schedule)}</b> covered</span></span></header>
           <div className="plan-body">
-            <fieldset className="plan-group"><legend>Quantity</legend>
-              <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
-                <span className="plan-unit"><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></span>
-                <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && direct.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
-              <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
-                <span className="plan-unit"><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></span>
-                <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
-            </fieldset>
-            <fieldset className="plan-group dates"><legend>Dates</legend>
-              {dateField('Start', start, setStart)}
-              {dateField('End', end, setEnd, start || undefined)}
-              {dateField('Inspection', inspection, setInspection, start || undefined)}
-              {dateField('Dispatch', dispatch, setDispatch, start || undefined)}
-              <label className="ux-field"><span>Expected Delivery</span><DateInput value={due} onChange={setDelivery} /></label>
-              <div className="ux-field plan-save"><span aria-hidden="true">&nbsp;</span>
-                <Button variant="primary" disabled={Boolean(problem) || save.isPending} onClick={() => setAsking(true)}><HiOutlineSave className="mr-1.5 h-4 w-4" aria-hidden="true" />{save.isPending ? 'Saving…' : 'Save plan'}</Button></div>
-            </fieldset>
+            <label className="ux-field"><span>Production Qty<button type="button" onClick={() => setProduce(null)}>All pending</button></span>
+              <span className="plan-unit"><QtyInput label="Production quantity" value={toMake} onChange={setProduce} /><i>{unit}</i></span>
+              <small className="st-dim">Max {fmt(Math.max(0, round(row.pending - fromStock)))}{known && direct.length > 0 && Number.isFinite(canMake) && <> · material for {fmt(canMake)}</>}</small></label>
+            <label className="ux-field"><span>Allocate from Stock{maxStock > 0 && <button type="button" onClick={() => { setAllocate(String(maxStock)); setProduce(null); }}>Use {fmt(maxStock)}</button>}</span>
+              <span className="plan-unit"><QtyInput label="Allocate from stock" value={allocate} onChange={setAllocate} disabled={maxStock === 0} /><i>{unit}</i></span>
+              <small className="st-dim">{maxStock === 0 ? 'No free stock' : `Available ${fmt(stock.available)} · Max ${fmt(maxStock)}`}</small></label>
+            {dateField('Start', start, setStart)}
+            {dateField('End', end, setEnd, start || undefined)}
+            {dateField('Inspection', inspection, setInspection, start || undefined)}
+            {dateField('Dispatch', dispatch, setDispatch, start || undefined)}
+            <label className="ux-field"><span>Expected Delivery</span><DateInput value={due} onChange={setDelivery} /></label>
+            <div className="ux-field plan-actions"><span aria-hidden="true">&nbsp;</span>
+              <div>
+                <button type="button" className="ux-tool" disabled={!dirty || save.isPending} title="Put the quantities and dates back as they were" onClick={reset}><HiOutlineRefresh aria-hidden="true" />Reset</button>
+                <button type="button" className="plan-go" disabled={Boolean(problem) || save.isPending} onClick={() => setAsking(true)}><HiOutlineSave aria-hidden="true" />{save.isPending ? 'Saving…' : 'Save plan'}</button>
+              </div></div>
           </div>
         </div>
       </section>
@@ -235,7 +241,7 @@ export function CpoPlanPage() {
               <button type="button" role="tab" aria-selected={view === 'direct'} title="Parts to assemble this item, with its SFGs ready-made" onClick={() => setView('direct')}>Final assembly<span>{direct.length}</span></button>
               <button type="button" role="tab" aria-selected={view === 'all'} title="Also the material to make its SFGs, down to the last raw material" onClick={() => setView('all')}>Full breakdown<span>{needed.length}</span></button>
             </div>
-            {item && <LevelsHelp code={item.code ?? ''} sfgs={direct.filter(line => line.item?.kind !== 'rm').map(line => line.code)} count={direct.length} total={needed.length} />}
+            {item && <LevelsHelp code={item.code ?? ''} sfgs={sfgs} count={direct.length} total={needed.length} />}
             <div className="uz-section" role="tablist" aria-label="Item type">
               <button type="button" role="tab" aria-selected={!kind} onClick={() => setKind('')}>All<span>{matching.length}</span></button>
               {KINDS.map(entry => <button key={entry} type="button" role="tab" aria-selected={kind === entry} onClick={() => setKind(entry)}>{entry.toUpperCase()}<span>{matching.filter(line => line.item?.kind === entry).length}</span></button>)}
@@ -244,11 +250,14 @@ export function CpoPlanPage() {
             <label className="ux-search"><HiOutlineSearch aria-hidden="true" /><input type="search" placeholder="Find a component…" aria-label="Find a component" value={find} onChange={event => setFind(event.target.value)} /></label>
           </>}
         </header>
+        {needed.length > 0 && <p className="plan-tip"><HiOutlineInformationCircle aria-hidden="true" /><span>{split
+          ? <><b>For {fmt(made)} {unit} = This plan holds + To make its SFGs.</b> Saving this plan holds only the first part in the Stock Register. The second part is held when the plans for {few(sfgs)} are saved.</>
+          : <>Saving this plan <b>holds exactly these quantities</b> in the Stock Register (Alloc. Qty).{sfgs.length > 0 && <> The material to make {few(sfgs)} is held by {sfgs.length > 1 ? 'their own plans' : 'its own plan'}.</>}</>}</span></p>}
         {shown.length > 0 && <div className="overflow-x-auto plan-rows" key={`${view}|${kind}`}>
           <table className="m-table cpo-dense">
-            <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
+            <thead><tr>{mTh('', 'm-fit')}{mTh('#', 'right m-fit')}{mTh('SKU Code')}{mTh('Item Name')}{mTh('Type')}{view === 'all' && mTh('Needed In')}{mTh('UOM')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{split && <>{mTh('This plan holds', 'right')}{mTh('To make its SFGs', 'right')}</>}{known && <>{mTh('In Stock', 'right')}{mTh('Short', 'right')}{mTh('Available')}</>}</tr></thead>
             <tbody>
-              {shown.map(({ item: component, code, perUnit, required, usedIn, have, short, share }, index) => (
+              {shown.map(({ item: component, code, perUnit, required, here, usedIn, have, short, share }, index) => (
                 <Fragment key={`${view}-${code}`}>
                   <tr className={open === code ? 'cpo-open' : undefined} style={{ '--i': Math.min(index, 14) } as React.CSSProperties}>
                     <td><button type="button" className="m-icon-btn cpo-toggle" aria-expanded={open === code} aria-label={`Details of ${code}`} title="Description and where it is needed" onClick={() => setOpen(open === code ? null : code)}><HiOutlineChevronRight aria-hidden="true" /></button></td>
@@ -260,21 +269,23 @@ export function CpoPlanPage() {
                     <td>{component ? uomOf(component) : '—'}</td>
                     <td className="right num">{fmt(round(perUnit))}</td>
                     <td className="right num"><b>{fmt(required)}</b></td>
+                    {split && <><td className={`right num ${here > 0 ? 'rg-indigo' : 'st-zero'}`}>{here > 0 ? fmt(here) : '—'}</td><td className={`right num ${required > here ? '' : 'st-zero'}`}>{required > here ? fmt(round(required - here)) : '—'}</td></>}
                     {known && <><td className={`right num ${have < 0 ? 'st-neg' : ''}`}>{fmt(have)}</td>
                       <td className={`right num ${short > 0 ? 'st-neg' : 'st-zero'}`}>{short > 0 ? <b>{fmt(short)}</b> : '—'}</td>
                       <td><span className="cpo-cover"><span className="cpo-bar" role="img" aria-label={`${share}% available`}><i className={short > 0 ? 'p' : 'd'} style={{ width: `${share}%` }} /></span><small className="num">{share}%</small></span></td></>}
                   </tr>
-                  {open === code && <tr className="cpo-detail"><td colSpan={12}>
+                  {open === code && <tr className="cpo-detail"><td colSpan={14}>
                     <div className="cpo-detail-in plan-part">
                       <section className="cpo-panel"><header><HiOutlineInformationCircle aria-hidden="true" /><h4>Description</h4></header>
                         <p>{text(component?.data.description) || 'No description in the master.'}</p></section>
                       <section className="cpo-panel"><header><HiOutlineTemplate aria-hidden="true" /><h4>Where it is needed<span className="m-count">{usedIn.length}</span></h4></header>
                         <div className="master-scroll"><table className="m-table cpo-inner">
-                          <thead><tr>{mTh('Goes into')}{mTh('Type')}{mTh('In each', 'right')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}</tr></thead>
+                          <thead><tr>{mTh('Goes into')}{mTh('Type')}{mTh('In each', 'right')}{mTh(`For 1 ${unit}`, 'right')}{mTh(`For ${fmt(made)} ${unit}`, 'right')}{mTh('Held by')}</tr></thead>
                           <tbody>{usedIn.map(use => (
                             <tr key={use.record.id}>
                               <td className="wrap"><span className="cpo-item"><span className="m-code">{use.record.code}</span><span>{nameOf(use.record)}{use.level === 0 && <small className="st-dim"> · this item</small>}</span></span></td>
                               <td><span className="m-chip">{use.record.kind.toUpperCase()}</span></td><td className="right num">{fmt(round(use.per))}</td><td className="right num">{fmt(round(use.need))}</td><td className="right num"><b>{fmt(round(use.need * made))}</b></td>
+                              <td>{use.level === 0 ? <b className="plan-held">This plan</b> : <span className="st-dim">Plan for {use.record.code}</span>}</td>
                             </tr>
                           ))}</tbody>
                         </table></div></section>
@@ -293,6 +304,7 @@ export function CpoPlanPage() {
 
       <ConfirmDialog open={asking} onClose={() => setAsking(false)} tone="primary" confirmLabel="Save" busy={save.isPending} title={`Save the plan for ${row.code}?`} onConfirm={() => save.mutate()}>
         <p>{made > 0 && <>A production plan for <strong>{fmt(made)}</strong>{fromStock > 0 ? ' and ' : '.'}</>}{fromStock > 0 && <><strong>{fmt(fromStock)}</strong> set aside from stock.</>}</p>
+        {made > 0 && <p className="st-dim">It holds the Final assembly quantities in the Stock Register.{sfgs.length > 0 && <> {few(sfgs)} {sfgs.length > 1 ? 'need their own plans' : 'needs its own plan'} for {sfgs.length > 1 ? 'their' : 'its'} material to be held.</>}</p>}
       </ConfirmDialog>
     </div>
   );

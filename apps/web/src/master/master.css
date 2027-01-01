@@ -1169,6 +1169,8 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .flt-range > i { font-style: normal; font-size: 12px; color: var(--text-3); }
 .flt-range .date-in { width: 138px; }
 .flt-range .date-in > input { height: 30px; min-height: 0; padding-left: 8px; border: 0; background: transparent; box-shadow: none; font-size: 13px; }
+/* On a phone: its own row, the name above the two dates. */
+@media (max-width: 600px) { .flt-range { flex: 1 1 100%; flex-wrap: wrap; height: auto; padding: 6px 4px 2px 6px; border-radius: 12px; } .flt-range b { flex: 1 0 100%; padding-left: 8px; } .flt-range .date-in { flex: 1 1 0; width: auto; } .flt-range .date-in > input { height: 36px; padding: 0 24px 0 8px; letter-spacing: -.03em; word-spacing: 0; } .flt-range .date-icon { right: 4px; } }
 .flt-chip { display: inline-flex; align-items: center; flex: none; gap: 7px; padding: 0 14px; border: 1px solid var(--line); background: var(--surface-1); font-size: 13px; font-weight: 500; color: var(--text-2); white-space: nowrap; transition: border-color .15s ease, background .15s ease, color .15s ease; }
 .flt-chip::before { content: ''; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
 .flt-chip[aria-pressed='true']::before { background: currentColor; }

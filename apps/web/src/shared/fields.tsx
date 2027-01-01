@@ -1,6 +1,5 @@
 import { Label, Select, TextInput, Tooltip } from 'flowbite-react';
 import { forwardRef, useId, type ComponentProps, type ReactNode } from 'react';
-import { HiInformationCircle } from 'react-icons/hi';
 
 /**
  * Form fields (§11.1).
@@ -28,15 +27,16 @@ export function FieldShell({ label, error, help, hint, span, children, fieldId }
       <div className="flex items-center gap-1.5">
         <Label htmlFor={fieldId}>{label}</Label>
         {hint && (
+          // Skipped by Tab so typing moves from field to field; screen readers get the same text with the field.
           <span className="field-hint-icon"><Tooltip content={hint}>
-            <HiInformationCircle className="h-3.5 w-3.5 text-[var(--text-3)]" aria-label={hint} />
+            <button type="button" className="hint-btn" tabIndex={-1} aria-label={`About ${label}`}>i</button>
           </Tooltip></span>
         )}
       </div>
       {children}
       {error && <span className="text-[11.5px]" style={{ color: 'var(--warn)' }}>{error}</span>}
       {!error && help && <span className="text-[11.5px] text-[var(--text-3)]">{help}</span>}
-      {!error && hint && !help && <span className="field-inline-hint hidden">{hint}</span>}
+      {hint && fieldId && <span id={`${fieldId}-hint`} hidden>{hint}</span>}
     </div>
   );
 }
@@ -55,6 +55,7 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
           ref={ref}
           color={error ? 'failure' : 'gray'}
           aria-invalid={error ? true : undefined}
+          aria-describedby={hint ? `${id}-hint` : undefined}
           className={input.type === 'number' ? 'num flex-1' : 'flex-1'}
           {...input}
         />
@@ -72,7 +73,7 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(funct
   const id = useId();
   return (
     <FieldShell fieldId={id} label={label} {...(error ? { error } : {})} help={help} {...(hint ? { hint } : {})} {...(span ? { span } : {})}>
-      <Select id={id} ref={ref} color={error ? 'failure' : 'gray'} {...select}>
+      <Select id={id} ref={ref} color={error ? 'failure' : 'gray'} aria-describedby={hint ? `${id}-hint` : undefined} {...select}>
         {children}
       </Select>
     </FieldShell>

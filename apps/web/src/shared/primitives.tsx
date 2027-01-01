@@ -271,8 +271,8 @@ export function Hint({ label, children }: { label: string; children: ReactNode }
   const close = useCallback(() => ref.current?.close(), []);
   return (
     <>
-      <button type="button" className="hint-btn" onClick={open} aria-label={`What is ${label}?`}>?</button>
-      <dialog ref={ref} className="hint-dialog" onClick={e => { if (e.target === ref.current) close(); }}>
+      <button type="button" className="hint-btn" onClick={event => { event.preventDefault(); open(); }} aria-label={`What is ${label}?`}>i</button>
+      <dialog ref={ref} className="hint-dialog" onClick={e => { e.preventDefault(); if (e.target === ref.current) close(); }}>
         <div className="hint-dialog-inner">
           <div className="hint-dialog-header">
             <h3>{label}</h3>

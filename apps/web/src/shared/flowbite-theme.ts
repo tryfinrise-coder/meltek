@@ -110,13 +110,14 @@ export const meltekTheme = createTheme({
         withIcon: { off: '', on: 'pl-10' },
         withRightIcon: { off: '', on: 'pr-10' },
       },
-      icon: { base: 'pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--text-3)]' },
+      icon: { base: 'field-ico pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--text-3)]' },
       rightIcon: { base: 'pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3 text-[var(--text-3)]' },
     },
   },
 
   select: {
     field: {
+      icon: { base: 'field-ico pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[var(--text-3)]' },
       select: {
         base: `${FIELD_BASE} appearance-none bg-arrow-down-icon bg-[length:0.7em_0.7em] bg-[position:right_10px_center] bg-no-repeat pr-9`,
         colors: { gray: FIELD_COLOR, failure: FIELD_INVALID },

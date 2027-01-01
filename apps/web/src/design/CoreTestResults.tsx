@@ -62,10 +62,9 @@ export function CoreTestResults({ result, grade, frequencyHz, onPendingChange }:
 
   // Worked example for the popups: the 100% point when present.
   const sample = report.points.find(point => point.percent === 100) ?? report.points[0];
-  return <Card title="Test voltages & max current" subtitle={`${grade.label} · B₁₀₀ = ${result.bUsedT.toFixed(4)} T · MML = ${report.mmlCm.toFixed(2)} cm`}>
-    <div className="px-4 py-3 text-[13px] text-[var(--text-2)]">
-      Enter evaluated or manufacturer-provided AT/cm values at the displayed flux densities. Current limits update immediately for 5, 10 and 15 turns.
-      {entries.length > 0 && <span className="ml-2 font-medium text-[var(--brand)]">Unsaved preview</span>}
+  return <Card title={<>Test voltages & max current<Hint label="Test voltages and max current">Enter evaluated or manufacturer-provided AT/cm values at the displayed flux densities. Current limits update immediately for 5, 10 and 15 turns.</Hint></>} subtitle={`${grade.label} · B₁₀₀ = ${result.bUsedT.toFixed(4)} T · MML = ${report.mmlCm.toFixed(2)} cm`}>
+    <div className="px-4 text-[12px] text-[var(--text-2)]">
+      {entries.length > 0 && <span className="block py-2 font-medium text-[var(--brand)]">Unsaved preview</span>}
       <span className="mt-1 block text-xs text-[var(--text-3)] md:hidden">Swipe across the table to see voltages and current limits for all three turn counts.</span>
     </div>
     <div className="max-w-full overflow-x-auto">

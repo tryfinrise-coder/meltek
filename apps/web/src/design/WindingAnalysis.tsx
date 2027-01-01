@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useReducer, type ReactNode } from 'rea
 import { motion } from 'motion/react';
 import { Card, Hint } from '../shared/primitives';
 import { TextField, SelectField, FieldShell } from '../shared/fields';
+import { MdOutlineCable, MdOutlineCurrencyRupee, MdOutlineDensityMedium, MdOutlineLayers, MdOutlineLineWeight, MdOutlineShield } from 'react-icons/md';
 import { fadeUp } from '../shared/motion';
 import { useCurrency } from '../shared/currency';
 import { fitLayers, resolveLayerPitchMm, type WireGauge } from '@meltek/engine';
@@ -239,7 +240,7 @@ export function WindingAnalysis({
   const comparisonInput = (
           <div className="px-5 pt-4 pb-2">
             <FieldShell label={`Flat Allowance — ${s.flatAllowance}%`}
-              help="The Excel method uses a single flat percentage. Drag to see the effect.">
+              hint="The Excel method uses a single flat percentage. Drag to see the effect.">
               <input type="range" min={0} max={40} step={0.5}
                 value={s.flatAllowance}
                 onChange={e => setField('flatAllowance', e.target.value)}
@@ -253,9 +254,9 @@ export function WindingAnalysis({
   );
   const rateInputs = (
           <div className="grid grid-cols-2 gap-4 px-5 py-4">
-            <TextField label="Core Rate" unit={`${sym}/kg`} type="number" value={s.coreRate}
+            <TextField icon={MdOutlineCurrencyRupee} label="Core Rate" unit={`${sym}/kg`} type="number" value={s.coreRate}
               onChange={e => setField('coreRate', e.target.value)} />
-            <TextField label="Copper Rate" unit={`${sym}/kg`} type="number" value={s.cuRate}
+            <TextField icon={MdOutlineCurrencyRupee} label="Copper Rate" unit={`${sym}/kg`} type="number" value={s.cuRate}
               onChange={e => setField('cuRate', e.target.value)} />
           </div>
 
@@ -344,16 +345,19 @@ export function WindingAnalysis({
         <Card eyebrow="Winding parameters" title="Insulation & Spacing"
           subtitle="Insulation thickness, inter-layer tape and winding tightness">
           <div className="grid grid-cols-4 gap-4 px-5 py-4">
-            <TextField label="Insulation" unit="mm" type="number" step="0.01" value={s.insThickness}
+            <TextField icon={MdOutlineLineWeight} label="Insulation" unit="mm" type="number" step="0.01" value={s.insThickness}
               hint="Tape/coating on each wire"
               onChange={e => setField('insThickness', e.target.value)} />
-            <TextField label="Inter-layer Tape" unit="mm" type="number" step="0.01" value={s.layerTape}
+            <TextField icon={MdOutlineLayers} label="Inter-layer Tape" unit="mm" type="number" step="0.01" value={s.layerTape}
               hint="Tape between winding layers"
               onChange={e => setField('layerTape', e.target.value)} />
-            <TextField label="Core Insulation" unit="mm" type="number" step="0.1" value={s.coreInsulation}
+            <TextField icon={MdOutlineShield} label="Core Insulation" unit="mm" type="number" step="0.1" value={s.coreInsulation}
               hint="Blister cap between winding and steel"
               onChange={e => setField('coreInsulation', e.target.value)} />
-            <SelectField label="Spacing"
+            <TextField icon={MdOutlineCable} label="Lead Length" unit="mm" type="number" value={s.leadLength}
+              hint="Extra wire at both ends"
+              onChange={e => setField('leadLength', e.target.value)} />
+            <SelectField icon={MdOutlineDensityMedium} label="Spacing" span
               hint="How tightly the wire is wound"
               value={String(s.spacingFactor)}
               onChange={e => setField('spacingFactor', e.target.value)}>
@@ -362,11 +366,6 @@ export function WindingAnalysis({
               <option value="1.10">Normal (×1.10)</option>
               <option value="1.20">Loose / Hand (×1.20)</option>
             </SelectField>
-          </div>
-          <div className="grid grid-cols-2 gap-4 border-t border-[var(--line)] px-5 py-4">
-            <TextField label="Lead Length" unit="mm" type="number" value={s.leadLength}
-              hint="Extra wire at both ends"
-              onChange={e => setField('leadLength', e.target.value)} />
           </div>
           {!inputHost && windingResults}
         </Card>
@@ -393,7 +392,7 @@ export function WindingAnalysis({
       </motion.div>
 
       {inputHost ? createPortal(windingInputs, inputHost) : windingInputs}
-      {inputHost && <Card className="winding-construction" title="Winding construction results" subtitle="Wire requirements, radial build and layer geometry" actions={<span className={`winding-fit-status ${result.windingFits ? 'is-fit' : 'needs-review'}`}>{result.windingFits ? 'Radial build fits' : 'Review radial build'}</span>}>
+      {inputHost && <Card className="winding-construction" title={<>Winding construction results<Hint label="Winding construction results">Wire requirements, radial build and layer geometry.</Hint></>} actions={<span className={`winding-fit-status ${result.windingFits ? 'is-fit' : 'needs-review'}`}>{result.windingFits ? 'Radial build fits' : 'Review radial build'}</span>}>
         <div className="winding-highlights">
           <div><span>Winding layers<Hint label="Winding layers">Number of concentric wire layers wound around the core.<br/><br/>More layers = thicker winding build = smaller bore opening. The layer count is determined by how many turns fit in one layer around the bore circumference — see the step-by-step breakdown below.</Hint></span><strong className="num">{result.layers.length}</strong></div>
           <div><span>Total wire required<Hint label="Total wire required">Total length of wire needed for the secondary winding, including practical additions for lead-out connections and wastage.<br/><br/>Each layer has a different mean turn length (MLT) because outer layers wrap further from the core centre.</Hint></span><strong className="num">{fmt(result.practicalWireLength / 1000, 3)} <small>m</small></strong></div>
@@ -458,8 +457,7 @@ export function WindingAnalysis({
       {/* ━━━ Layer breakdown ━━━ */}
       {result.layers.length > 0 && (
         <motion.div variants={fadeUp(reduce)}>
-          <Card eyebrow="Layer breakdown" title="Layer-by-Layer MLT"
-            subtitle="Each layer sits further from the core — its MLT is longer">
+          <Card eyebrow="Layer breakdown" title={<>Layer-by-Layer MLT<Hint label="Layer-by-Layer MLT">Each layer sits further from the core — its MLT is longer.</Hint></>}>
             <div className="overflow-x-auto px-5 py-3">
               <table className="w-full text-[13px]">
                 <thead>
@@ -494,8 +492,7 @@ export function WindingAnalysis({
 
       {/* ━━━ Flat vs practical comparison ━━━ */}
       <motion.div variants={fadeUp(reduce)}>
-        <Card eyebrow="Comparison" title="Flat vs Practical Allowance"
-          subtitle="Compare the selected flat allowance against the practical calculation">
+        <Card eyebrow="Comparison" title={<>Flat vs Practical Allowance<Hint label="Flat vs Practical Allowance">Compare the selected flat allowance against the practical calculation.</Hint></>}>
           {!inputHost && comparisonInput}
 
           <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
@@ -542,8 +539,7 @@ export function WindingAnalysis({
 
       {/* ━━━ Cost ━━━ */}
       <motion.div variants={fadeUp(reduce)}>
-        <Card eyebrow="Cost check" title="Layer-by-layer cost check"
-          subtitle="A cross-check only. The design estimate is the official figure used for saving and quoting.">
+        <Card eyebrow="Cost check" title={<>Layer-by-layer cost check<Hint label="Layer-by-layer cost check">A cross-check only. The design estimate is the official figure used for saving and quoting.</Hint></>}>
           {!inputHost && rateInputs}
           <div className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
             <Row label="Core Cost" value={money(coreWeightKg * s.coreRate)} />

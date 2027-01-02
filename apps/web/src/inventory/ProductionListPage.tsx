@@ -169,6 +169,9 @@ export function ProductionDetailsPage() {
   const canCreate = usePermission('production.create');
   const qc = useQueryClient();
   const { plans, byId, loading, customer, por, ro, jobWork } = useProduction(canView);
+  const canStock = usePermission('stock.view');
+  // The same figures as the Stock Register's Allocated: what this plan holds for the SFGs inside it.
+  const register = useQuery({ queryKey: ['stock', 'register'], queryFn: api.stockRegister, enabled: canStock && canView });
   const [asking, setAsking] = useState<'hold' | 'resume' | 'cancel' | null>(null);
   const change = useMutation({
     mutationFn: (status: PlanStatus) => api.planStatus(id, status),
@@ -187,6 +190,9 @@ export function ProductionDetailsPage() {
   const outside = data.jobOrder?.type === 'jobwork';
   const onFloor = lines.some(line => line.balance > 0);
   const history = data.issues.flatMap(issue => issue.lines.map(line => ({ issue, line }))).reverse();
+  const inside = new Map((register.data?.alloc ?? []).filter(entry => entry.plan === plan.code && entry.inside > 0).map(entry => [entry.itemId, entry.inside]));
+  // Material that is only inside the SFGs gets its own row.
+  const rows = [...lines, ...[...inside.keys()].filter(itemId => !lines.some(line => line.itemId === itemId)).map(itemId => ({ itemId, required: 0, issued: 0, pending: 0, balance: 0 }))];
   const issueStatus = !history.length ? 'Pending' : lines.some(line => line.pending > 0) ? 'Partial' : 'Completed';
   const fact = (label: string, value: ReactNode) => <div><dt>{label}</dt><dd>{value || '—'}</dd></div>;
   const itemCell = (itemId: string) => { const part = byId.get(itemId); return <td className="wrap"><span className="cpo-item">{part && <span className="m-code">{part.code}</span>}<span>{nameOf(part)}</span></span></td>; };
@@ -227,14 +233,15 @@ export function ProductionDetailsPage() {
         <div className="cpo-main">
           <BatchesPanel plan={plan} byId={byId} />
           <section className="cpo-panel">
-            <header><HiOutlineCube aria-hidden="true" /><h4>Components required<span className="m-count">{lines.length}</span></h4></header>
+            <header><HiOutlineCube aria-hidden="true" /><h4>Components required<span className="m-count">{rows.length}</span></h4>
+              <button type="button" className="plan-i" aria-label="About Required Qty" title={'Required Qty is everything this plan needs: the parts on its own list and the material to make the SFGs inside it.\n\nThe small line under a number shows the split. SFGs that are in stock, on order or have their own plan are not counted again.'}>i</button></header>
             <div className="master-scroll prod-scroll">
               <table className="m-table cpo-inner">
                 <thead><tr>{mTh('Item')}{mTh('Type')}{mTh('Required Qty', 'right')}{mTh('Issued Qty', 'right')}{mTh('Pending Qty', 'right')}{mTh('Floor Qty', 'right')}{mTh('UOM')}</tr></thead>
-                <tbody>{lines.map(line => { const part = byId.get(line.itemId); return (
+                <tbody>{rows.map(line => { const part = byId.get(line.itemId); const within = inside.get(line.itemId) ?? 0; return (
                   <tr key={line.itemId}>
                     {itemCell(line.itemId)}<td><span className="m-chip">{part?.kind.toUpperCase() ?? '—'}</span></td>
-                    <td className="right num"><b>{line.required.toFixed(4)}</b></td><td className="right num">{fmt(line.issued)}</td><td className="right num">{fmt(line.pending)}</td><td className="right num">{fmt(line.balance)}</td>
+                    <td className="right num"><b>{round(line.required + within).toFixed(4)}</b>{within > 0 && <small className="prod-inside">{fmt(line.required)} here + {fmt(within)} in SFGs</small>}</td><td className="right num">{fmt(line.issued)}</td><td className="right num">{fmt(round(line.pending + within))}</td><td className="right num">{fmt(line.balance)}</td>
                     <td>{part ? uomOf(part) : '—'}</td>
                   </tr>
                 ); })}</tbody>

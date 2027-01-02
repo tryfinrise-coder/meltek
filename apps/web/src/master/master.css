@@ -1300,3 +1300,4 @@ button.m-status.inactive:hover:not(:disabled) { background: var(--brand-hover); 
 .d3-none { justify-content: center; padding: 22px 8px; color: var(--text-2); font-size: 12.5px; }
 @media (max-width: 560px) { .d3-tiles, .d3-tiles.two { grid-template-columns: minmax(0, 1fr); } .d3-rank small { display: none; } .d3-masters { gap: 6px; } .d3-legend li span { min-width: 0; } }
 @media (prefers-reduced-motion: reduce) { .d3-hero, .d3-panel, .d3-cube, .d3-meter > i { animation: none; } .d3-tile { transition: none; } }
+.prod-inside { display: block; color: var(--text-3); font-size: 10.5px; font-weight: 500; white-space: nowrap; }

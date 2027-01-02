@@ -1,3 +1,4 @@
+import { useId, useState } from 'react';
 import { Progress, Tooltip } from 'flowbite-react';
 import { motion, useReducedMotion } from 'motion/react';
 import type { RankedOption } from '@meltek/engine';
@@ -30,6 +31,8 @@ export function OptionsTable({
   referenceFormat?: boolean;
 }) {
   const reduce = useReducedMotion();
+  const [fullComparison, setFullComparison] = useState(false);
+  const comparisonId = useId();
   const { money } = useCurrency();
   const feasible = options.filter((o) => o.isFeasible);
   const infeasible = options.filter((o) => !o.isFeasible);
@@ -52,7 +55,11 @@ export function OptionsTable({
           {!o.isFeasible && <span className="option-mobile-reason">{o.infeasibleReasons[0]}</span>}
         </button>)}
       </div>
-      <div className="options-desktop-table overflow-x-auto">
+      <button type="button" className="options-comparison-toggle" aria-expanded={fullComparison} aria-controls={comparisonId} onClick={() => setFullComparison(value => !value)}>
+        {fullComparison ? 'Hide full technical comparison' : 'Show full technical comparison'}<span aria-hidden="true">{fullComparison ? '−' : '+'}</span>
+      </button>
+      <div id={comparisonId} className="options-desktop-table overflow-x-auto" data-expanded={fullComparison}>
+        <p className="options-swipe-hint">Swipe across to compare all technical values →</p>
         <table className="data-table w-full text-[13px]">
           <thead>
             <tr className="text-left">

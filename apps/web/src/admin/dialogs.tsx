@@ -21,7 +21,7 @@ function Shell({
   disabled?: boolean;
 }) {
   return (
-    <Modal show={open} onClose={onClose} size="2xl" dismissible>
+    <Modal className="reference-editor-dialog" show={open} onClose={onClose} size="2xl" dismissible>
       <ModalHeader className="border-[var(--line)] [&>h3]:text-[15px] [&>h3]:font-semibold">
         {title}
       </ModalHeader>

@@ -14,6 +14,7 @@ import { AuthGate } from './auth/AuthGate';
 import './index.css';
 import './app-theme.css';
 import './calculator-theme.css';
+import './technical-studio.css';
 import { validateAdminSearch } from './admin/adminTabs';
 
 const NewDesign = lazy(() => import('./design/NewDesign').then(module => ({ default: module.NewDesign })));

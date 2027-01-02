@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLExporter } from 'three/addons/exporters/STLExporter.js';
 import type { RankedOption } from '@meltek/engine';
@@ -356,13 +357,24 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
     }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.4;
+    renderer.toneMappingExposure = 1.05;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.localClippingEnabled = section;
     const clippingPlanes = section ? [new THREE.Plane(new THREE.Vector3(1, 0, 0), 0)] : [];
     host.appendChild(renderer.domElement);
     renderer.domElement.setAttribute('aria-label', 'Interactive 3D selected core. Drag to orbit, scroll or pinch to zoom. Keyboard controls are below.');
     renderer.domElement.setAttribute('role', 'img');
     const scene = new THREE.Scene();
+    // Procedural studio reflections give curved surfaces depth without remote assets.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const room = new RoomEnvironment();
+    const environment = pmrem.fromScene(room, .04);
+    scene.environment = environment.texture;
+    scene.environmentIntensity = .65;
+    room.dispose();
+    pmrem.dispose();
     const model = new THREE.Group();
     scene.add(model);
     // Translucent envelopes reveal the construction inside the finished cover.
@@ -372,7 +384,7 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       const t = Math.min(thickness, build);
       if (t <= 0) return;
       const group = new THREE.Group();
-      const material = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: exploded ? .38 : opacity, depthWrite: false, roughness: .65, side: THREE.DoubleSide, clippingPlanes });
+      const material = new THREE.MeshStandardMaterial({ color, transparent: true, opacity: exploded ? .38 : opacity, depthWrite: false, roughness: .24, metalness: .08, side: THREE.DoubleSide, clippingPlanes });
       const di = inner - 2 * build;
       const od = outer + 2 * build;
       const height = width + 2 * build;
@@ -388,15 +400,17 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       model.add(group);
     };
     if (covers) {
-      if (tapeVisible && coreCover > 0) addCover(coreCover, coreCover, 0xf4e9bb, .22, 1);
-      if (resinVisible && resinCover > 0) addCover(coreCover + windingBuildMm + resinCover, resinCover, 0x72a9f8, .42,Math.max(1, windingLayers) * 2 + 2);
+      if (tapeVisible && coreCover > 0) addCover(coreCover, coreCover, 0xf4e9bb, .12, 1);
+      if (resinVisible && resinCover > 0) addCover(coreCover + windingBuildMm + resinCover, resinCover, 0x72a9f8, .18,Math.max(1, windingLayers) * 2 + 2);
     }
     // The exploded view also draws the Nano part away from the CRGO.
     const pulled = (centre: number) => (parts.length > 1 && centre === parts[0]!.centre ? -explodeStep : 0);
     for (const part of parts) {
-      const steel = new THREE.MeshStandardMaterial({ color: part.color, metalness: .55, roughness: .3, clippingPlanes, side: THREE.DoubleSide });
+      const steel = new THREE.MeshStandardMaterial({ color: option.core ? part.color : 0x65798a, metalness: .85, roughness: .32, clippingPlanes, side: THREE.DoubleSide });
       const steelMesh = new THREE.Mesh(coreGeometry(inner, outer, part.width), steel);
       steelMesh.position.z = part.centre + pulled(part.centre);
+      steelMesh.castShadow = true;
+      steelMesh.receiveShadow = true;
       steelMesh.visible = steelVisible;
       model.add(steelMesh);
     }
@@ -441,7 +455,7 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
             const entry = wireEntries[ei];
             const baseColor = new THREE.Color(WIRE_COLORS_3D[ei % WIRE_COLORS_3D.length]);
             if (layer > 0) baseColor.lerp(new THREE.Color(0xffffff), Math.min(.5, 0.08 * layer));
-            const mat = new THREE.MeshStandardMaterial({ color: baseColor, metalness: .65, roughness: .27, transparent: layerAlpha < 1, opacity: layerAlpha, clippingPlanes });
+            const mat = new THREE.MeshStandardMaterial({ color: baseColor, metalness: .88, roughness: .22, transparent: layerAlpha < 1, opacity: layerAlpha, clippingPlanes });
             const strandRadius = baseRadius * 0.7;
             for (let w = 0; w < entry.count; w++) {
               // Kept within the layer's own slot so strands never cut into the steel or out through the resin.
@@ -461,9 +475,9 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
             }
           }
         } else {
-          const baseColor = new THREE.Color(0xf0a45e);
+          const baseColor = new THREE.Color(0xc57a35);
           if (layer > 0) baseColor.lerp(new THREE.Color(0xffffff), Math.min(.5, 0.08 * layer));
-          const copper = new THREE.MeshStandardMaterial({ color: baseColor, metalness: .65, roughness: .27, transparent: layerAlpha < 1, opacity: layerAlpha, clippingPlanes });
+          const copper = new THREE.MeshStandardMaterial({ color: baseColor, metalness: .88, roughness: .22, transparent: layerAlpha < 1, opacity: layerAlpha, clippingPlanes });
           for (let n = 0; n < count; n++) {
             const angle = (n + (layer % 2) * .5) / count * Math.PI * 2;
             const point = (r: number, z: number) => new THREE.Vector3(Math.cos(angle) * r, Math.sin(angle) * r, z);
@@ -476,19 +490,31 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
         }
       }
     }
-    scene.add(new THREE.HemisphereLight(0xdaf9ff, 0x29445a, 3));
-    const key = new THREE.DirectionalLight(0xffffff, 4);
+    scene.add(new THREE.HemisphereLight(0xdaf9ff, 0x182434, .8));
+    const key = new THREE.DirectionalLight(0xffefd9, 3);
     key.position.set(outer, outer, outer * 2);
     scene.add(key);
-    const rim = new THREE.DirectionalLight(0x58dacb, 3);
+    const rim = new THREE.DirectionalLight(0x8ebdff, 2);
     rim.position.set(-outer, 0, -outer);
     scene.add(rim);
     const bounds = new THREE.Box3().setFromObject(model);
     const center = bounds.getCenter(new THREE.Vector3());
     const size = Math.max(...bounds.getSize(new THREE.Vector3()).toArray());
     const camera = new THREE.PerspectiveCamera(36, 1, size / 1000, size * 30);
-    const initial = new THREE.Vector3(size * 1.25, size * .85, size * 1.65);
+    // Three-quarter perspective makes both the bore and axial depth visible.
+    const initial = new THREE.Vector3(size * 1.35, size * .95, size * 1.45);
     camera.position.copy(initial).add(center);
+    const floorGeometry = new THREE.PlaneGeometry(size * 40, size * 40);
+    const floorMaterial = new THREE.ShadowMaterial({ opacity: .3 });
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = bounds.min.y - size * .09;
+    floor.receiveShadow = true;
+    scene.add(floor);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    Object.assign(key.shadow.camera, { left: -size * 2, right: size * 2, top: size * 2, bottom: -size * 2, near: size * .01, far: size * 12 });
+    key.shadow.normalBias = size * .002;
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(center);
     controls.enablePan = true;
@@ -548,6 +574,9 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       });
       materials.forEach(material => material.dispose());
       lineMaterial.dispose();
+      environment.dispose();
+      floorGeometry.dispose();
+      floorMaterial.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
@@ -576,6 +605,78 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
   const midR = (ri + ro) / 2;
 
   return <div className="design-views" data-selected-model={`${option.gradeCode}:${option.swg}`}>
+    <Card title="Interactive 3D model" subtitle={`${option.gradeLabel} · ${wireLabel}`} actions={<Button size="xs" onClick={() => {
+      const geometry = coreGeometry(inner, outer, width);
+      const material = new THREE.MeshBasicMaterial();
+      const mesh = new THREE.Mesh(geometry, material);
+      download(new STLExporter().parse(mesh), `${filename}-core-mm.stl`, 'model/stl');
+      geometry.dispose(); material.dispose();
+    }}>Export core STL</Button>}>
+      <div className="model-stage" ref={container}>
+        {unavailable && <div className="absolute inset-0 z-10 grid place-items-center bg-[#0d1722] p-8 text-center text-sm text-white">3D rendering is unavailable in this browser. The dimensioned diagram and core STL export are still available.</div>}
+        <div className="pointer-events-none absolute left-4 top-4 text-[11px] tracking-wider text-[#b6d8df]">{mm(inner)} ID × {mm(outer)} OD × {mm(width)} W mm</div>
+        <div className="pointer-events-none absolute bottom-4 left-4 text-xs text-[#b6d8df]">Drag to orbit · Scroll / pinch to zoom</div>
+      </div>
+      <div className="model-toolbar">
+        <Button size="xs" onClick={() => actions.current?.view('front')} disabled={unavailable}>Front</Button>
+        <Button size="xs" onClick={() => actions.current?.view('side')} disabled={unavailable}>Side</Button>
+        <Button size="xs" onClick={() => actions.current?.view('top')} disabled={unavailable}>Top</Button>
+        <Button size="xs" onClick={() => actions.current?.snapshot()} disabled={unavailable}>Save image</Button>
+        <Button size="xs" onClick={() => actions.current?.rotate(-1)} disabled={unavailable}>Rotate left</Button>
+        <Button size="xs" onClick={() => actions.current?.rotate(1)} disabled={unavailable}>Rotate right</Button>
+        <Button size="xs" onClick={() => actions.current?.zoom(.85)} disabled={unavailable}>Zoom in</Button>
+        <Button size="xs" onClick={() => actions.current?.zoom(1.18)} disabled={unavailable}>Zoom out</Button>
+        <Button size="xs" onClick={() => actions.current?.reset()} disabled={unavailable}>Reset view</Button>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={windings} onChange={e => setWindings(e.target.checked)}/>Show illustrative winding</label>
+        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={covers} onChange={e => setCovers(e.target.checked)}/>Show resin and insulation</label>
+      </div>
+      <div className="grid gap-4 border-t border-[var(--line)] p-4 sm:grid-cols-2">
+        <div className="flex flex-wrap items-center gap-4 text-xs">
+          <label className="flex items-center gap-2"><input type="checkbox" checked={steelVisible} onChange={e => setSteelVisible(e.target.checked)}/>Steel core</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={resinVisible} disabled={!covers} onChange={e => setResinVisible(e.target.checked)}/>Resin / outer cover</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={tapeVisible} disabled={!covers} onChange={e => setTapeVisible(e.target.checked)}/>Insulation and tape</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={exploded} onChange={e => setExploded(e.target.checked)}/>Exploded assembly</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={section} onChange={e => setSection(e.target.checked)}/>Half-section</label>
+        </div>
+        <label className="flex items-center gap-3 text-xs">Inspect winding
+          <select className="rounded border border-[var(--line)] bg-[var(--surface-1)] p-2 text-[var(--text)]" value={selectedLayer <= windingLayers ? selectedLayer : 0} onChange={e => setSelectedLayer(Number(e.target.value))} disabled={!windings}>
+            <option value={0}>All {Math.max(1, windingLayers)} layers</option>
+            {Array.from({ length: Math.max(1, windingLayers) }, (_, i) => <option key={i} value={i + 1}>Layer {i + 1} · {Math.max(0, Math.min(turnsPerLayer || turns, Math.round(turns) - i * (turnsPerLayer || turns)))} turns</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-3 px-4 pb-4 text-xs sm:grid-cols-4">
+        <div><span className="block text-[var(--text-2)]">Core insulation / side</span><strong>{mm(coreCover)} mm</strong></div>
+        <div><span className="block text-[var(--text-2)]">Winding build / side</span><strong>{mm(windingBuildMm)} mm · {windingLayers} layers</strong></div>
+        {option.geometry.windingLayerPitchMm !== undefined && <div><span className="block text-[var(--text-2)]">Layer pitch (wire + air)</span><strong>{mm(option.geometry.windingLayerPitchMm)} mm</strong></div>}
+        <div><span className="block text-[var(--text-2)]">Inter-layer tape</span><strong>{mm(tapeThickness)} mm</strong></div>
+        <div><span className="block text-[var(--text-2)]">Resin / outer cover per side</span><strong>{mm(resinCover)} mm</strong></div>
+      </div>
+      {(exploded || section) && <p className="px-4 pb-3 text-xs text-[var(--text-2)]">{exploded ? 'Exploded spacing is illustrative; use assembled view for the finished envelope. ' : ''}{section ? 'Half-section clips the surfaces to expose the interior; cut faces are open. ' : ''}Right-drag to pan; reset restores the fitted view.</p>}
+      <p className="px-4 pb-2 text-xs text-[var(--text-2)]">Blue: resin / outer cover ({mm(resinCover)} mm per side). Cream: core insulation ({mm(coreCover)} mm per side) and inter-layer tape envelopes. Covers are translucent to reveal the winding; hide covers to inspect the wires.</p>
+      {option.core && steelVisible && (
+        <div className="flex flex-wrap items-center gap-3 px-4 pb-2 text-xs">
+          {parts.map(part => (
+            <span key={part.label} className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-sm" style={{ background: part.fill }}/>
+              {part.label} {mm(part.width)} mm
+            </span>
+          ))}
+        </div>
+      )}
+      {/* Wire color legend for 3D model */}
+      {wireCount > 1 && windings && (
+        <div className="flex items-center gap-3 px-4 pb-2 text-xs">
+          {wireEntries.map((entry, i) => (
+            <span key={entry.swg} className="flex items-center gap-1.5">
+              <span className="inline-block h-3 w-3 rounded-full" style={{ background: WIRE_COLORS_SVG[i % WIRE_COLORS_SVG.length] }}/>
+              {entry.count}×SWG {entry.swg}
+            </span>
+          ))}
+        </div>
+      )}
+      <p className="px-4 pb-4 text-xs text-[var(--text-2)]">{turns} calculated secondary turns{windingLayers > 1 ? ` in ${windingLayers} layers (${turnsPerLayer} turns/layer)` : ''}.{wireCount > 1 ? ` ${wireCount} parallel wires shown in distinct colours.` : ''} Copper loops and lamination lines are representative; wire diameter and routing are not manufacturing geometry. STL contains the steel core only, in mm.</p>
+    </Card>
     <Card title="Dimensioned diagram" subtitle={`${option.gradeLabel} · ${wireLabel}`} actions={<div className="flex gap-2">
       <Button size="xs" onClick={() => openPrintSheet(option, money)}>Download PDF</Button>
       <Button size="xs" onClick={() => {
@@ -689,77 +790,6 @@ export default function SelectedDesignPreview({ option, resinCoverMm = 4, coreIn
       )}
       <p className="p-4 pt-0 text-xs text-[var(--text-2)]">Steel core geometry. Dashed circles show the specified finished diameters.{wireCount > 1 ? ' Coloured dots show the wire cross-section arrangement (illustrative).' : ''}{windingBuild > 0 ? ' Inner zones show the resin cover, winding build and core insulation that make up the allowance.' : ''} Finished axial width, terminals and mould details are not specified.</p>
     </Card>
-    <Card title="Interactive 3D model" subtitle={`${option.gradeLabel} · ${wireLabel}`} actions={<Button size="xs" onClick={() => {
-      const geometry = coreGeometry(inner, outer, width);
-      const material = new THREE.MeshBasicMaterial();
-      const mesh = new THREE.Mesh(geometry, material);
-      download(new STLExporter().parse(mesh), `${filename}-core-mm.stl`, 'model/stl');
-      geometry.dispose(); material.dispose();
-    }}>Export core STL</Button>}>
-      <div className="model-stage" ref={container}>
-        {unavailable && <div className="absolute inset-0 z-10 grid place-items-center bg-[#0d1722] p-8 text-center text-sm text-white">3D rendering is unavailable in this browser. The dimensioned diagram and core STL export are still available.</div>}
-        <div className="pointer-events-none absolute left-4 top-4 text-[11px] tracking-wider text-[#b6d8df]">{mm(inner)} ID × {mm(outer)} OD × {mm(width)} W mm</div>
-        <div className="pointer-events-none absolute bottom-4 left-4 text-xs text-[#b6d8df]">Drag to orbit · Scroll / pinch to zoom</div>
-      </div>
-      <div className="model-toolbar">
-        <Button size="xs" onClick={() => actions.current?.view('front')} disabled={unavailable}>Front</Button>
-        <Button size="xs" onClick={() => actions.current?.view('side')} disabled={unavailable}>Side</Button>
-        <Button size="xs" onClick={() => actions.current?.view('top')} disabled={unavailable}>Top</Button>
-        <Button size="xs" onClick={() => actions.current?.snapshot()} disabled={unavailable}>Save image</Button>
-        <Button size="xs" onClick={() => actions.current?.rotate(-1)} disabled={unavailable}>Rotate left</Button>
-        <Button size="xs" onClick={() => actions.current?.rotate(1)} disabled={unavailable}>Rotate right</Button>
-        <Button size="xs" onClick={() => actions.current?.zoom(.85)} disabled={unavailable}>Zoom in</Button>
-        <Button size="xs" onClick={() => actions.current?.zoom(1.18)} disabled={unavailable}>Zoom out</Button>
-        <Button size="xs" onClick={() => actions.current?.reset()} disabled={unavailable}>Reset view</Button>
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={windings} onChange={e => setWindings(e.target.checked)}/>Show illustrative winding</label>
-        <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={covers} onChange={e => setCovers(e.target.checked)}/>Show resin and insulation</label>
-      </div>
-      <div className="grid gap-4 border-t border-[var(--line)] p-4 sm:grid-cols-2">
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          <label className="flex items-center gap-2"><input type="checkbox" checked={steelVisible} onChange={e => setSteelVisible(e.target.checked)}/>Steel core</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={resinVisible} disabled={!covers} onChange={e => setResinVisible(e.target.checked)}/>Resin / outer cover</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={tapeVisible} disabled={!covers} onChange={e => setTapeVisible(e.target.checked)}/>Insulation and tape</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={exploded} onChange={e => setExploded(e.target.checked)}/>Exploded assembly</label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={section} onChange={e => setSection(e.target.checked)}/>Half-section</label>
-        </div>
-        <label className="flex items-center gap-3 text-xs">Inspect winding
-          <select className="rounded border border-[var(--line)] bg-[var(--surface-1)] p-2 text-[var(--text)]" value={selectedLayer <= windingLayers ? selectedLayer : 0} onChange={e => setSelectedLayer(Number(e.target.value))} disabled={!windings}>
-            <option value={0}>All {Math.max(1, windingLayers)} layers</option>
-            {Array.from({ length: Math.max(1, windingLayers) }, (_, i) => <option key={i} value={i + 1}>Layer {i + 1} · {Math.max(0, Math.min(turnsPerLayer || turns, Math.round(turns) - i * (turnsPerLayer || turns)))} turns</option>)}
-          </select>
-        </label>
-      </div>
-      <div className="grid grid-cols-2 gap-3 px-4 pb-4 text-xs sm:grid-cols-4">
-        <div><span className="block text-[var(--text-2)]">Core insulation / side</span><strong>{mm(coreCover)} mm</strong></div>
-        <div><span className="block text-[var(--text-2)]">Winding build / side</span><strong>{mm(windingBuildMm)} mm · {windingLayers} layers</strong></div>
-        {option.geometry.windingLayerPitchMm !== undefined && <div><span className="block text-[var(--text-2)]">Layer pitch (wire + air)</span><strong>{mm(option.geometry.windingLayerPitchMm)} mm</strong></div>}
-        <div><span className="block text-[var(--text-2)]">Inter-layer tape</span><strong>{mm(tapeThickness)} mm</strong></div>
-        <div><span className="block text-[var(--text-2)]">Resin / outer cover per side</span><strong>{mm(resinCover)} mm</strong></div>
-      </div>
-      {(exploded || section) && <p className="px-4 pb-3 text-xs text-[var(--text-2)]">{exploded ? 'Exploded spacing is illustrative; use assembled view for the finished envelope. ' : ''}{section ? 'Half-section clips the surfaces to expose the interior; cut faces are open. ' : ''}Right-drag to pan; reset restores the fitted view.</p>}
-      <p className="px-4 pb-2 text-xs text-[var(--text-2)]">Blue: resin / outer cover ({mm(resinCover)} mm per side). Cream: core insulation ({mm(coreCover)} mm per side) and inter-layer tape envelopes. Covers are translucent to reveal the winding; hide covers to inspect the wires.</p>
-      {option.core && steelVisible && (
-        <div className="flex flex-wrap items-center gap-3 px-4 pb-2 text-xs">
-          {parts.map(part => (
-            <span key={part.label} className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded-sm" style={{ background: part.fill }}/>
-              {part.label} {mm(part.width)} mm
-            </span>
-          ))}
-        </div>
-      )}
-      {/* Wire color legend for 3D model */}
-      {wireCount > 1 && windings && (
-        <div className="flex items-center gap-3 px-4 pb-2 text-xs">
-          {wireEntries.map((entry, i) => (
-            <span key={entry.swg} className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded-full" style={{ background: WIRE_COLORS_SVG[i % WIRE_COLORS_SVG.length] }}/>
-              {entry.count}×SWG {entry.swg}
-            </span>
-          ))}
-        </div>
-      )}
-      <p className="px-4 pb-4 text-xs text-[var(--text-2)]">{turns} calculated secondary turns{windingLayers > 1 ? ` in ${windingLayers} layers (${turnsPerLayer} turns/layer)` : ''}.{wireCount > 1 ? ` ${wireCount} parallel wires shown in distinct colours.` : ''} Copper loops and lamination lines are representative; wire diameter and routing are not manufacturing geometry. STL contains the steel core only, in mm.</p>
-    </Card>
+
   </div>;
 }

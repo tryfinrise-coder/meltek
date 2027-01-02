@@ -17,6 +17,7 @@ import { fluxCeilingFor, minSaturationFactorOf, resinCoverForTurns, saturationFa
 import { EngineeringEditor } from './EngineeringEditor';
 import { LayerPitchField } from './LayerPitchField';
 import { LiveResult } from './LiveResult';
+import { DecisionWorkbench } from './DecisionWorkbench';
 import { CoreWidthRounding } from './CoreWidthRounding';
 import { CoreTestResults } from './CoreTestResults';
 import { WindingAnalysis } from './WindingAnalysis';
@@ -137,14 +138,16 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
     const updateSection = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        const ids = ['calculator-inputs', 'calculator-calculation', 'calculator-results', 'calculator-model'];
-        const current = ids.filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= 210).at(-1);
+        const ids = ['calculator-inputs', 'calculator-results', 'calculator-calculation', 'calculator-model'];
+        const threshold = Math.max(110, (document.querySelector('.workspace-bar')?.getBoundingClientRect().bottom ?? 178) + 32);
+        const current = ids.filter(id => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) <= threshold).at(-1);
         setActiveSection(current ?? ids[0]!);
       });
     };
     window.addEventListener('scroll', updateSection, { passive: true });
+    window.addEventListener('resize', updateSection);
     updateSection();
-    return () => { window.removeEventListener('scroll', updateSection); cancelAnimationFrame(frame); };
+    return () => { window.removeEventListener('scroll', updateSection); window.removeEventListener('resize', updateSection); cancelAnimationFrame(frame); };
   }, []);
   const [windingInputHost, setWindingInputHost] = useState<HTMLDivElement | null>(null);
   const [engineering, setEngineering] = useState<EngineeringSpec | null>(editing?.inputs.engineering ?? null);
@@ -264,7 +267,8 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
   };
 
   return (
-    <div className="calculator-page workspace-redesign reference-calculator flex flex-col gap-6" data-view={activeSection}>
+    <div className="calculator-page workspace-redesign reference-calculator technical-studio flex flex-col gap-6" data-view={activeSection}>
+      <div className="studio-intro"><div><span className="studio-eyebrow">ENGINEERING WORKSPACE / LT CURRENT TRANSFORMER</span><h2>Precision starts with a better workspace.</h2><p>Define your specification. Compare the possibilities. Explore every layer.</p></div><span className="studio-live"><i /> Live calculation</span></div>
       <div className="workspace-bar">
       <header className="workspace-hero">
         <span className="workspace-group-badge"><MdOutlineDesignServices aria-hidden="true" /></span>
@@ -277,11 +281,11 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
           {canCreate && <button type="button" className="btn-primary" disabled={!inputs || !result || (!best && !engineering) || save.isPending || roundingPending || testDataPending} onClick={submitDesign}><MdOutlineSave aria-hidden="true" />{save.isPending ? 'Saving…' : editing ? 'Save changes' : 'Save design'}</button>}
         </div>
       </header>
-      <nav className="workspace-view-switch" aria-label="Calculator workspace views" style={{ '--step': ['calculator-inputs', 'calculator-calculation', 'calculator-results', 'calculator-model'].indexOf(activeSection) } as CSSProperties}>
+      <nav className="workspace-view-switch" aria-label="Calculator workspace views" style={{ '--step': ['calculator-inputs', 'calculator-results', 'calculator-calculation', 'calculator-model'].indexOf(activeSection) } as CSSProperties}>
         {([
           ['calculator-inputs', MdOutlineTune, 'Inputs', 'Specification and construction'],
-          ['calculator-calculation', MdOutlineCalculate, 'Calculation', 'Step by step working'],
           ['calculator-results', MdOutlineAnalytics, 'Results', 'Compare and select'],
+          ['calculator-calculation', MdOutlineCalculate, 'Calculations', 'Step by step working'],
           ['calculator-model', MdOutlineViewInAr, '3D model', 'Assembly and drawing'],
         ] as const).map(([target, Icon, label, subtitle]) => <button key={target} type="button" title={subtitle} aria-pressed={activeSection===target} aria-controls={target} onClick={()=>goTo(target)}><Icon aria-hidden="true" /><strong>{label}</strong></button>)}
       </nav>
@@ -539,39 +543,15 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
 
           <button type="button" className="workspace-mobile-review" onClick={()=>{setActiveSection('calculator-results');requestAnimationFrame(()=>document.getElementById('calculator-results')?.scrollIntoView({behavior:'smooth',block:'start'}));}}>Review calculated results <span aria-hidden="true">→</span></button>
         </form>
+
+        </div>
+
+        {/* ── Section 02: Results ── */}
+        <div id="calculator-results" className="calculator-results flex min-w-0 flex-col gap-4" aria-label="Calculated results">
+          <div className="workflow-heading"><span>02</span><div><h2>Calculated results</h2>{result && <p>{options.length} combinations evaluated</p>}</div></div>
         <LiveResult id={Number(values.finishedIdMm)} od={Number(values.finishedOdMm)} options={options} selected={selected} money={money}
           message={!inputs ? 'Fill in the current ratio, burden and sizes to get a result.' : !result ? 'Calculating…' : null}
           onSelect={setSelectedKey} onAll={() => goTo('calculator-results')} />
-        </div>
-
-        {/* ── Section 02: Calculation trace ── */}
-        <section id="calculator-calculation" className="calculator-results flex min-w-0 flex-col gap-4" aria-label="Step-by-step calculation">
-          <div className="workflow-heading"><span>02</span><div><h2>Step-by-step calculation</h2>{selected && <p>Tracing {selected.gradeLabel} · {selected.wireCombinationLabel || `SWG ${selected.swg}`} · pick another in Results</p>}</div></div>
-          {!inputs && !error && reference.data && (
-            <Card><EmptyState title="Enter a specification first">The step-by-step trace appears once you have a valid electrical spec.</EmptyState></Card>
-          )}
-          {result && selected && detail && (
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={`${selected.gradeCode}:${selected.swg}`}
-                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
-                animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
-                exit={{ opacity: 0, transition: { duration: duration.micro } }}
-                transition={{ duration: duration.base, ease: ease.out }}
-              >
-                <Card
-                  title={<>{selected.gradeLabel} · {selected.wireCombinationLabel || `SWG ${selected.swg}`}<Hint label="Step-by-step calculation">Every substituted value, the convergence passes, and the operating point on the grade's curve.</Hint></>}
-                >
-                  <DetailPanel result={detail} grade={grade} gradeLabel={selected.gradeLabel} presentation="report" frequencyHz={reference.data?.settings.frequencyHz ?? 50} minSat={minSaturationFactorOf(reference.data?.settings ?? {})} />
-                </Card>
-              </motion.div>
-            </AnimatePresence>
-          )}
-        </section>
-
-        {/* ── Section 03: Results ── */}
-        <div id="calculator-results" className="calculator-results flex min-w-0 flex-col gap-4" aria-label="Calculated results">
-          <div className="workflow-heading"><span>03</span><div><h2>Calculated results</h2>{result && <p>{options.length} combinations evaluated</p>}</div></div>
           {reference.isLoading && (
             <Card><div className="flex flex-col gap-3 p-5"><Skeleton className="h-6 w-48" /><Skeleton className="h-40 w-full" /></div></Card>
           )}
@@ -596,6 +576,8 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
 
           {result && selected && (
             <>
+              <DecisionWorkbench options={options} selected={selected} quantity={Number(values.quantity)} customer={values.customerName} unconfirmed={unconfirmed.length} money={money}
+                onSelect={setSelectedKey} onReference={() => void navigate({ to: '/admin', search: { tab: 'settings' } })} />
               <WarningStrip collapsible warnings={[
                 ...result.warnings,
                 ...(detail?.warnings ?? []),
@@ -674,6 +656,31 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
             </>
           )}
         </div>
+        {/* ── Section 03: Calculation trace ── */}
+        <section id="calculator-calculation" className="calculator-results flex min-w-0 flex-col gap-4" aria-label="Step-by-step calculation">
+          <div className="workflow-heading"><span>03</span><div><h2>Step-by-step calculation</h2>{selected && <p>Tracing {selected.gradeLabel} · {selected.wireCombinationLabel || `SWG ${selected.swg}`} · pick another in Results</p>}</div></div>
+          {!inputs && !error && reference.data && (
+            <Card><EmptyState title="Enter a specification first">The step-by-step trace appears once you have a valid electrical spec.</EmptyState></Card>
+          )}
+          {result && selected && detail && (
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={`${selected.gradeCode}:${selected.swg}`}
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 8 }}
+                animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
+                exit={{ opacity: 0, transition: { duration: duration.micro } }}
+                transition={{ duration: duration.base, ease: ease.out }}
+              >
+                <Card
+                  title={<>{selected.gradeLabel} · {selected.wireCombinationLabel || `SWG ${selected.swg}`}<Hint label="Step-by-step calculation">Every substituted value, the convergence passes, and the operating point on the grade's curve.</Hint></>}
+                >
+                  <DetailPanel result={detail} grade={grade} gradeLabel={selected.gradeLabel} presentation="report" frequencyHz={reference.data?.settings.frequencyHz ?? 50} minSat={minSaturationFactorOf(reference.data?.settings ?? {})} />
+                </Card>
+              </motion.div>
+            </AnimatePresence>
+          )}
+        </section>
+
       </div>
       <section id="calculator-model" className="calculator-visuals" aria-label="Selected design 3D model and drawing">
         <div className="workflow-heading"><span>04</span><div><h2>3D model & dimensioned drawing</h2><p>Inspect the assembly, winding layers, insulation and resin cover.</p></div></div>

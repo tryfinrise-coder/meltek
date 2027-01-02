@@ -596,8 +596,8 @@ body {
 @media (max-width: 600px) { .winding-highlights { grid-template-columns: minmax(0, 1fr); gap: 18px; } .winding-highlights > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; } .calculator-page .winding-highlights strong { margin-top: 0; font-size: 22px; } .winding-metric { flex-wrap: wrap; gap: 4px 12px; } }
 
 /* ─── Hint icon + dialog ─── */
-.hint-btn { all: unset; text-transform: none; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; border-radius: 50%; font-size: 10px; font-weight: 800; line-height: 1; color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, transparent); cursor: pointer; vertical-align: middle; margin-left: 5px; flex-shrink: 0; transition: background 0.15s, color 0.15s; }
-.hint-btn:hover { background: var(--brand); color: #fff; }
+.hint-btn { all: unset; text-transform: none; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: 50%; font-size: 10px; font-weight: 800; line-height: 1; color: var(--text-2); background: var(--surface-3); cursor: pointer; vertical-align: middle; margin-left: 5px; flex-shrink: 0; transition: background 0.15s, color 0.15s; }
+.hint-btn:hover { background: var(--text-2); color: var(--surface-1); }
 .hint-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .hint-dialog { text-transform: none; letter-spacing: normal; text-align: left; white-space: normal; margin: auto; border: 0; padding: 0; background: transparent; max-width: min(480px, calc(100vw - 32px)); width: 100%; border-radius: 12px; }
 .hint-dialog::backdrop { background: rgba(0,0,0,0.45); }

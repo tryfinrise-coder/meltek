@@ -228,7 +228,7 @@ function Convergence({ result }: { result: SolveResult }) {
             <br/><br/>Designs with many turns, thin wire or a large ratio lose more voltage in the wire, so they need more passes (typically 5–9).
           </Hint>
         </div>
-        <p className="text-[12px] text-[var(--text-3)]">Repeats until two passes agree. Tap any <strong>?</strong> for the formula with this design's numbers.</p>
+        <p className="text-[12px] text-[var(--text-3)]">Repeats until two passes agree. Tap any <strong>i</strong> for the formula with this design's numbers.</p>
       </div>
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">

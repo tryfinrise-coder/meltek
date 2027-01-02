@@ -10,9 +10,9 @@
   --studio-accent: var(--brand); --studio-accent-wash: var(--brand-wash);
   --sidebar-bg: #fff; --sidebar-text: #1f2329; --sidebar-text-2: #6b727d; --sidebar-line: #e3e6ea; --sidebar-active: #e30613;
   --font-body: 'Inter',system-ui,'Segoe UI',sans-serif; --font-display: 'Plus Jakarta Sans','Inter',system-ui,sans-serif; --font-mono: 'JetBrains Mono',ui-monospace,monospace;
-  --chain-geometry: var(--brand); --chain-geometry-bg: var(--brand-wash);
-  --chain-electrical: var(--brand); --chain-electrical-bg: var(--brand-wash);
-  --chain-costing: var(--brand); --chain-costing-bg: var(--brand-wash);
+  --chain-geometry: var(--text); --chain-geometry-bg: var(--surface-3);
+  --chain-electrical: var(--text); --chain-electrical-bg: var(--surface-3);
+  --chain-costing: var(--text); --chain-costing-bg: var(--surface-3);
   --option-selected-background: #fff6f6;
   color: var(--text); font-family: var(--font-body); background: var(--bg);
 }
@@ -44,89 +44,72 @@
 .workspace-hero-actions button:disabled { opacity: .5; cursor: not-allowed; }
 .workspace-overview { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); overflow: hidden; }
 .workspace-overview > div { display: grid; grid-template-columns: 20px minmax(0,1fr); column-gap: 11px; align-items: center; min-width: 0; padding: 8px 14px; border-right: 1px solid var(--line); }
-.workspace-overview svg { grid-row: 1/3; width: 20px; height: 20px; color: var(--brand); }
-.workspace-overview .workspace-estimate svg { color: inherit; }
+.workspace-overview svg { grid-row: 1/3; width: 20px; height: 20px; color: var(--text-3); }
 .workspace-overview > div:has(.workspace-ring) { grid-template-columns: 28px minmax(0,1fr); }
 .workspace-overview .workspace-ring { width: 28px; height: 28px; }
-.workspace-ring circle { fill: none; stroke: color-mix(in srgb,var(--brand) 75%,transparent); transition: r .3s ease, stroke-width .3s ease; }
+.workspace-ring circle { fill: none; stroke: var(--text-3); transition: r .3s ease, stroke-width .3s ease; }
 .workspace-overview > div > span { font-size: 11px; line-height: 15px; font-weight: 500; color: var(--text-2); }
 .calculator-page .workspace-overview strong { font: 600 16px/21px 'Inter',sans-serif; margin: 0; overflow-wrap: anywhere; }
 .workspace-overview strong small { font: 500 12px 'Inter',sans-serif; color: var(--text-2); }
-.workspace-overview .workspace-estimate { border-right: 0; background: var(--brand); color: var(--brand-ink); }
-.workspace-overview .workspace-estimate > span { color: var(--brand-ink); opacity: .85; }
+.workspace-overview .workspace-estimate { border-right: 0; }
 /* Pinned under the top bar. The strip above it is painted with the page background, so the form does not show through the gap. */
 .workspace-view-switch::before { content: ''; position: absolute; z-index: -1; inset: -7px 0 100%; background: var(--bg); }
-/* One red marker slides to the section in view. */
-.workspace-view-switch::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px)/4); border-radius: 7px; background: var(--brand); box-shadow: 0 2px 8px var(--brand-glow); transform: translateX(calc(var(--step,0)*100%)); transition: transform .32s cubic-bezier(.3,.9,.3,1); }
-.workspace-view-switch { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 3px; position: sticky; top: 64px; z-index: 12; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-1); }
+/* One marker slides to the section in view. */
+.workspace-view-switch::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: calc((100% - 6px)/4); border-radius: 6px; background: var(--surface-1); box-shadow: 0 1px 3px rgb(0 0 0/.16); transform: translateX(calc(var(--step,0)*100%)); transition: transform .32s cubic-bezier(.3,.9,.3,1); }
+.workspace-view-switch { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 3px; position: sticky; top: 64px; z-index: 12; border-radius: 9px; background: var(--surface-3); }
 .workspace-view-switch button { position: relative; z-index: 1; display: flex; gap: 8px; align-items: center; justify-content: center; min-height: 34px; padding: 0 12px; border: 0; border-radius: 7px; background: none; cursor: pointer; min-width: 0; color: var(--text-2); transition: color .2s ease; }
 .workspace-view-switch button svg { flex: none; width: 17px; height: 17px; }
 .workspace-view-switch button strong { font: 600 12.5px/1.3 var(--font-body); }
 .workspace-view-switch button:hover { color: var(--brand); }
-.workspace-view-switch button[aria-pressed='true'] { color: var(--brand-ink); }
+.workspace-view-switch button[aria-pressed='true'] { color: var(--brand); }
 .calculator-page.workspace-redesign .calculator-columns { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
 .calculator-page.workspace-redesign :is(.calculator-inputs,.calculator-results) { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .reference-calculator .workflow-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; padding: 6px 2px 0; margin: 0; border: 0; }
-.reference-calculator .workflow-heading > span { width: auto; height: auto; display: inline; border: 0; background: none; border-radius: 0; color: var(--brand); font: 600 12px 'Inter',sans-serif; }
+.reference-calculator .workflow-heading > span { width: auto; height: auto; display: inline; border: 0; background: none; border-radius: 0; color: var(--text-3); font: 600 12px 'Inter',sans-serif; }
 .reference-calculator .workflow-heading > div { display: flex; flex: 1; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; }
 .calculator-page.reference-calculator .workflow-heading h2 { font: 600 15px/1.3 var(--font-display); letter-spacing: -.01em; }
 .reference-calculator .workflow-heading p { margin: 0 0 0 auto; color: var(--text-2); font-size: 12px; }
-/* Where each group goes: 1 Electrical + Dimensions, 2 Wires, 3 Winding, 4 Customer, 5 Engineering. Two columns simply follow that order. */
-.calculator-page.workspace-redesign .calculator-inputs .parameter-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 10px; }
-.parameter-stack { display: grid; gap: 10px; min-width: 0; }
-.calculator-page .parameter-grid > :nth-child(5) { grid-column: 1/-1; }
-@media(min-width:1180px) {
-  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: auto auto 1fr; }
-  .calculator-page .parameter-grid > :nth-child(1) { grid-area: 1/1/3/2; }
-  .calculator-page .parameter-grid > :nth-child(2) { grid-area: 1/2/4/3; }
-  .calculator-page .parameter-grid > :nth-child(3) { grid-area: 1/3/2/4; }
-  .calculator-page .parameter-grid > :nth-child(4) { grid-area: 2/3/4/4; }
-  .calculator-page .parameter-grid > :nth-child(5) { grid-area: 3/1/4/2; }
-}
-@media(min-width:1560px) {
-  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { grid-template-columns: repeat(4,minmax(0,1fr)); grid-template-rows: auto 1fr; }
-  .calculator-page .parameter-grid > :nth-child(1) { grid-area: 1/1/3/2; }
-  .calculator-page .parameter-grid > :nth-child(2) { grid-area: 1/2/3/3; }
-  .calculator-page .parameter-grid > :nth-child(3) { grid-area: 1/3/3/4; }
-  .calculator-page .parameter-grid > :nth-child(4) { grid-area: 1/4/2/5; }
-  .calculator-page .parameter-grid > :nth-child(5) { grid-area: 2/4/3/5; }
-}
-/* Engineering mode has many fields: it takes the whole width under the columns. */
-.calculator-page .parameter-grid > .workspace-input-group[data-wide] { grid-area: 4/1/5/-1; }
-@media(max-width:1179px) { .calculator-page .parameter-grid > .workspace-input-group[data-wide] { grid-area: auto/1/auto/-1; } }
-.calculator-page .workspace-input-group[data-wide] .grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,210px),1fr)); gap: 10px 14px; }
+.workspace-bar-price,.live-result { display: none; }
+.workspace-bar { display: contents; }
+.calculator-winding-inputs:empty::after { content: 'These fields open when the design has a workable option.'; padding: 10px 14px 14px; color: var(--text-2); font-size: 12.5px; }
+/* One sheet: the section name in the left strip, every field on the same column lines. */
+.calculator-page.workspace-redesign .calculator-inputs .parameter-grid { --cols: 2; display: block; overflow: clip; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
+.calculator-page .parameter-grid .workspace-input-group + .workspace-input-group { border-top: 1px solid var(--line); }
+.calculator-page .workspace-input-group[data-wide] .grid { grid-template-columns: repeat(auto-fill,minmax(min(100%,210px),1fr)); gap: 12px 14px; }
 .calculator-page .workspace-input-group[data-wide] details > :is(button,.grid) { margin-top: 10px; }
-.calculator-page.workspace-redesign .workspace-input-group { padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
-.workspace-input-group > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 14px; list-style: none; cursor: pointer; color: var(--text); font: 600 13.5px/1.3 var(--font-display); }
+.calculator-page.workspace-redesign .workspace-input-group { position: relative; padding: 0; border: 0; background: none; }
+.workspace-input-group > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 14px; list-style: none; cursor: pointer; color: var(--text); font: 600 13px/1.35 var(--font-display); }
 .workspace-input-group > summary::-webkit-details-marker { display: none; }
-.workspace-input-group[open] > summary { border-bottom: 1px solid var(--line); }
-.workspace-group-badge { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: 8px; background: color-mix(in srgb,var(--brand) 12%,transparent); color: var(--brand); flex-shrink: 0; }
-.workspace-group-badge svg { width: 17px; height: 17px; }
+.workspace-input-group[open] > summary { padding-bottom: 2px; }
+/* The values are in the fields below; the heading repeats them only when the group is closed. */
+.workspace-input-group[open] > summary > .workspace-group-now { display: none; }
+.workspace-input-group[open] > summary > .workspace-chevron { margin-left: auto; }
+.workspace-group-badge { display: inline-grid; place-items: center; color: var(--text-3); flex-shrink: 0; }
+.workspace-group-badge svg { width: 18px; height: 18px; }
 .workspace-group-now { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 9px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); font-size: 11px; font-weight: 600; line-height: 16px; }
 .workspace-group-now + .workspace-chevron { margin-left: 2px; }
-.workspace-input-group > summary > span:nth-child(2) { flex: none; }
-.calculator-page.workspace-redesign .workspace-input-group { transition: border-color .2s ease, box-shadow .2s ease; }
-.calculator-page.workspace-redesign .workspace-input-group:focus-within { border-color: color-mix(in srgb,var(--brand) 45%,var(--line)); box-shadow: 0 4px 18px rgb(0 0 0/.06); }
 /* The gauge the calculator picked (or the ones typed in) stands out in the wire list. */
-.wire-configuration-grid [data-picked] > div:first-child { position: relative; color: var(--brand); font-weight: 700; }
+.wire-configuration-grid [data-picked] > div:first-child { position: relative; color: var(--text); font-weight: 700; }
+/* phones: dot beside the gauge */
 .wire-configuration-grid [data-picked] > div:first-child::before { content: ''; position: absolute; left: -10px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--brand); }
 .wire-configuration-grid [data-picked] > div:nth-child(2) { color: var(--text); font-weight: 600; }
 .workspace-chevron { flex: none; width: 9px; height: 9px; margin: -4px 4px 0 auto; font-size: 0; border: solid var(--text-3); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s ease; }
 .workspace-input-group[open] > summary .workspace-chevron { margin-top: 4px; transform: rotate(-135deg); }
 .calculator-page .workspace-input-group > .card { border: 0; box-shadow: none; border-radius: 0 0 12px 12px; background: none; }
 .workspace-input-group > .card > header { display: none; }
-.calculator-page.workspace-redesign .calculator-inputs .parameter-grid .workspace-input-group > .card > .grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; padding: 10px 14px 12px; }
+.calculator-page.workspace-redesign .calculator-inputs .parameter-grid .workspace-input-group > .card > .grid { display: grid; grid-template-columns: repeat(var(--cols),minmax(0,1fr)); grid-auto-flow: dense; gap: 12px 14px; padding: 12px 14px 14px; }
 .calculator-page.workspace-redesign .workspace-input-group .field-shell { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 4px; min-width: 0; }
-.calculator-page.workspace-redesign .workspace-input-group .field-shell.col-span-2 { grid-column: 1/-1; }
+.calculator-page.workspace-redesign .workspace-input-group .field-shell.col-span-2 { grid-column: span 2; }
 .calculator-page.workspace-redesign .field-shell label { text-transform: none; letter-spacing: 0; font: 600 12px/18px var(--font-body); color: var(--text-2); }
 .calculator-page.workspace-redesign .workspace-input-group .card :is(input:where(:not([type='checkbox'],[type='range'],[type='file'])),select) { width: 100%; height: 32px; min-height: 32px; border: 1px solid var(--line-strong); border-radius: 5px; background-color: var(--surface-1); padding: 0 10px; font-size: 13px; font-weight: 600; box-shadow: none; transition: border-color .15s ease, box-shadow .15s ease; }
 .calculator-page.workspace-redesign .workspace-input-group .card select[id] { padding-right: 28px; text-overflow: ellipsis; }
-.calculator-page.workspace-redesign .workspace-input-group .card :is(input,select):hover { border-color: color-mix(in srgb,var(--brand) 50%,var(--line-strong)); }
+.calculator-page.workspace-redesign .workspace-input-group .card :is(input,select):hover { border-color: var(--text-3); }
 .calculator-page.workspace-redesign .workspace-input-group .card input::placeholder { font-weight: 400; color: var(--text-3); }
-/* The icon sits on a small tile inside the field, as in the Plan window. */
-.calculator-page .field-ico { justify-content: center; width: 30px; margin: 1px 0 1px 1px; padding: 0; border-radius: 4px 0 0 4px; background: color-mix(in srgb,var(--brand) 9%,var(--surface-1)); }
-.calculator-page .field-ico svg { width: 16px; height: 16px; color: var(--brand); }
-.calculator-page.workspace-redesign .workspace-input-group .card .field-ico ~ :is(input,select) { padding-left: 39px; }
+/* Quiet icon inside the field; it turns red in the field being edited. */
+.calculator-page .field-ico { justify-content: center; width: 32px; padding: 0; }
+.calculator-page .field-ico svg { width: 16px; height: 16px; color: var(--text-3); transition: color .15s ease; }
+.calculator-page .field-shell:focus-within .field-ico svg { color: var(--brand); }
+.calculator-page.workspace-redesign .workspace-input-group .card .field-ico ~ :is(input,select) { padding-left: 33px; }
 .calculator-page.workspace-redesign .field-unit-control { position: relative; display: block; }
 .calculator-page.workspace-redesign .workspace-input-group .card .field-unit-control input { padding-right: 38px; }
 .calculator-page.workspace-redesign .field-unit-control > span:last-child { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; font: 600 11.5px 'Inter',sans-serif; color: var(--text-2); }
@@ -136,7 +119,10 @@
 .calculator-page .calculator-winding-inputs { padding: 0; gap: 0; }
 .calculator-page .calculator-winding-inputs > * { border: 0; border-radius: 0; }
 .calculator-page .calculator-winding-inputs .card > header { padding: 12px 20px; background: var(--surface-2); }
-.calculator-page.workspace-redesign .workspace-input-group .calculator-winding-inputs .card > .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 14px; padding: 10px 14px 12px; }
+.calculator-page.workspace-redesign .workspace-input-group .calculator-winding-inputs .card > .grid { grid-template-columns: repeat(var(--cols),minmax(0,1fr)); gap: 12px 14px; padding: 12px 14px 0; }
+.calculator-page.workspace-redesign .calculator-winding-inputs > .card { display: grid; grid-template-columns: repeat(var(--cols),minmax(0,1fr)); align-items: start; gap: 12px 14px; padding: 12px 14px 14px; }
+.calculator-page.workspace-redesign .calculator-inputs .calculator-winding-inputs > .card > div:not(.grid) { grid-column: 1/-1; padding: 0; }
+.calculator-page.workspace-redesign .workspace-input-group .calculator-winding-inputs > .card > .grid { grid-column: 1/-1; grid-template-columns: repeat(2,minmax(0,1fr)); padding: 0; }
 .calculator-page .calculator-inputs :is(.winding-wire-row,.winding-wire-head) { grid-template-columns: 1fr 1fr 70px; }
 .workspace-mobile-review { display: none; }
 .calculator-page .card { border: 1px solid var(--line); border-radius: 12px; box-shadow: none; background: var(--surface-1); }
@@ -148,7 +134,7 @@
 .calculator-page .calculator-value-list dt { font-size: 12.5px; color: var(--text-3); }
 .calculator-page .calculator-value-list dd { font: 500 18px/1.4 'Inter',sans-serif; text-align: left; }
 .calculator-page .calculator-value-list > div:last-child { grid-column: auto; padding: 16px 20px; border-left: 0; background: none; }
-.calculator-page .calculator-value-list > div:last-child dd { font-size: 18px; color: var(--brand); }
+.calculator-page .calculator-value-list > div:last-child dd { font-size: 18px;  }
 .calculator-page [role="tooltip"] { white-space: normal; overflow-wrap: break-word; }
 .calculator-page .data-table th { background: var(--surface-2); color: var(--text-3); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; font-family: var(--font-body); }
 .calculator-page .data-table :is(th,td) { padding: 12px 16px; line-height: 1.5; }
@@ -160,9 +146,9 @@
 .calculation-report-tools button { color: var(--brand); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .calculator-page .calculation-report .calculation-step { grid-template-columns: 26px minmax(150px,220px) minmax(0,1fr) auto; gap: 6px 12px; padding: 14px 20px; border-left: 0 !important; align-items: start; background: var(--surface-1) !important; }
 .calculator-page .calculation-report .calculation-step > :nth-child(3) { grid-column: 3; }
-.calculator-page .calculation-report .calculation-step > :nth-child(4) { grid-column: 4; text-align: right; color: var(--brand); }
+.calculator-page .calculation-report .calculation-step > :nth-child(4) { grid-column: 4; text-align: right; color: var(--text); }
 .calculation-report-convergence { border-top: 1px solid var(--line); }
-.calculation-report-convergence > h3 { padding: 14px 20px; background: var(--surface-2); font-size: 13px; color: var(--brand); text-transform: uppercase; letter-spacing: .06em; }
+.calculation-report-convergence > h3 { padding: 14px 20px; background: var(--surface-2); font-size: 13px; color: var(--text); text-transform: uppercase; letter-spacing: .06em; }
 .calculation-report-curve { border-top: 1px solid var(--line); padding: 16px 20px; }
 .calculation-report-curve > summary { cursor: pointer; font-size: 14px; }
 .calculator-page .calculator-visuals { padding: 0; border: 0; background: none; border-radius: 0; gap: 20px; }
@@ -175,12 +161,12 @@
 .workspace-bottom-bar-inner > div { display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0; padding: 6px 18px; border-right: 1px solid #3a2827; }
 .workspace-bottom-bar-inner > div > span { color: #b39c99; font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase; }
 .workspace-bottom-bar-inner > div > strong { font-size: 13px; color: #fff; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.workspace-bottom-rank { align-self: center; margin-left: 12px; width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border-radius: 8px; background: #b4231b; color: #fff; font: 600 12px 'Inter',sans-serif; }
+.workspace-bottom-rank { align-self: center; margin-left: 12px; width: 30px; height: 30px; flex: 0 0 30px; display: grid; place-items: center; border-radius: 8px; background: #3a2827; color: #fff; font: 600 12px 'Inter',sans-serif; }
 .workspace-bottom-bar-inner > div:nth-child(2) { flex: 1 1 200px; }
-.workspace-bottom-bar-inner > .workspace-dock-action { flex: 0 0 auto; margin-left: auto; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; border: 0; padding: 6px 10px 6px 18px; background: #b4231b; }
-.workspace-bottom-estimate > span { display: block; font-size: 10.5px; color: #fbd9d5; letter-spacing: .06em; text-transform: uppercase; }
+.workspace-bottom-bar-inner > .workspace-dock-action { flex: 0 0 auto; margin-left: auto; display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; border: 0; padding: 6px 10px 6px 18px; background: none; }
+.workspace-bottom-estimate > span { display: block; font-size: 10.5px; color: #b39c99; letter-spacing: .06em; text-transform: uppercase; }
 .workspace-bottom-estimate > strong { font: 600 17px/1.3 'Inter',sans-serif; color: #fff; }
-.calculator-page .workspace-bottom-save { margin: 0; min-height: 34px; border: 0; border-radius: 6px; background: #fff; color: #b4231b; padding: 0 16px; font: 600 12.5px var(--font-body); white-space: nowrap; }
+.calculator-page .workspace-bottom-save { margin: 0; min-height: 34px; border: 0; border-radius: 6px; background: #dc0a0a; color: #fff; padding: 0 16px; font: 600 12.5px var(--font-body); white-space: nowrap; }
 .calculator-page :is(button,a,summary):focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
 #calculator-inputs,#calculator-calculation,#calculator-results,#calculator-model { scroll-margin-top: 112px; }
 .options-mobile-cards { display: none; }
@@ -193,10 +179,16 @@
 .calculator-page .calculator-winding-inputs .card { border: 0; border-radius: 0; background: none; }
 .calculator-page.workspace-redesign .calculator-winding-inputs .card > div:not(.grid) { padding: 2px 14px 4px; }
 .calculator-page .calculator-winding-inputs .field-shell input + div { margin: 0; font-size: 10.5px; }
-.wire-packing { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
+.calculator-page.workspace-redesign .calculator-inputs .parameter-grid .card > .wire-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 10px 14px 6px; }
+.calculator-page.workspace-redesign .calculator-inputs .parameter-grid .card > .wire-table { padding: 4px 14px 12px; }
+.calculator-page .workspace-input-group :is(.wire-options,.card > label,.card > div > label) { font-size: 12.5px; font-weight: 500; }
+.wire-packing { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .calculator-page.workspace-redesign .workspace-input-group .card .wire-packing input { width: 92px; height: 26px; min-height: 26px; text-align: center; }
 .calculator-page .wire-configuration-grid { grid-template-columns: 70px minmax(0,1fr) 62px 92px !important; align-items: center; gap: 4px 12px; }
-.calculator-page.workspace-redesign .wire-configuration-grid input[type='number'][aria-label] { height: 26px; min-height: 26px; padding: 0 6px; font-size: 12.5px; }
+.calculator-page.workspace-redesign .wire-configuration-grid input[type='number'][aria-label] { height: 26px; min-height: 26px; padding: 0 2px; font-size: 12.5px; }
+.calculator-page .wire-configuration-grid input { text-align: center; appearance: textfield; }
+.calculator-page .wire-configuration-grid input::-webkit-inner-spin-button { appearance: none; margin: 0; }
+.calculator-page.workspace-redesign .calculator-inputs .parameter-grid .workspace-input-group:last-child > .card > .flex { padding: 12px 14px 14px; }
 .calculator-page .wire-configuration-grid > div > div { padding-block: 0; font-size: 12.5px; white-space: nowrap; }
 .calculator-page .wire-configuration-grid > div:not(.contents) { font-size: 10.5px; white-space: nowrap; }
 .calculator-page .field-hint-icon .hint-btn { margin-left: 0; }
@@ -221,7 +213,6 @@
   .workspace-view-switch button { flex-direction: column; gap: 3px; padding: 6px 4px; min-height: 48px; }
   .workspace-view-switch button strong { font-size: 11px; }
   .reference-calculator .workflow-heading p { width: 100%; margin-top: 4px; }
-  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { grid-template-columns: minmax(0,1fr); }
   .calculator-page.workspace-redesign .workspace-input-group .card :is(input:where(:not([type='checkbox'],[type='range'],[type='file'])),select) { height: 40px; min-height: 40px; font-size: 16px; }
   .calculator-page.workspace-redesign .wire-configuration-grid input[type='number'][aria-label] { height: 38px; min-height: 38px; font-size: 16px; }
   .calculator-page .calculator-value-list { grid-template-columns: repeat(2,minmax(0,1fr)); }
@@ -246,7 +237,6 @@
 }
 
 @media(max-width:400px) {
-  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid .workspace-input-group > .card > .grid { grid-template-columns: minmax(0,1fr); }
   .workspace-view-switch button strong { font-size: 11px; }
   .calculator-page .workspace-bottom-save { font-size: 12px; padding-inline: 9px; }
   .workspace-bottom-bar-inner > .workspace-dock-action { padding: 10px; }
@@ -291,3 +281,108 @@
 .nano-facts dd.ok { color: #15803d; } .nano-facts dd.bad { color: var(--brand); }
 .nano-facts small { display: block; font-size: 11.5px; line-height: 1.45; color: var(--text-2); }
 .nano-note { margin: 0; padding: 10px 20px 14px; font-size: 11.5px; color: var(--text-2); }
+
+/* ── Wide screens: one toolbar, groups on the left, the live result on the right ── */
+@media(min-width:1180px) {
+  .reference-shell .reference-main { padding-bottom: 20px; }
+  .workspace-overview,.workspace-bottom-bar { display: none; }
+  .workspace-bar { position: sticky; top: 62px; z-index: 12; display: flex; align-items: center; gap: 16px; min-height: 50px; padding: 7px 8px 7px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); box-shadow: 0 6px 16px -12px rgb(0 0 0/.35); }
+  .workspace-bar::before { content: ''; position: absolute; z-index: -1; inset: -8px -2px calc(100% - 6px); background: var(--bg); }
+  .reference-calculator .workspace-hero { display: contents; }
+  .reference-calculator .workspace-hero > * { order: 0; }
+  .reference-calculator .workspace-hero > * + * { margin-left: -6px; }
+  .workspace-view-switch { order: 1; position: relative; top: auto; z-index: 0; flex: 0 1 520px; margin-inline: auto; }
+  .workspace-view-switch::before { display: none; }
+  .workspace-view-switch button { min-height: 30px; }
+  .reference-calculator .workspace-hero > .workspace-hero-actions { order: 2; align-items: center; margin-left: 0; flex-wrap: nowrap; }
+  /* The live panel shows the price beside the inputs; everywhere else the toolbar does. */
+  .calculator-page:not([data-view='calculator-inputs']) .workspace-bar-price { display: inline; margin-right: 6px; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+  .workspace-bar-price strong { color: var(--text); font-size: 16px; font-weight: 700; }
+  .workspace-inputs { display: grid; grid-template-columns: minmax(0,1fr) 300px; gap: 10px; align-items: start; }
+  .reference-calculator .calculator-inputs > .workflow-heading { display: none; }
+  #calculator-inputs,#calculator-calculation,#calculator-results,#calculator-model { scroll-margin-top: 122px; }
+
+  .live-result { position: sticky; top: 122px; display: flex; flex-direction: column; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-1); }
+  .live-result header { display: flex; align-items: center; justify-content: space-between; }
+  .calculator-page .live-result h2 { margin: 0; font: 600 13.5px/1.3 var(--font-display); }
+  .live-count { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--text-2); }
+  .live-count::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+  .live-count[data-ok]::before { background: #1f9d55; }
+  .live-drawing { display: block; width: 100%; margin-top: 6px; }
+  .live-drawing circle { fill: none; transition: r .3s ease, stroke-width .3s ease; }
+  .live-drawing text { fill: var(--text); font: 600 10px 'Inter',sans-serif; text-anchor: middle; }
+  .live-resin { stroke: var(--surface-3); } .live-copper { stroke: #c8813f; } .live-core { stroke: #6b7280; }
+  .live-core-side { fill: #6b7280; } .live-bore { stroke: #fff; stroke-width: .8; stroke-dasharray: 4 3; opacity: .7; }
+  .live-dim { fill: none; stroke: var(--text-3); stroke-width: .8; }
+  .live-legend { display: flex; justify-content: center; gap: 14px; color: var(--text-2); font-size: 10.5px; }
+  .live-legend span::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: #6b7280; }
+  .live-legend span:nth-child(2)::before { background: #c8813f; } .live-legend span:nth-child(3)::before { background: var(--line-strong); }
+  .live-price { display: flex; align-items: end; justify-content: space-between; gap: 12px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .live-price strong { display: block; color: var(--text); font-size: 26px; font-weight: 700; line-height: 30px; letter-spacing: -.02em; }
+  .live-price small { color: var(--text-2); font-size: 11px; } .live-price > span { text-align: right; font-size: 12px; font-weight: 600; line-height: 16px; }
+  .live-facts { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px 10px; margin: 10px 0 0; }
+  .live-facts dt { color: var(--text-2); font-size: 11px; line-height: 14px; } .live-facts dd { margin: 0; font-size: 12.5px; font-weight: 600; line-height: 18px; }
+  .live-options { display: grid; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .calculator-page .live-options h3 { margin: 0 0 2px; color: var(--text-2); font: 600 11px/16px var(--font-body); }
+  .live-options button { position: relative; display: flex; justify-content: space-between; gap: 10px; margin-inline: -8px; padding: 5px 8px 9px; border: 0; border-radius: 6px; background: none; color: var(--text); font-size: 12px; text-align: left; cursor: pointer; }
+  .live-options button:hover { background: var(--surface-2); } .live-options button[aria-pressed='true'] { font-weight: 700; }
+  .live-options i { position: absolute; left: 8px; bottom: 4px; max-width: calc(100% - 16px); height: 3px; border-radius: 2px; background: var(--line-strong); transition: width .3s ease; }
+  .live-options button[aria-pressed='true'] i { background: var(--text-2); }
+  .live-all { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 32px; margin-top: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: none; color: var(--text); font: 600 12px var(--font-body); cursor: pointer; }
+  .live-all:hover { background: var(--surface-2); }
+  .live-empty { margin: 14px 0; color: var(--text-2); font-size: 12.5px; }
+}
+@media(min-width:701px) {
+  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { --cols: 3; }
+  .calculator-page.workspace-redesign .workspace-input-group:nth-child(5) .field-shell.col-span-2 { grid-column: auto; }
+  .calculator-page.workspace-redesign .calculator-inputs .calculator-winding-inputs > .card > div:not(.grid) { grid-column: 1/-3; }
+  .calculator-page.workspace-redesign .workspace-input-group .calculator-winding-inputs > .card > .grid { grid-column: span 2; grid-template-columns: subgrid; }
+}
+@media(min-width:901px) {
+  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { --strip: 168px; background: linear-gradient(90deg,var(--surface-2) var(--strip),var(--line) var(--strip),var(--line) calc(var(--strip) + 1px),var(--surface-1) calc(var(--strip) + 1px)); }
+  .calculator-page.workspace-redesign .workspace-input-group { min-height: 62px; padding-left: calc(var(--strip) + 1px); }
+  .workspace-input-group > summary,.workspace-input-group[open] > summary { position: absolute; left: 0; top: 0; width: var(--strip); flex-wrap: wrap; gap: 2px 9px; min-height: 48px; padding: 14px 10px 8px 14px; align-content: start; }
+  .workspace-input-group > summary > span:nth-child(2) { flex: 1; min-width: 0; }
+  /* Closed: the whole line opens it again, with the values where the fields were. */
+  .workspace-input-group:not([open]) > summary { width: 100%; height: 100%; flex-wrap: nowrap; align-items: center; padding-block: 0; }
+  .workspace-input-group:not([open]) > summary > span:nth-child(2) { flex: 0 0 calc(var(--strip) - 51px); }
+  .workspace-group-now { margin: 0 0 0 14px; padding: 0; background: none; font-size: 12.5px; }
+  .workspace-input-group:not([open]) > summary > .workspace-chevron { margin: -4px 4px 0 auto; }
+  .workspace-input-group[open] > summary > .workspace-chevron { margin-left: 0; width: 7px; height: 7px; }
+  .workspace-input-group[open] > summary:not(:hover,:focus-visible) > .workspace-chevron { opacity: 0; }
+
+  /* One column per gauge instead of one row: the same cells, flowing downwards. */
+  .wire-table { overflow-x: auto; }
+  .calculator-page .wire-configuration-grid { grid-auto-flow: column; grid-template-columns: auto !important; grid-template-rows: auto auto 32px auto; grid-auto-columns: minmax(46px,1fr); align-items: center; gap: 0; }
+  .calculator-page .wire-configuration-grid > div:not(.contents) { padding: 0 8px 0 0; }
+  .calculator-page .wire-configuration-grid > .contents > * { box-sizing: border-box; text-align: center; }
+  .calculator-page .wire-configuration-grid > .contents > div:first-child { padding-top: 6px; }
+  .calculator-page .wire-configuration-grid > .contents > div:nth-child(2) { font-size: 11px; }
+  .calculator-page.workspace-redesign .wire-configuration-grid > .contents > input { width: calc(100% - 8px) !important; margin-inline: 4px; }
+  .wire-configuration-grid .wire-layer-pitch-field { padding: 2px 4px 6px; }
+  .calculator-page.workspace-redesign .wire-configuration-grid .wire-layer-pitch-field input { width: 100% !important; }
+  .wire-configuration-grid [data-picked] > * { --pick: var(--surface-3); }
+  .wire-configuration-grid [data-picked] > div { background: var(--pick); align-self: stretch; }
+  .wire-configuration-grid [data-picked] > input { box-shadow: 0 0 0 4px var(--pick) !important; }
+  .wire-configuration-grid [data-picked] > div:first-child { border-radius: 7px 7px 0 0; }
+  .wire-configuration-grid [data-picked] > div:last-child { border-radius: 0 0 7px 7px; }
+  .wire-configuration-grid [data-picked] > div:first-child::before { display: none; }
+}
+@media(min-width:1340px) {
+  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { --cols: 6; }
+  /* The working in two columns: a full-width row left half of the page empty. */
+  .calculator-page .calculation-report .divide-y:has(> .calculation-step) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-top: 1px solid var(--line); }
+  .calculator-page .calculation-report .calculation-step { border: 0; border-bottom: 1px solid var(--line); padding: 9px 16px; grid-template-columns: 26px minmax(130px,190px) minmax(0,1fr) auto; }
+  .calculator-page .calculation-report .calculation-step:nth-child(odd) { border-right: 1px solid var(--line); }
+}
+@media(min-width:1600px) { .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { --strip: 212px; } }
+@media(min-width:1340px) and (max-width:1599px) {
+  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid { --strip: 148px; }
+  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid .workspace-input-group .card .grid { column-gap: 10px; }
+  .calculator-page.workspace-redesign .calculator-inputs .parameter-grid .workspace-input-group:nth-child(5) > .card > .grid { grid-template-columns: 1.7fr repeat(4,minmax(0,1fr)) 1.3fr; }
+  .calculator-page.workspace-redesign .calculator-inputs .field-shell label { font-size: 11.5px; }
+  .calculator-page.workspace-redesign .calculator-inputs .workspace-input-group:not([data-wide]) .field-shell label { white-space: nowrap; }
+  .calculator-page.workspace-redesign .workspace-input-group .card select[id] { padding-right: 20px; background-position: right 8px center; }
+}
+@media(max-width:1279px) { .reference-shell .workspace-ct-tabs > span:not(.ct-tab-more) { display: none; } }
+@media(prefers-reduced-motion:reduce) { .workspace-view-switch::after,.live-drawing circle,.live-options i { transition: none; } }

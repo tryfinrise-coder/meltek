@@ -149,7 +149,7 @@ export function OptionsTable({
       </div>
 
       <div className="flex items-center justify-between gap-4 border-t border-[var(--line)] px-3 py-3 text-[12px] text-[var(--text-3)]">
-        <span>
+        <span className="sm:whitespace-nowrap">
           {feasible.length} workable of {options.length} grades · costs are an{' '}
           <ProvisionalMark />
         </span>

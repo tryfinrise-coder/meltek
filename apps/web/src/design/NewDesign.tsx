@@ -16,6 +16,7 @@ import {
 import { fluxCeilingFor, minSaturationFactorOf, resinCoverForTurns, saturationFactor, type DesignInputs, type EngineeringSpec, type WireCombinationEntry } from '@meltek/engine';
 import { EngineeringEditor } from './EngineeringEditor';
 import { LayerPitchField } from './LayerPitchField';
+import { LiveResult } from './LiveResult';
 import { CoreWidthRounding } from './CoreWidthRounding';
 import { CoreTestResults } from './CoreTestResults';
 import { WindingAnalysis } from './WindingAnalysis';
@@ -257,38 +258,44 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
   const classNote = classes.find(c => c.code === values.accuracyClass && !c.perIS)?.note;
   const unconfirmed = (reference.data?.settingRows ?? []).filter((s) => !s.isConfirmed);
 
+  const goTo = (target: string) => {
+    setActiveSection(target);
+    requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }));
+  };
+
   return (
     <div className="calculator-page workspace-redesign reference-calculator flex flex-col gap-6" data-view={activeSection}>
+      <div className="workspace-bar">
       <header className="workspace-hero">
         <span className="workspace-group-badge"><MdOutlineDesignServices aria-hidden="true" /></span>
         <h1>{editing ? `Edit ${editing.designNo}` : 'New design'}</h1>
         <span className="workspace-hero-type">LT CT · Ring type</span>
         <Hint label="New design">Enter the specification, follow each calculation step, then compare the ranked core and winding options before saving.<br/><br/>The calculation updates as you type.</Hint>
         <div className="workspace-hero-actions">
+          <span className="workspace-bar-price num">{selected?.totalCost != null && <><strong>{money(selected.totalCost)}</strong> / unit</>}</span>
           {editing ? <button type="button" className="btn-outline" onClick={() => navigate({ to: '/designs/$id', params: { id: editing.id } })}>Cancel</button> : <button type="button" className="btn-outline" onClick={() => { form.reset(DEFAULTS); setWireMap({}); setWireComboEnabled(false); setLayerPitchOverridesMm({}); setEngineering(null); try { localStorage.removeItem(STORAGE_KEY); } catch {} }}><MdOutlineRestartAlt aria-hidden="true" />Reset</button>}
           {canCreate && <button type="button" className="btn-primary" disabled={!inputs || !result || (!best && !engineering) || save.isPending || roundingPending || testDataPending} onClick={submitDesign}><MdOutlineSave aria-hidden="true" />{save.isPending ? 'Saving…' : editing ? 'Save changes' : 'Save design'}</button>}
         </div>
       </header>
-      <section className="workspace-overview" aria-label="Design at a glance">
-        <div><MdOutlineElectricMeter aria-hidden="true" /><span>Current ratio</span><strong className="num">{values.primaryCurrent || '—'}<small> / {values.secondaryCurrent || '—'} A</small></strong></div>
-        <div><RingToScale id={Number(values.finishedIdMm)} od={Number(values.finishedOdMm)} /><span>Finished ID × OD</span><strong className="num">{values.finishedIdMm || '—'}<small> × </small>{values.finishedOdMm || '—'}<small> mm</small></strong></div>
-        <div><MdOutlineFactCheck aria-hidden="true" /><span>Feasible / evaluated</span><strong className="num">{options.filter(o=>o.isFeasible).length}<small> / {options.length}</small></strong></div>
-        <div className="workspace-estimate"><MdOutlineCurrencyRupee aria-hidden="true" /><span>Estimate / unit</span><strong className="num">{selected?.totalCost != null ? money(selected.totalCost) : '—'}</strong></div>
-      </section>
       <nav className="workspace-view-switch" aria-label="Calculator workspace views" style={{ '--step': ['calculator-inputs', 'calculator-calculation', 'calculator-results', 'calculator-model'].indexOf(activeSection) } as CSSProperties}>
         {([
           ['calculator-inputs', MdOutlineTune, 'Inputs', 'Specification and construction'],
           ['calculator-calculation', MdOutlineCalculate, 'Calculation', 'Step by step working'],
           ['calculator-results', MdOutlineAnalytics, 'Results', 'Compare and select'],
           ['calculator-model', MdOutlineViewInAr, '3D model', 'Assembly and drawing'],
-        ] as const).map(([target, Icon, label, subtitle]) => <button key={target} type="button" title={subtitle} aria-pressed={activeSection===target} aria-controls={target} onClick={()=>{
-          setActiveSection(target);
-          requestAnimationFrame(()=>document.getElementById(target)?.scrollIntoView({behavior:reduce?'auto':'smooth',block:'start'}));
-        }}><Icon aria-hidden="true" /><strong>{label}</strong></button>)}
+        ] as const).map(([target, Icon, label, subtitle]) => <button key={target} type="button" title={subtitle} aria-pressed={activeSection===target} aria-controls={target} onClick={()=>goTo(target)}><Icon aria-hidden="true" /><strong>{label}</strong></button>)}
       </nav>
+      </div>
+      <section className="workspace-overview" aria-label="Design at a glance">
+        <div><MdOutlineElectricMeter aria-hidden="true" /><span>Current ratio</span><strong className="num">{values.primaryCurrent || '—'}<small> / {values.secondaryCurrent || '—'} A</small></strong></div>
+        <div><RingToScale id={Number(values.finishedIdMm)} od={Number(values.finishedOdMm)} /><span>Finished ID × OD</span><strong className="num">{values.finishedIdMm || '—'}<small> × </small>{values.finishedOdMm || '—'}<small> mm</small></strong></div>
+        <div><MdOutlineFactCheck aria-hidden="true" /><span>Feasible / evaluated</span><strong className="num">{options.filter(o=>o.isFeasible).length}<small> / {options.length}</small></strong></div>
+        <div className="workspace-estimate"><MdOutlineCurrencyRupee aria-hidden="true" /><span>Estimate / unit</span><strong className="num">{selected?.totalCost != null ? money(selected.totalCost) : '—'}</strong></div>
+      </section>
 
       <div className="calculator-columns">
         {/* ── Section 01: Inputs ── */}
+        <div className="workspace-inputs">
         <form
           id="calculator-inputs"
           className="calculator-inputs flex min-w-0 flex-col gap-4"
@@ -297,18 +304,17 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
         >
           <div className="workflow-heading"><span>01</span><div><h2>Input parameters</h2><p>{!canCreate ? 'Your account can calculate but not save designs.' : result ? `${result.options.length} combinations in ${result.computedAtMs} ms` : 'Waiting for a valid spec'}</p></div></div>
           <div className="parameter-grid">
-          <div className="parameter-stack">
           <details className="workspace-input-group" open>{groupHead(MdOutlineElectricMeter, 'Electrical requirements', `${values.primaryCurrent || '—'}/${values.secondaryCurrent || '—'} A · ${values.burdenVA || '—'} VA · ${values.accuracyClass}`)}
           <Card title="Electrical spec">
             <div className="grid grid-cols-2 gap-3 p-4">
               <TextField
-                icon={MdOutlineBolt} label="Primary current Ip" unit="A" type="number" step="any"
+                icon={MdOutlineBolt} label="Primary Ip" unit="A" type="number" step="any"
                 hint="The large current being measured - the 300 in 300/5A."
                 error={form.formState.errors.primaryCurrent?.message}
                 {...form.register('primaryCurrent')}
               />
               <SelectField
-                icon={MdOutlineOutput} label="Secondary current Is"
+                icon={MdOutlineOutput} label="Secondary Is"
                 hint="Output to the meter. Almost always 5 A, occasionally 1 A."
                 {...form.register('secondaryCurrent')}
               >
@@ -322,7 +328,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 {...form.register('burdenVA')}
               />
               <SelectField
-                icon={MdOutlineTrackChanges} label="Accuracy class" aria-label="Accuracy class"
+                icon={MdOutlineTrackChanges} span label="Accuracy class" aria-label="Accuracy class"
                 hint={`Permitted error. A tighter class needs more steel.${classNote ? ` ${classNote}` : ''}`}
                 {...form.register('accuracyClass')}
                 value={values.accuracyClass}
@@ -330,6 +336,14 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 {classes.map((c) => (
                   <option key={c.code} value={c.code}>{accuracyClassLabel(c.code)}</option>
                 ))}
+              </SelectField>
+              <SelectField
+                icon={MdOutlineDonutLarge} label="CT type"
+                hint="Ring type: the customer's busbar passes through, no primary winding."
+                {...form.register('ctType')}
+              >
+                <option value="ring">Ring type</option>
+                <option value="wound-primary" disabled>Wound primary (not yet supported)</option>
               </SelectField>
             </div>
           </Card>
@@ -369,25 +383,17 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                     error={form.formState.errors.fluxCapT?.message} {...form.register('fluxCapT')} />
                 </>;
               })()}
-              <SelectField
-                icon={MdOutlineDonutLarge} label="CT type"
-                hint="Ring type: the customer's busbar passes through, no primary winding."
-                {...form.register('ctType')}
-              >
-                <option value="ring">Ring type</option>
-                <option value="wound-primary" disabled>Wound primary (not yet supported)</option>
-              </SelectField>
-              <TextField icon={MdOutlineLayers} label="Insulation type" span {...form.register('insulationType')} />
+              <TextField icon={MdOutlineLayers} label="Insulation type" {...form.register('insulationType')} />
             </div>
           </Card>
           </details>
-          </div>
+          <details className="workspace-input-group" open>{groupHead(MdOutlineLayers, 'Winding & material')}<div ref={setWindingInputHost} className="calculator-winding-inputs flex flex-col gap-4" /></details>
           <details className="workspace-input-group" open>{groupHead(MdOutlineHub, 'Wire configuration', wireCombination ? wireCombination.map(e => `${e.count}×${e.swg} SWG`).join(' + ') : !!selected?.isFeasible && `Selected: ${selected.swg} SWG`)}
           {/* Wire combination picker */}
           <Card title="Wire combination" subtitle={wireComboEnabled && wireCombination
             ? `${wireCombination.map(e => `${e.count}×${e.swg} SWG`).join(' + ')} — optimizer ranks grades only`
             : 'Fix the wire selection and rank by grade alone'}>
-            <div className="px-3.5 py-2.5">
+            <div className="wire-options">
               <label className="flex items-center gap-2 text-[12.5px] font-semibold cursor-pointer">
                 <input
                   type="checkbox"
@@ -398,11 +404,18 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                 <span>Use a fixed wire combination</span>
                 <Hint label="Fixed wire combination"><strong>On:</strong> set the number of wires for each gauge. The options are ranked by grade using this combination.<br/><br/><strong>Off:</strong> every grade and gauge pair is tried on its own. You can still enter wire counts first and switch this on afterwards.</Hint>
               </label>
+                <label className="wire-packing">
+                  <span>Packing factor<Hint label="Packing factor">How much of the circumference is really filled with copper. Wires never sit perfectly touching: there is enamel and small gaps.<br/><br/>A value from 0 to 1. <strong>Formula:</strong> turn pitch = copper width of one turn ÷ packing factor.<br/>Turns per layer = circumference ÷ turn pitch.<br/><br/><strong>1.00</strong> assumes the wires touch all the way round (most turns per layer). <strong>0.95</strong> leaves 5% spare room. A lower value can add a winding layer.<br/><br/>The circumference is measured on the core side of the winding: finished ID + resin cover + 2 × winding build.<br/><br/>Blank uses the saved process setting. A value entered here applies to this design and is saved with it.</Hint></span>
+                  <input type="number" aria-label="Packing factor" min={0.5} max={1} step={0.01}
+                    value={packingFactor ?? ''} placeholder={String(reference.data?.settings.windingPackingFactor ?? '')}
+                    onChange={e => { const n = Number(e.target.value); setPackingFactor(e.target.value !== '' && n > 0 && n <= 1 ? n : undefined); }}
+                    className="w-20 rounded border border-[var(--line)] bg-[var(--surface-1)] px-2 py-1 text-center text-[13px]" />
+                </label>
             </div>
-              <div className="border-t border-[var(--line)] px-3.5 py-2.5">
+              <div className="wire-table">
                 <div className="wire-configuration-grid grid gap-1" style={{ gridTemplateColumns: 'auto 1fr auto auto' }}>
                   <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider pb-1">Gauge</div>
-                  <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider pb-1">Diameter</div>
+                  <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider pb-1">Dia. mm</div>
                   <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider pb-1">Wires</div>
                   <div className="text-[11px] font-medium text-[var(--text-3)] uppercase tracking-wider pb-1">Pitch mm<Hint label="Layer pitch">Layer pitch includes the wire and air allowance. Tape is added separately.<br/><br/><strong>Blank</strong> uses the saved default for that wire, shown in grey; automatic defaults round the insulated diameter up to 1 mm.<br/><br/>For mixed gauges the largest layer pitch is used. A value entered here applies to this design and is saved with it.</Hint></div>
                   {(reference.data?.gauges ?? []).filter(g => g.isAvailable).map(g => {
@@ -410,7 +423,7 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                     return (
                       <div key={key} className="contents" data-picked={(wireCombination ? wireCombination.some(w => w.swg === g.swg) : selected?.isFeasible && selected.swg === g.swg) || undefined}>
                         <div className="text-[13px] py-1 font-medium">{g.swg} SWG</div>
-                        <div className="text-[13px] py-1 text-[var(--text-3)]">⌀ {g.diaMm.toFixed(3)} mm</div>
+                        <div className="text-[13px] py-1 text-[var(--text-3)]">{g.diaMm.toFixed(3)}</div>
                         <input
                           type="number"
                           aria-label={`${g.swg} SWG parallel wires`}
@@ -431,13 +444,6 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
                   })}
                 </div>
                 {Object.keys(layerPitchOverridesMm).length > 0 && <button type="button" className="mt-3 text-[12px] text-[var(--brand)] underline underline-offset-4" onClick={()=>setLayerPitchOverridesMm({})}>Reset layer pitches to saved defaults</button>}
-                <label className="wire-packing">
-                  <span>Packing factor<Hint label="Packing factor">How much of the circumference is really filled with copper. Wires never sit perfectly touching: there is enamel and small gaps.<br/><br/>A value from 0 to 1. <strong>Formula:</strong> turn pitch = copper width of one turn ÷ packing factor.<br/>Turns per layer = circumference ÷ turn pitch.<br/><br/><strong>1.00</strong> assumes the wires touch all the way round (most turns per layer). <strong>0.95</strong> leaves 5% spare room. A lower value can add a winding layer.<br/><br/>The circumference is measured on the core side of the winding: finished ID + resin cover + 2 × winding build.<br/><br/>Blank uses the saved process setting. A value entered here applies to this design and is saved with it.</Hint></span>
-                  <input type="number" aria-label="Packing factor" min={0.5} max={1} step={0.01}
-                    value={packingFactor ?? ''} placeholder={String(reference.data?.settings.windingPackingFactor ?? '')}
-                    onChange={e => { const n = Number(e.target.value); setPackingFactor(e.target.value !== '' && n > 0 && n <= 1 ? n : undefined); }}
-                    className="w-20 rounded border border-[var(--line)] bg-[var(--surface-1)] px-2 py-1 text-center text-[13px]" />
-                </label>
                 {wireCombination && (
                   <div className="mt-3 rounded bg-[var(--surface-2)] px-3 py-2 text-[13px]">
                     <strong>Active:</strong>{' '}
@@ -456,7 +462,6 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
 
 
           </details>
-          <details className="workspace-input-group" open>{groupHead(MdOutlineLayers, 'Winding & material')}<div ref={setWindingInputHost} className="calculator-winding-inputs flex flex-col gap-4" /></details>
           <details className="workspace-input-group" open>{groupHead(MdOutlineBusiness, 'Customer & order', values.customerName)}
           <Card title="Customer & order">
             <div className="grid grid-cols-2 gap-3 p-4">
@@ -534,6 +539,10 @@ function Calculator({ editing, editingKey }: { editing?: Design; editingKey?: st
 
           <button type="button" className="workspace-mobile-review" onClick={()=>{setActiveSection('calculator-results');requestAnimationFrame(()=>document.getElementById('calculator-results')?.scrollIntoView({behavior:'smooth',block:'start'}));}}>Review calculated results <span aria-hidden="true">→</span></button>
         </form>
+        <LiveResult id={Number(values.finishedIdMm)} od={Number(values.finishedOdMm)} options={options} selected={selected} money={money}
+          message={!inputs ? 'Fill in the current ratio, burden and sizes to get a result.' : !result ? 'Calculating…' : null}
+          onSelect={setSelectedKey} onAll={() => goTo('calculator-results')} />
+        </div>
 
         {/* ── Section 02: Calculation trace ── */}
         <section id="calculator-calculation" className="calculator-results flex min-w-0 flex-col gap-4" aria-label="Step-by-step calculation">
